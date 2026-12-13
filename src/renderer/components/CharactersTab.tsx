@@ -1,43 +1,44 @@
-import { Copy, Dices, Download, Plus, Save, Trash2 } from 'lucide-react';
+import { Copy, Dices, Download, Plus, Save, Sparkles, Trash2 } from 'lucide-react';
 import { Application, Graphics } from 'pixi.js';
 import { useEffect, useRef, useState } from 'react';
 import { generateCharacter } from '../../character/poses';
 import { buildCharacterView, updateCharacterView } from '../../character/rig';
-import { EMOTION_LABELS, POSE_LABELS } from '../../shared/assets';
+import {
+  ACCESSORY_LABELS,
+  AGE_GROUP_LABELS,
+  BOTTOM_STYLE_LABELS,
+  EMOTION_LABELS,
+  FACIAL_HAIR_LABELS,
+  FOOTWEAR_STYLE_LABELS,
+  HAIR_STYLE_LABELS,
+  POSE_LABELS,
+  TOP_STYLE_LABELS,
+} from '../../shared/assets';
 import {
   AccessorySchema,
+  AgeGroupSchema,
+  BottomStyleSchema,
   EmotionSchema,
+  FacialHairSchema,
+  FootwearStyleSchema,
   HairStyleSchema,
   MouthShapeSchema,
   PoseSchema,
+  TopStyleSchema,
   type Accessory,
+  type AgeGroup,
+  type BottomStyle,
   type Character,
   type Emotion,
+  type FacialHair,
+  type FootwearStyle,
   type HairStyle,
   type MouthShape,
   type Pose,
   type Project,
+  type TopStyle,
 } from '../../shared/schemas';
 import { GEMINI_FALLBACK_VOICES, type TtsVoiceOption } from '../services/ttsClient';
-
-const HAIR_LABELS: Record<HairStyle, string> = {
-  'short-neat': 'Tóc ngắn gọn',
-  spiky: 'Tóc dựng trẻ trung',
-  bob: 'Tóc ngang vai (Bob)',
-  'long-straight': 'Tóc dài thẳng',
-  ponytail: 'Buộc đuôi ngựa',
-  curly: 'Tóc xoăn bồng',
-  'bald-cap': 'Trùm mũ ôm đầu',
-};
-
-const ACCESSORY_LABELS: Record<Accessory, string> = {
-  none: 'Không phụ kiện',
-  glasses: 'Kính cận',
-  cap: 'Mũ lưỡi trai',
-  headset: 'Tai nghe chụp tai',
-  tie: 'Cà vạt công sở',
-  scarf: 'Khăn choàng cổ',
-};
 
 const MOUTH_LABELS: Record<MouthShape, string> = {
   closed: 'Khép miệng',
@@ -46,6 +47,117 @@ const MOUTH_LABELS: Record<MouthShape, string> = {
   round: 'Tròn môi (O/U)',
   wide: 'Mở rộng (A)',
 };
+
+interface VietnameseOutfitPreset {
+  label: string;
+  gender: 'male' | 'female';
+  ageGroup: AgeGroup;
+  parts: Character['parts'];
+  palette: Partial<Character['palette']>;
+}
+
+const VIETNAMESE_PRESETS: readonly VietnameseOutfitPreset[] = [
+  {
+    label: 'Chú áo ba lỗ · quần đùi · dép tổ ong',
+    gender: 'male',
+    ageGroup: 'middle-aged',
+    parts: {
+      hairStyle: 'short-neat',
+      facialHair: 'mustache',
+      accessory: 'none',
+      topStyle: 'tank-top',
+      bottomStyle: 'shorts',
+      footwearStyle: 'dep-to-ong',
+    },
+    palette: {
+      hair: '#27272A',
+      shirt: '#F8FAFC',
+      pants: '#334155',
+      shoes: '#FEF08A',
+      accent: '#F59E0B',
+    },
+  },
+  {
+    label: 'Ông nội tóc bạc · râu dài · áo bà ba',
+    gender: 'male',
+    ageGroup: 'senior',
+    parts: {
+      hairStyle: 'receding',
+      facialHair: 'long-beard',
+      accessory: 'glasses',
+      topStyle: 'ao-ba-ba',
+      bottomStyle: 'long-pants',
+      footwearStyle: 'dep-to-ong',
+    },
+    palette: {
+      hair: '#CBD5E1',
+      shirt: '#78350F',
+      pants: '#1E293B',
+      shoes: '#E2E8F0',
+      accent: '#F59E0B',
+    },
+  },
+  {
+    label: 'Cô nón lá · áo bà ba · dép tông',
+    gender: 'female',
+    ageGroup: 'middle-aged',
+    parts: {
+      hairStyle: 'bun',
+      facialHair: 'none',
+      accessory: 'non-la',
+      topStyle: 'ao-ba-ba',
+      bottomStyle: 'long-pants',
+      footwearStyle: 'flip-flops',
+    },
+    palette: {
+      hair: '#1E293B',
+      shirt: '#0D9488',
+      pants: '#18181B',
+      shoes: '#0284C7',
+      accent: '#F59E0B',
+    },
+  },
+  {
+    label: 'Học sinh khăn quàng đỏ · quần đùi',
+    gender: 'male',
+    ageGroup: 'kid',
+    parts: {
+      hairStyle: 'short-neat',
+      facialHair: 'none',
+      accessory: 'red-scarf',
+      topStyle: 'dress-shirt',
+      bottomStyle: 'shorts',
+      footwearStyle: 'sandals',
+    },
+    palette: {
+      hair: '#18181B',
+      shirt: '#F8FAFC',
+      pants: '#1E3A8A',
+      shoes: '#334155',
+      accent: '#DC2626',
+    },
+  },
+  {
+    label: 'Áo dài Việt Nam · nón lá',
+    gender: 'female',
+    ageGroup: 'young',
+    parts: {
+      hairStyle: 'long-straight',
+      facialHair: 'none',
+      accessory: 'non-la',
+      topStyle: 'ao-dai',
+      bottomStyle: 'long-pants',
+      footwearStyle: 'sandals',
+    },
+    palette: {
+      hair: '#18181B',
+      shirt: '#E11D48',
+      pants: '#F8FAFC',
+      shoes: '#78350F',
+      accent: '#F59E0B',
+    },
+  },
+];
 
 interface CharactersTabProps {
   project: Project;
@@ -130,8 +242,27 @@ export function CharactersTab({ project, localVoices, onUpdateProject, onSaveNow
 
   const handleRandomizeSeeded = () => {
     const nextSeed = (character.seed * 1664525 + 1013904223) % 99991 + 1;
-    const generated = generateCharacter({ id: character.id, name: character.name, voiceId: character.voiceId }, nextSeed);
+    const generated = generateCharacter(
+      {
+        id: character.id,
+        name: character.name,
+        gender: character.gender,
+        ageGroup: character.ageGroup,
+        voiceId: character.voiceId,
+      },
+      nextSeed,
+    );
     updateSelected(() => generated);
+  };
+
+  const handleApplyPreset = (preset: VietnameseOutfitPreset) => {
+    updateSelected((c) => ({
+      ...c,
+      gender: preset.gender,
+      ageGroup: preset.ageGroup,
+      parts: { ...preset.parts },
+      palette: { ...c.palette, ...preset.palette },
+    }));
   };
 
   const handleAddCharacter = () => {
@@ -189,7 +320,7 @@ export function CharactersTab({ project, localVoices, onUpdateProject, onSaveNow
             <div className="min-w-0">
               <h2 className="text-base font-semibold text-[#F1F5F9] truncate">{character.name}</h2>
               <p className="text-xs font-mono text-[#94A3B8] tabular-nums truncate">
-                {character.id} · seed {character.seed}
+                {character.id} · {AGE_GROUP_LABELS[character.ageGroup]} · seed {character.seed}
               </p>
             </div>
             <button
@@ -361,8 +492,28 @@ export function CharactersTab({ project, localVoices, onUpdateProject, onSaveNow
             </div>
           </div>
 
-          {/* Thông tin cơ bản & Giọng đọc riêng */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+          {/* Mẫu trang phục Việt Nam nhanh (1 chạm) */}
+          <div className="space-y-2">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-[#94A3B8]">
+              <Sparkles className="w-3.5 h-3.5 text-[#F59E0B]" />
+              Áp nhanh phong cách người Việt quen thuộc
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {VIETNAMESE_PRESETS.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => handleApplyPreset(preset)}
+                  className="px-2.5 py-1.5 text-xs bg-[#0F131C] hover:bg-[#1E293B] text-[#CBD5E1] hover:text-white border border-[#2B354B] rounded-md transition-colors"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Thông tin cơ bản, Lứa tuổi, Giới tính & Giọng đọc chuẩn giới tính */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 text-xs">
             <div>
               <label className="block text-[#94A3B8] mb-1.5">Tên hiển thị</label>
               <input
@@ -370,6 +521,35 @@ export function CharactersTab({ project, localVoices, onUpdateProject, onSaveNow
                 onChange={(e) => updateSelected((c) => ({ ...c, name: e.target.value }))}
                 className="w-full h-9 px-3 bg-[#0F131C] border border-[#2B354B] rounded text-[#F1F5F9]"
               />
+            </div>
+            <div>
+              <label className="block text-[#94A3B8] mb-1.5">Giới tính (gán giọng TTS)</label>
+              <select
+                value={character.gender ?? 'male'}
+                onChange={(e) =>
+                  updateSelected((c) => ({ ...c, gender: e.target.value as 'male' | 'female' }))
+                }
+                className="w-full h-9 px-2.5 bg-[#0F131C] border border-[#2B354B] rounded text-[#F1F5F9]"
+              >
+                <option value="male">Nam</option>
+                <option value="female">Nữ</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[#94A3B8] mb-1.5">Lứa tuổi (vóc dáng & nếp nhăn)</label>
+              <select
+                value={character.ageGroup}
+                onChange={(e) =>
+                  updateSelected((c) => ({ ...c, ageGroup: e.target.value as AgeGroup }))
+                }
+                className="w-full h-9 px-2.5 bg-[#0F131C] border border-[#2B354B] rounded text-[#F1F5F9]"
+              >
+                {AgeGroupSchema.options.map((ag) => (
+                  <option key={ag} value={ag}>
+                    {AGE_GROUP_LABELS[ag]}
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
               <label className="block text-[#94A3B8] mb-1.5">Hạt giống (Seed)</label>
@@ -383,13 +563,14 @@ export function CharactersTab({ project, localVoices, onUpdateProject, onSaveNow
                 className="w-full h-9 px-3 font-mono tabular-nums bg-[#0F131C] border border-[#2B354B] rounded text-[#F1F5F9]"
               />
             </div>
-            <div>
+            <div className="sm:col-span-2">
               <label className="block text-[#94A3B8] mb-1.5">Giọng đọc gán riêng</label>
               <select
                 value={character.voiceId}
                 onChange={(e) => updateSelected((c) => ({ ...c, voiceId: e.target.value }))}
                 className="w-full h-9 px-2.5 bg-[#0F131C] border border-[#2B354B] rounded text-[#F1F5F9]"
               >
+                <option value="auto">Tự động theo giới tính ({character.gender === 'female' ? 'Nữ' : 'Nam'})</option>
                 <option value="default">Dùng giọng chung của dự án</option>
                 {voiceOptions.map((v) => (
                   <option key={`${v.source}-${v.id}`} value={v.id}>
@@ -400,59 +581,145 @@ export function CharactersTab({ project, localVoices, onUpdateProject, onSaveNow
             </div>
           </div>
 
-          {/* Kiểu tóc & Phụ kiện */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-            <div>
-              <label className="block text-[#94A3B8] mb-1.5">Kiểu tóc</label>
-              <select
-                value={character.parts.hairStyle}
-                onChange={(e) =>
-                  updateSelected((c) => ({
-                    ...c,
-                    parts: { ...c.parts, hairStyle: e.target.value as HairStyle },
-                  }))
-                }
-                className="w-full h-9 px-3 bg-[#0F131C] border border-[#2B354B] rounded text-[#F1F5F9]"
-              >
-                {HairStyleSchema.options.map((h) => (
-                  <option key={h} value={h}>
-                    {HAIR_LABELS[h]}
-                  </option>
-                ))}
-              </select>
+          {/* Đầu mặt: Kiểu tóc, Râu ria & Phụ kiện */}
+          <div className="space-y-2.5 pt-3 border-t border-[#232B3D]">
+            <div className="text-xs font-medium text-[#94A3B8]">Khuôn mặt, Tóc, Râu ria & Phụ kiện</div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+              <div>
+                <label className="block text-[#94A3B8] mb-1.5">Kiểu tóc</label>
+                <select
+                  value={character.parts.hairStyle}
+                  onChange={(e) =>
+                    updateSelected((c) => ({
+                      ...c,
+                      parts: { ...c.parts, hairStyle: e.target.value as HairStyle },
+                    }))
+                  }
+                  className="w-full h-9 px-2.5 bg-[#0F131C] border border-[#2B354B] rounded text-[#F1F5F9]"
+                >
+                  {HairStyleSchema.options.map((h) => (
+                    <option key={h} value={h}>
+                      {HAIR_STYLE_LABELS[h]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[#94A3B8] mb-1.5">Râu ria</label>
+                <select
+                  value={character.parts.facialHair ?? 'none'}
+                  onChange={(e) =>
+                    updateSelected((c) => ({
+                      ...c,
+                      parts: { ...c.parts, facialHair: e.target.value as FacialHair },
+                    }))
+                  }
+                  className="w-full h-9 px-2.5 bg-[#0F131C] border border-[#2B354B] rounded text-[#F1F5F9]"
+                >
+                  {FacialHairSchema.options.map((fh) => (
+                    <option key={fh} value={fh}>
+                      {FACIAL_HAIR_LABELS[fh]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[#94A3B8] mb-1.5">Phụ kiện (nón lá, khăn quàng...)</label>
+                <select
+                  value={character.parts.accessory}
+                  onChange={(e) =>
+                    updateSelected((c) => ({
+                      ...c,
+                      parts: { ...c.parts, accessory: e.target.value as Accessory },
+                    }))
+                  }
+                  className="w-full h-9 px-2.5 bg-[#0F131C] border border-[#2B354B] rounded text-[#F1F5F9]"
+                >
+                  {AccessorySchema.options.map((acc) => (
+                    <option key={acc} value={acc}>
+                      {ACCESSORY_LABELS[acc]}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
-            <div>
-              <label className="block text-[#94A3B8] mb-1.5">Phụ kiện</label>
-              <select
-                value={character.parts.accessory}
-                onChange={(e) =>
-                  updateSelected((c) => ({
-                    ...c,
-                    parts: { ...c.parts, accessory: e.target.value as Accessory },
-                  }))
-                }
-                className="w-full h-9 px-3 bg-[#0F131C] border border-[#2B354B] rounded text-[#F1F5F9]"
-              >
-                {AccessorySchema.options.map((acc) => (
-                  <option key={acc} value={acc}>
-                    {ACCESSORY_LABELS[acc]}
-                  </option>
-                ))}
-              </select>
+          </div>
+
+          {/* Trang phục & Giày dép quen thuộc Việt Nam */}
+          <div className="space-y-2.5 pt-3 border-t border-[#232B3D]">
+            <div className="text-xs font-medium text-[#94A3B8]">Trang phục & Giày dép Việt Nam</div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+              <div>
+                <label className="block text-[#94A3B8] mb-1.5">Kiểu áo</label>
+                <select
+                  value={character.parts.topStyle ?? 't-shirt'}
+                  onChange={(e) =>
+                    updateSelected((c) => ({
+                      ...c,
+                      parts: { ...c.parts, topStyle: e.target.value as TopStyle },
+                    }))
+                  }
+                  className="w-full h-9 px-2.5 bg-[#0F131C] border border-[#2B354B] rounded text-[#F1F5F9]"
+                >
+                  {TopStyleSchema.options.map((t) => (
+                    <option key={t} value={t}>
+                      {TOP_STYLE_LABELS[t]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[#94A3B8] mb-1.5">Kiểu quần / váy</label>
+                <select
+                  value={character.parts.bottomStyle ?? 'long-pants'}
+                  onChange={(e) =>
+                    updateSelected((c) => ({
+                      ...c,
+                      parts: { ...c.parts, bottomStyle: e.target.value as BottomStyle },
+                    }))
+                  }
+                  className="w-full h-9 px-2.5 bg-[#0F131C] border border-[#2B354B] rounded text-[#F1F5F9]"
+                >
+                  {BottomStyleSchema.options.map((b) => (
+                    <option key={b} value={b}>
+                      {BOTTOM_STYLE_LABELS[b]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[#94A3B8] mb-1.5">Giày / dép</label>
+                <select
+                  value={character.parts.footwearStyle ?? 'sneakers'}
+                  onChange={(e) =>
+                    updateSelected((c) => ({
+                      ...c,
+                      parts: { ...c.parts, footwearStyle: e.target.value as FootwearStyle },
+                    }))
+                  }
+                  className="w-full h-9 px-2.5 bg-[#0F131C] border border-[#2B354B] rounded text-[#F1F5F9]"
+                >
+                  {FootwearStyleSchema.options.map((fw) => (
+                    <option key={fw} value={fw}>
+                      {FOOTWEAR_STYLE_LABELS[fw]}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           </div>
 
           {/* Bảng màu sắc nhân vật */}
-          <div className="space-y-2.5">
+          <div className="space-y-2.5 pt-3 border-t border-[#232B3D]">
             <div className="text-xs font-medium text-[#94A3B8]">Bảng màu nhân vật</div>
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5 text-xs">
               {(
                 [
                   ['skin', 'Màu da'],
-                  ['hair', 'Màu tóc'],
+                  ['hair', 'Màu tóc & râu'],
                   ['shirt', 'Màu áo'],
-                  ['pants', 'Màu quần'],
-                  ['shoes', 'Màu giày'],
+                  ['pants', 'Màu quần / váy'],
+                  ['shoes', 'Màu giày / dép'],
                   ['accent', 'Màu phụ kiện'],
                 ] as const
               ).map(([field, label]) => (

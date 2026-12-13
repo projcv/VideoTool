@@ -1,12 +1,14 @@
 import {
   AlertTriangle,
+  Download,
+  FileText,
   Mic,
   Play,
   Plus,
   Save,
-  Sparkles,
   Square,
   Trash2,
+  Upload,
   Volume2,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -36,6 +38,7 @@ import {
   type Shot,
   type Timeline,
 } from '../../shared/schemas';
+import { buildScriptPromptSpec } from '../../shared/scriptSpec';
 import { formatTimecode, makeLineKey } from '../../shared/timeline';
 import { normalizeVietnameseForTts } from '../../shared/viNormalizer';
 import { studioApi } from '../services/apiClient';
@@ -49,8 +52,10 @@ interface ScriptTabProps {
   ttsProgress: { done: number; total: number; label: string } | null;
   onUpdateProject: (updater: (prev: Project) => Project) => void;
   onSaveNow: () => Promise<void>;
-  onGenerateScript: (topic: string, shotCount: number) => Promise<void>;
-  onExtendWithGemini: (deficitSeconds: number) => Promise<void>;
+  onImportScript: (
+    rawText: string,
+    sourceName?: string,
+  ) => Promise<{ ok: boolean; errors: string[]; warnings: string[] }>;
   onAddBrollPause: () => void;
   onSynthesizeAll: () => Promise<void>;
   onCancelCurrent: () => void;
@@ -64,16 +69,16 @@ export function ScriptTab({
   ttsProgress,
   onUpdateProject,
   onSaveNow,
-  onGenerateScript,
-  onExtendWithGemini,
+  onImportScript,
   onAddBrollPause,
   onSynthesizeAll,
   onCancelCurrent,
 }: ScriptTabProps) {
-  const [shotCount, setShotCount] = useState(Math.max(7, project.script.shots.length));
   const [lineBusyKey, setLineBusyKey] = useState<string | null>(null);
   const [lineError, setLineError] = useState<string | null>(null);
+  const [importErrors, setImportErrors] = useState<string[]>([]);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const allVoices: TtsVoiceOption[] = [
     ...localVoices,
@@ -90,7 +95,13 @@ export function ScriptTab({
     audioPlayerRef.current.play().catch(() => {});
   };
 
-  const synthOneLine = async (shotId: string, lineIndex: number, text: string, emotion: string) => {
+  const synthOneLine = async (
+    shotId: string,
+    lineIndex: number,
+    speakerId: string,
+    text: string,
+    emotion: string,
+  ) => {
     const key = makeLineKey(shotId, lineIndex);
     setLineBusyKey(key);
     setLineError(null);
@@ -99,6 +110,8 @@ export function ScriptTab({
         project,
         shotId,
         lineIndex,
+        speakerId,
+        localVoices,
         text,
         emotion,
       });
@@ -127,7 +140,18 @@ export function ScriptTab({
       id: nextCode,
       title: `Cảnh bổ sung ${nextCode}`,
       backgroundId: 'living-room',
-      characters: [{ characterId: firstChar, slot: 'center', facing: 'right', initialPose: 'talk', initialEmotion: 'neutral' }],
+      characters: [
+        {
+          characterId: firstChar,
+          slot: 'center',
+          facing: 'right',
+          initialPose: 'talk',
+          initialEmotion: 'neutral',
+          scale: 1,
+          motion: 'none',
+          startAtMs: 0,
+        },
+      ],
       props: [],
       lines: [
         {
@@ -162,12 +186,33 @@ export function ScriptTab({
     0,
   );
 
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const text = await file.text();
+    const res = await onImportScript(text, file.name);
+    setImportErrors(res.errors);
+  };
+
+  const triggerDownload = (fileName: string, content: string, mimeType: string) => {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-5">
-      {/* Thanh điều khiển Gemini + TTS cân đối 2 hàng gọn gàng */}
+      {/* Thanh điều khiển Nạp/Xuất kịch bản + TTS cân đối 2 hàng gọn gàng */}
       <div className="bg-[#151A26] border border-[#232B3D] rounded-lg p-4 sm:p-5 space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-          <div className="sm:col-span-8 lg:col-span-7">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-end">
+          <div className="lg:col-span-6">
             <label className="block text-xs text-[#94A3B8] mb-1.5">Chủ đề kịch bản</label>
             <input
               value={project.script.meta.topic}
@@ -181,38 +226,60 @@ export function ScriptTab({
             />
           </div>
 
-          <div className="sm:col-span-4 lg:col-span-2">
-            <label className="block text-xs text-[#94A3B8] mb-1.5">Số cảnh (4–30)</label>
+          <div className="lg:col-span-6 flex flex-wrap items-center lg:justify-end gap-2">
             <input
-              type="number"
-              min={4}
-              max={30}
-              value={shotCount}
-              onChange={(e) => setShotCount(Math.max(4, Math.min(30, Number(e.target.value) || 7)))}
-              className="w-full h-10 px-3 text-sm font-mono tabular-nums bg-[#0F131C] border border-[#2B354B] rounded-md text-[#F1F5F9] focus:outline-none focus:border-[#3B82F6]"
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json,text/plain"
+              onChange={handleImportFile}
+              className="hidden"
             />
-          </div>
-
-          <div className="sm:col-span-12 lg:col-span-3 flex items-center gap-2">
-            {busyAction ? (
-              <button
-                type="button"
-                onClick={onCancelCurrent}
-                className="flex-1 h-10 inline-flex items-center justify-center gap-1.5 px-3.5 text-xs font-medium bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-md whitespace-nowrap"
-              >
-                <Square className="w-3.5 h-3.5 fill-current" />
-                Hủy ({busyAction})
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onGenerateScript(project.script.meta.topic, shotCount)}
-                className="flex-1 h-10 inline-flex items-center justify-center gap-1.5 px-3.5 text-xs font-semibold bg-[#3B82F6] hover:bg-[#2563EB] text-white rounded-md whitespace-nowrap"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                Tạo kịch bản Gemini
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="h-10 inline-flex items-center justify-center gap-1.5 px-3.5 text-xs font-semibold bg-[#3B82F6] hover:bg-[#2563EB] text-white rounded-md whitespace-nowrap"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Nạp kịch bản (.json)
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                triggerDownload(
+                  'kich-ban-tron-goi.json',
+                  JSON.stringify(
+                    {
+                      meta: project.script.meta,
+                      characters: project.characters,
+                      backgrounds: project.script.customBackgrounds ?? [],
+                      objects: project.script.customObjects ?? [],
+                      shots: project.script.shots,
+                    },
+                    null,
+                    2,
+                  ),
+                  'application/json;charset=utf-8',
+                )
+              }
+              className="h-10 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-medium bg-[#1E293B] hover:bg-[#273549] text-[#E2E8F0] border border-[#334155] rounded-md whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Xuất .json
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                triggerDownload(
+                  `yeu-cau-kich-ban-${project.id}.txt`,
+                  buildScriptPromptSpec(project, { shotCount: Math.max(5, Math.min(30, project.script.shots.length)) }),
+                  'text/plain;charset=utf-8',
+                )
+              }
+              className="h-10 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-medium bg-[#0F131C] hover:bg-[#1E293B] text-[#CBD5E1] border border-[#2B354B] rounded-md whitespace-nowrap"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              File yêu cầu .txt
+            </button>
             <button
               type="button"
               onClick={onSaveNow}
@@ -269,7 +336,16 @@ export function ScriptTab({
           </div>
 
           <div className="md:col-span-5 flex flex-wrap items-center justify-between md:justify-end gap-3">
-            {!busyAction && (
+            {busyAction ? (
+              <button
+                type="button"
+                onClick={onCancelCurrent}
+                className="h-9 inline-flex items-center gap-1.5 px-3 text-xs font-medium bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-md whitespace-nowrap"
+              >
+                <Square className="w-3.5 h-3.5 fill-current" />
+                Hủy ({busyAction})
+              </button>
+            ) : (
               <button
                 type="button"
                 onClick={onSynthesizeAll}
@@ -319,6 +395,17 @@ export function ScriptTab({
           </div>
         )}
 
+        {importErrors.length > 0 && (
+          <div className="p-3 bg-[#2A1215] border border-[#7F1D1D] rounded text-xs text-[#FCA5A5] space-y-1">
+            <div className="font-semibold">Lỗi khi nạp tệp kịch bản JSON:</div>
+            <ul className="list-disc pl-4 space-y-0.5 font-mono break-words">
+              {importErrors.map((err, i) => (
+                <li key={i}>{err}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {shortWarning && (
           <div className="p-3.5 bg-[#291D0B] border border-[#854D0E] rounded-md flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="flex items-start sm:items-center gap-2 text-xs text-[#FDE68A] min-w-0">
@@ -326,14 +413,6 @@ export function ScriptTab({
               <span>{shortWarning.message}</span>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                disabled={Boolean(busyAction)}
-                onClick={() => onExtendWithGemini(Math.ceil((shortWarning.deficitMs ?? 12000) / 1000))}
-                className="px-3 py-1.5 text-xs font-medium bg-[#D97706] hover:bg-[#B45309] text-white rounded whitespace-nowrap"
-              >
-                Nhờ Gemini mở rộng kịch bản
-              </button>
               <button
                 type="button"
                 onClick={onAddBrollPause}
@@ -442,6 +521,9 @@ export function ScriptTab({
                                 facing: 'right',
                                 initialPose: 'talk',
                                 initialEmotion: 'neutral',
+                                scale: 1,
+                                motion: 'none',
+                                startAtMs: 0,
                               },
                             ],
                           };
@@ -885,6 +967,9 @@ export function ScriptTab({
                                         facing: 'left' as const,
                                         initialPose: 'idle' as const,
                                         initialEmotion: 'neutral' as const,
+                                        scale: 1,
+                                        motion: 'none' as const,
+                                        startAtMs: 0,
                                       },
                                     ];
                                 return {
@@ -958,7 +1043,7 @@ export function ScriptTab({
                             <button
                               type="button"
                               disabled={isSynth}
-                              onClick={() => synthOneLine(shot.id, lIdx, line.text, line.emotion)}
+                              onClick={() => synthOneLine(shot.id, lIdx, line.speaker, line.text, line.emotion)}
                               className="inline-flex items-center gap-1 h-8 px-2.5 bg-[#1E293B] hover:bg-[#273549] text-[#E2E8F0] rounded whitespace-nowrap"
                             >
                               <Volume2 className="w-3 h-3" />

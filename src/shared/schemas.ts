@@ -42,11 +42,63 @@ export const HairStyleSchema = z.enum([
   'ponytail',
   'curly',
   'bald-cap',
+  'bun',
+  'receding',
+  'pigtails',
 ]);
 
-export const AccessorySchema = z.enum(['none', 'glasses', 'cap', 'headset', 'tie', 'scarf']);
+export const FacialHairSchema = z.enum([
+  'none',
+  'stubble',
+  'mustache',
+  'goatee',
+  'full-beard',
+  'long-beard',
+]);
 
-export const AgeGroupSchema = z.enum(['young', 'adult', 'senior']);
+export const AccessorySchema = z.enum([
+  'none',
+  'glasses',
+  'sunglasses',
+  'cap',
+  'non-la',
+  'bucket-hat',
+  'headset',
+  'tie',
+  'scarf',
+  'red-scarf',
+]);
+
+export const TopStyleSchema = z.enum([
+  't-shirt',
+  'tank-top',
+  'polo',
+  'dress-shirt',
+  'jacket',
+  'ao-ba-ba',
+  'ao-dai',
+]);
+
+export const BottomStyleSchema = z.enum([
+  'long-pants',
+  'shorts',
+  'cargo-shorts',
+  'skirt',
+  'long-skirt',
+]);
+
+export const FootwearStyleSchema = z.enum([
+  'sneakers',
+  'dep-to-ong',
+  'flip-flops',
+  'sandals',
+  'leather-shoes',
+  'barefoot',
+]);
+
+export const AgeGroupSchema = z.enum(['kid', 'young', 'adult', 'middle-aged', 'senior']);
+
+export const GenderSchema = z.enum(['male', 'female']);
 
 export const CameraMoveSchema = z.enum(['static', 'zoom-in', 'zoom-out', 'pan-left', 'pan-right', 'shake']);
 
@@ -54,15 +106,57 @@ export const TransitionSchema = z.enum(['cut', 'fade', 'slide']);
 
 export const CharacterSlotSchema = z.enum(['left', 'center', 'right']);
 
+export const CharacterMotionSchema = z.enum([
+  'none',
+  'walk-in-left',
+  'walk-in-right',
+  'run-in-left',
+  'run-in-right',
+  'move-to',
+  'run-to',
+  'bounce',
+  'float',
+  'hop',
+  'spin',
+]);
+
+export const CustomBackgroundStyleSchema = z.enum([
+  'room',
+  'outdoor',
+  'studio',
+  'minimal',
+  'tech',
+  'nature',
+  'space',
+]);
+
+export const CustomBackgroundSchema = z.object({
+  id: KebabIdSchema.optional(),
+  label: z.string().min(1).max(80).optional(),
+  style: CustomBackgroundStyleSchema.default('room'),
+  skyTop: z.string().regex(HEX_COLOR_REGEX).default('#0F172A'),
+  skyBottom: z.string().regex(HEX_COLOR_REGEX).default('#1E293B'),
+  wall: z.string().regex(HEX_COLOR_REGEX).default('#1E293B'),
+  floor: z.string().regex(HEX_COLOR_REGEX).default('#334155'),
+  accent: z.string().regex(HEX_COLOR_REGEX).default('#38BDF8'),
+  timeOfDay: z.enum(['day', 'sunset', 'night']).default('day'),
+  subtitle: z.string().max(80).optional(),
+});
+
 export const CharacterSchema = z.object({
   id: KebabIdSchema,
   name: z.string().min(1).max(60),
   seed: z.number().int().min(1),
+  gender: GenderSchema.default('male'),
   ageGroup: AgeGroupSchema.default('adult'),
-  voiceId: z.string().min(1).max(80).default('default'),
+  voiceId: z.string().min(1).max(80).default('auto'),
   parts: z.object({
     hairStyle: HairStyleSchema,
+    facialHair: FacialHairSchema.default('none'),
     accessory: AccessorySchema,
+    topStyle: TopStyleSchema.default('t-shirt'),
+    bottomStyle: BottomStyleSchema.default('long-pants'),
+    footwearStyle: FootwearStyleSchema.default('sneakers'),
   }),
   palette: z.object({
     skin: z.string().regex(HEX_COLOR_REGEX),
@@ -89,23 +183,123 @@ export const LineSchema = z.object({
 
 export const ShotCharacterPlacementSchema = z.object({
   characterId: KebabIdSchema,
-  slot: CharacterSlotSchema,
+  slot: CharacterSlotSchema.default('center'),
   facing: z.enum(['left', 'right']).default('right'),
   initialPose: PoseSchema.default('idle'),
   initialEmotion: EmotionSchema.default('neutral'),
+  x: z.number().min(60).max(1020).optional(),
+  y: z.number().min(700).max(1760).optional(),
+  scale: z.number().min(0.55).max(1.6).default(1),
+  motion: CharacterMotionSchema.default('none'),
+  toSlot: CharacterSlotSchema.optional(),
+  toX: z.number().min(60).max(1020).optional(),
+  toY: z.number().min(700).max(1760).optional(),
+  speed: z.number().min(0.2).max(4).optional(),
+  startAtMs: z.number().int().min(0).max(60000).default(0),
+  durationMs: z.number().int().min(200).max(30000).optional(),
 });
 
-export const PropMotionSchema = z.enum(['none', 'float', 'spin', 'bounce', 'pulse', 'move-to']);
+export const PropMotionSchema = z.enum([
+  'none',
+  'float',
+  'spin',
+  'spin-ccw',
+  'orbit',
+  'run',
+  'fly',
+  'arc-jump',
+  'swing',
+  'shake',
+  'bounce',
+  'pulse',
+  'move-to',
+]);
+
+export const CustomObjectShapeSchema = z.enum([
+  'circle',
+  'ellipse',
+  'rect',
+  'roundRect',
+  'polygon',
+  'line',
+  'star',
+  'ring',
+  'text',
+]);
+
+export const CustomPartMotionSchema = z.enum([
+  'none',
+  'spin',
+  'spin-ccw',
+  'wag',
+  'flap-left',
+  'flap-right',
+  'leg-left',
+  'leg-right',
+  'pulse',
+  'blink',
+]);
+
+export const CustomObjectPartSchema = z.object({
+  shape: CustomObjectShapeSchema,
+  x: z.number().min(-400).max(400).default(0),
+  y: z.number().min(-400).max(400).default(0),
+  width: z.number().min(1).max(600).optional(),
+  height: z.number().min(1).max(600).optional(),
+  radius: z.number().min(1).max(300).optional(),
+  radiusX: z.number().min(1).max(300).optional(),
+  radiusY: z.number().min(1).max(300).optional(),
+  cornerRadius: z.number().min(0).max(120).optional(),
+  points: z.array(z.number().min(-400).max(400)).min(4).max(48).optional(),
+  starPoints: z.number().int().min(3).max(12).optional(),
+  innerRadius: z.number().min(1).max(260).optional(),
+  text: z.string().max(40).optional(),
+  fontSize: z.number().min(10).max(96).optional(),
+  fill: z.string().regex(HEX_COLOR_REGEX).optional(),
+  alpha: z.number().min(0).max(1).optional(),
+  stroke: z.string().regex(HEX_COLOR_REGEX).optional(),
+  strokeWidth: z.number().min(0).max(20).optional(),
+  rotationDeg: z.number().min(-360).max(360).optional(),
+  partMotion: CustomPartMotionSchema.optional(),
+  motionSpeed: z.number().min(0.1).max(8).optional(),
+});
+
+export const CustomObjectKindSchema = z.enum(['composite', 'animal', 'planet', 'vehicle', 'badge']);
+
+export const CustomObjectSchema = z.object({
+  id: KebabIdSchema.optional(),
+  label: z.string().min(1).max(60).optional(),
+  kind: CustomObjectKindSchema.default('composite'),
+  primaryColor: z.string().regex(HEX_COLOR_REGEX).optional(),
+  secondaryColor: z.string().regex(HEX_COLOR_REGEX).optional(),
+  accentColor: z.string().regex(HEX_COLOR_REGEX).optional(),
+  hasRings: z.boolean().optional(),
+  parts: z.array(CustomObjectPartSchema).max(24).default([]),
+});
 
 export const ShotPropPlacementSchema = z.object({
   propId: KebabIdSchema,
+  label: z.string().max(48).optional(),
+  color: z.string().regex(HEX_COLOR_REGEX).optional(),
+  customObject: CustomObjectSchema.optional(),
   layer: z.enum(['mid', 'foreground']).default('mid'),
-  x: z.number().min(0).max(1080),
-  y: z.number().min(0).max(1920),
-  scale: z.number().min(0.3).max(2.5).default(1),
+  x: z.number().min(-200).max(1280),
+  y: z.number().min(-200).max(2120),
+  scale: z.number().min(0.25).max(3.5).default(1),
+  facing: z.enum(['left', 'right']).optional(),
+  rotationDeg: z.number().min(-360).max(360).optional(),
   motion: PropMotionSchema.default('none'),
-  toX: z.number().min(0).max(1080).optional(),
-  toY: z.number().min(0).max(1920).optional(),
+  speed: z.number().min(0.1).max(6).optional(),
+  selfSpin: z.boolean().optional(),
+  loop: z.boolean().optional(),
+  toX: z.number().min(-200).max(1280).optional(),
+  toY: z.number().min(-200).max(2120).optional(),
+  orbitCenterX: z.number().min(-200).max(1280).optional(),
+  orbitCenterY: z.number().min(-200).max(2120).optional(),
+  orbitRadiusX: z.number().min(10).max(800).optional(),
+  orbitRadiusY: z.number().min(10).max(800).optional(),
+  orbitStartDeg: z.number().min(-360).max(360).optional(),
+  arcHeight: z.number().min(20).max(700).optional(),
   startAtMs: z.number().int().min(0).max(60000).default(0),
   durationMs: z.number().int().min(200).max(30000).optional(),
 });
@@ -129,8 +323,9 @@ export const ShotSchema = z.object({
   id: z.string().regex(SHOT_CODE_REGEX, 'Mã cảnh phải có dạng SH001, SH002...'),
   title: z.string().min(1).max(120).optional(),
   backgroundId: KebabIdSchema,
+  customBackground: CustomBackgroundSchema.optional(),
   characters: z.array(ShotCharacterPlacementSchema).min(0).max(3),
-  props: z.array(ShotPropPlacementSchema).max(8).default([]),
+  props: z.array(ShotPropPlacementSchema).max(16).default([]),
   explainer: ExplainerBlockSchema.optional(),
   lines: z.array(LineSchema).min(1).max(10),
   camera: CameraMoveSchema.default('static'),
@@ -145,6 +340,8 @@ export const ScriptSchema = z.object({
     targetDurationMs: z.number().int().min(15000).max(300000).default(62000),
     seed: z.number().int().min(1).default(1024),
   }),
+  customBackgrounds: z.array(CustomBackgroundSchema.extend({ id: KebabIdSchema })).max(30).default([]),
+  customObjects: z.array(CustomObjectSchema.extend({ id: KebabIdSchema })).max(40).default([]),
   shots: z.array(ShotSchema).min(1).max(40),
 });
 
@@ -159,6 +356,8 @@ export const SettingsSchema = z.object({
   ttsPreferLocal: z.boolean().default(true),
   ttsFallbackGemini: z.boolean().default(true),
   ttsVoice: z.string().min(1).default('default'),
+  ttsMaleVoice: z.string().min(1).default('auto'),
+  ttsFemaleVoice: z.string().min(1).default('auto'),
   ttsSpeed: z.number().min(0.6).max(1.6).default(1.0),
   lineGapMs: z.number().int().min(0).max(2000).default(300),
   shotTailMs: z.number().int().min(0).max(3000).default(400),
@@ -271,11 +470,21 @@ export const QaReportSchema = z.object({
 
 export const PipelineStageStatusSchema = z.enum(['pending', 'running', 'done', 'failed', 'canceled', 'cached']);
 
+export type Gender = z.infer<typeof GenderSchema>;
+export type CharacterMotion = z.infer<typeof CharacterMotionSchema>;
+export type CustomBackgroundStyle = z.infer<typeof CustomBackgroundStyleSchema>;
+export type CustomBackground = z.infer<typeof CustomBackgroundSchema>;
+export type ShotCharacterPlacement = z.infer<typeof ShotCharacterPlacementSchema>;
 export type Emotion = z.infer<typeof EmotionSchema>;
 export type Pose = z.infer<typeof PoseSchema>;
 export type MouthShape = z.infer<typeof MouthShapeSchema>;
 export type HairStyle = z.infer<typeof HairStyleSchema>;
+export type FacialHair = z.infer<typeof FacialHairSchema>;
 export type Accessory = z.infer<typeof AccessorySchema>;
+export type TopStyle = z.infer<typeof TopStyleSchema>;
+export type BottomStyle = z.infer<typeof BottomStyleSchema>;
+export type FootwearStyle = z.infer<typeof FootwearStyleSchema>;
+export type AgeGroup = z.infer<typeof AgeGroupSchema>;
 export type CameraMove = z.infer<typeof CameraMoveSchema>;
 export type TransitionType = z.infer<typeof TransitionSchema>;
 export type CharacterSlot = z.infer<typeof CharacterSlotSchema>;
@@ -287,6 +496,11 @@ export type Settings = z.infer<typeof SettingsSchema>;
 export type AudioLineMeta = z.infer<typeof AudioLineMetaSchema>;
 export type Project = z.infer<typeof ProjectSchema>;
 export type PropMotion = z.infer<typeof PropMotionSchema>;
+export type CustomObjectShape = z.infer<typeof CustomObjectShapeSchema>;
+export type CustomPartMotion = z.infer<typeof CustomPartMotionSchema>;
+export type CustomObjectPart = z.infer<typeof CustomObjectPartSchema>;
+export type CustomObjectKind = z.infer<typeof CustomObjectKindSchema>;
+export type CustomObject = z.infer<typeof CustomObjectSchema>;
 export type ShotPropPlacement = z.infer<typeof ShotPropPlacementSchema>;
 export type ExplainerType = z.infer<typeof ExplainerTypeSchema>;
 export type ExplainerBlock = z.infer<typeof ExplainerBlockSchema>;

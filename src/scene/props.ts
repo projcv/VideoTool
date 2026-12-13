@@ -1,18 +1,774 @@
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, Text, TextStyle } from 'pixi.js';
 import { PROP_IDS } from '../shared/assets';
+import { createPrng, hashStringToSeed } from '../shared/prng';
+import type { CustomObject, CustomObjectPart } from '../shared/schemas';
 
 const OUTLINE = 0x1e293b;
+const CUSTOM_PROP_COLORS = [0x38bdf8, 0x22c55e, 0xf59e0b, 0xa855f7, 0xf43f5e, 0x14b8a6] as const;
 
-/** Vẽ 18 đạo cụ vector nhất quán phong cách hoạt hình bằng PixiJS v8 */
-export function buildPropView(propId: string): Container {
-  if (!PROP_IDS.includes(propId)) {
-    throw new Error(`Đạo cụ "${propId}" không tồn tại trong thư viện tài nguyên.`);
+export interface PropViewOptions {
+  label?: string;
+  color?: string;
+  customObject?: CustomObject;
+  timeSec?: number;
+  isMovingFast?: boolean;
+  speed?: number;
+}
+
+function parseHexColor(color?: string, fallback = 0x38bdf8): number {
+  if (!color || !/^#[0-9a-fA-F]{6}$/.test(color)) return fallback;
+  return parseInt(color.slice(1), 16);
+}
+
+function degToRad(deg: number): number {
+  return (deg * Math.PI) / 180;
+}
+
+/** Vẽ bánh xe có nan hoa tự xoay theo góc angleRad */
+function drawSpinningWheel(g: Graphics, cx: number, cy: number, radius: number, angleRad: number): void {
+  g.circle(cx, cy, radius).fill({ color: 0x1e293b }).stroke({ width: 4.5, color: OUTLINE });
+  g.circle(cx, cy, radius * 0.52).fill({ color: 0xe2e8f0 }).stroke({ width: 3, color: OUTLINE });
+  for (let i = 0; i < 4; i += 1) {
+    const a = angleRad + (i * Math.PI) / 2;
+    g.moveTo(cx - Math.cos(a) * radius * 0.48, cy - Math.sin(a) * radius * 0.48)
+      .lineTo(cx + Math.cos(a) * radius * 0.48, cy + Math.sin(a) * radius * 0.48)
+      .stroke({ width: 3, color: 0x475569, cap: 'round' });
+  }
+  g.circle(cx, cy, radius * 0.18).fill({ color: 0x38bdf8 });
+}
+
+/** Vẽ hành tinh có lục địa/dải mây trượt ngang mô phỏng tự quay quanh trục (tất định 100%) */
+function drawAnimatedPlanet(
+  container: Container,
+  params: {
+    radius: number;
+    oceanColor: number;
+    landColor: number;
+    accentColor: number;
+    hasRings?: boolean;
+    hasClouds?: boolean;
+    timeSec: number;
+    speed: number;
+    seedStr: string;
+  },
+): void {
+  const { radius, oceanColor, landColor, accentColor, hasRings, hasClouds, timeSec, speed, seedStr } = params;
+  const rng = createPrng(hashStringToSeed(seedStr));
+  const spinPhase = (timeSec * 0.42 * speed) % 1;
+
+  // Vòng sau của vành đai hành tinh (nếu có)
+  if (hasRings) {
+    const backRing = new Graphics();
+    backRing
+      .ellipse(0, 0, radius * 1.9, radius * 0.42)
+      .stroke({ width: 14, color: accentColor, alpha: 0.72 });
+    backRing.rotation = -0.24;
+    container.addChild(backRing);
   }
 
+  // Hào quang khí quyển
+  const halo = new Graphics();
+  halo.circle(0, 0, radius * 1.18).fill({ color: oceanColor, alpha: 0.18 });
+  halo.circle(0, 0, radius).fill({ color: oceanColor });
+  container.addChild(halo);
+
+  // Lớp lục địa & mây được cắt gọn bằng mask hình tròn chuẩn xác
+  const surfaceGroup = new Container();
+  const maskCircle = new Graphics();
+  maskCircle.circle(0, 0, radius - 2).fill({ color: 0xffffff });
+  surfaceGroup.mask = maskCircle;
+
+  const surface = new Graphics();
+  const wrapWidth = radius * 3.2;
+  const landBlobs = [
+    { ox: -0.9, oy: -0.35, rx: 0.42, ry: 0.28 },
+    { ox: -0.1, oy: 0.15, rx: 0.36, ry: 0.34 },
+    { ox: 0.72, oy: -0.22, rx: 0.45, ry: 0.26 },
+    { ox: 1.45, oy: 0.25, rx: 0.32, ry: 0.22 },
+  ];
+  for (const blob of landBlobs) {
+    const rawX = ((blob.ox * radius + spinPhase * wrapWidth + wrapWidth) % wrapWidth) - wrapWidth / 2;
+    const jitterY = rng.range(-0.08, 0.08) * radius;
+    surface
+      .ellipse(rawX, blob.oy * radius + jitterY, blob.rx * radius, blob.ry * radius)
+      .fill({ color: landColor, alpha: 0.92 });
+  }
+
+  if (hasClouds) {
+    const cloudPhase = (timeSec * 0.62 * speed) % 1;
+    for (let i = 0; i < 3; i += 1) {
+      const cx = (((i * 1.1 - 0.8) * radius + cloudPhase * wrapWidth + wrapWidth) % wrapWidth) - wrapWidth / 2;
+      const cy = (-0.52 + i * 0.46) * radius;
+      surface.roundRect(cx - 24, cy - 7, 48, 14, 7).fill({ color: 0xffffff, alpha: 0.55 });
+    }
+  }
+
+  // Bóng đêm bán cầu phía phải + điểm sáng phía trái tạo chiều sâu 3D giả lập
+  surface.circle(-radius * 0.32, -radius * 0.3, radius * 0.28).fill({ color: 0xffffff, alpha: 0.18 });
+  surface.circle(radius * 0.45, radius * 0.22, radius * 0.92).fill({ color: 0x0f172a, alpha: 0.22 });
+
+  surfaceGroup.addChild(surface);
+  container.addChild(maskCircle, surfaceGroup);
+
+  // Viền sắc nét ngoài hành tinh
+  const rim = new Graphics();
+  rim.circle(0, 0, radius).stroke({ width: 5, color: OUTLINE });
+  container.addChild(rim);
+
+  // Phần trước của vành đai hành tinh (che phía trước bán cầu dưới)
+  if (hasRings) {
+    const frontRing = new Graphics();
+    frontRing
+      .arc(0, 0, radius * 1.9, 0.08, Math.PI - 0.08)
+      .stroke({ width: 11, color: accentColor, alpha: 0.92 });
+    frontRing.scale.set(1, 0.24);
+    frontRing.rotation = -0.24;
+    container.addChild(frontRing);
+  }
+}
+
+/** Vẽ động vật 4 chân hoạt hình có 4 chân chạy nhịp nhàng & đuôi vẫy theo thời gian */
+function drawQuadrupedAnimal(
+  container: Container,
+  params: {
+    bodyColor: number;
+    bellyColor: number;
+    accentColor: number;
+    earStyle: 'pointy' | 'floppy' | 'long';
+    tailStyle: 'curled' | 'wag' | 'puff';
+    timeSec: number;
+    strideRate: number;
+    strideAmp: number;
+  },
+): void {
+  const { bodyColor, bellyColor, accentColor, earStyle, tailStyle, timeSec, strideRate, strideAmp } = params;
+  const legAngleA = Math.sin(timeSec * strideRate) * strideAmp;
+  const legAngleB = Math.sin(timeSec * strideRate + Math.PI) * strideAmp;
+  const tailWag = Math.sin(timeSec * (strideRate * 0.8 + 4.5)) * 0.38;
+
+  // Đuôi gắn sau thân
+  const tail = new Graphics();
+  if (tailStyle === 'curled') {
+    tail.moveTo(0, 0).quadraticCurveTo(-28, -14, -22, -44).stroke({ width: 10, color: bodyColor, cap: 'round' });
+    tail.moveTo(0, 0).quadraticCurveTo(-28, -14, -22, -44).stroke({ width: 3.5, color: OUTLINE, cap: 'round' });
+  } else if (tailStyle === 'puff') {
+    tail.circle(-8, -4, 15).fill({ color: bellyColor }).stroke({ width: 4, color: OUTLINE });
+  } else {
+    tail.moveTo(0, 0).lineTo(-24, -28).stroke({ width: 11, color: bodyColor, cap: 'round' });
+  }
+  tail.position.set(-46, 2);
+  tail.rotation = tailWag;
+  container.addChild(tail);
+
+  // 2 chân phía sau (lớp chìm)
+  const drawLeg = (x: number, y: number, angle: number, tint: number) => {
+    const leg = new Graphics();
+    leg.roundRect(-8, 0, 16, 36, 7).fill({ color: tint }).stroke({ width: 4, color: OUTLINE });
+    leg.position.set(x, y);
+    leg.rotation = angle;
+    container.addChild(leg);
+  };
+
+  drawLeg(-28, 22, legAngleB, accentColor);
+  drawLeg(22, 22, legAngleA, accentColor);
+
+  // Thân chính + bụng sáng
+  const body = new Graphics();
+  body.ellipse(0, 8, 52, 32).fill({ color: bodyColor }).stroke({ width: 5, color: OUTLINE });
+  body.ellipse(4, 18, 32, 16).fill({ color: bellyColor, alpha: 0.9 });
+  container.addChild(body);
+
+  // 2 chân phía trước (lớp nổi)
+  drawLeg(-18, 24, legAngleA, bodyColor);
+  drawLeg(30, 24, legAngleB, bodyColor);
+
+  // Đầu + tai + mắt + mũi
+  const head = new Graphics();
+  if (earStyle === 'pointy') {
+    head.poly([26, -34, 34, -64, 52, -38]).fill({ color: bodyColor }).stroke({ width: 4.5, color: OUTLINE });
+    head.poly([52, -38, 66, -64, 72, -32]).fill({ color: bodyColor }).stroke({ width: 4.5, color: OUTLINE });
+  } else if (earStyle === 'long') {
+    head.ellipse(38, -62, 10, 28).fill({ color: bodyColor }).stroke({ width: 4.5, color: OUTLINE });
+    head.ellipse(58, -60, 10, 28).fill({ color: bodyColor }).stroke({ width: 4.5, color: OUTLINE });
+    head.ellipse(38, -60, 5, 18).fill({ color: 0xf9a8d4 });
+    head.ellipse(58, -58, 5, 18).fill({ color: 0xf9a8d4 });
+  }
+
+  head.circle(50, -18, 29).fill({ color: bodyColor }).stroke({ width: 5, color: OUTLINE });
+
+  if (earStyle === 'floppy') {
+    head.ellipse(26, -12, 11, 22).fill({ color: accentColor }).stroke({ width: 4.5, color: OUTLINE });
+  }
+
+  // Mắt, mũi và ria
+  head.circle(60, -24, 5.5).fill({ color: OUTLINE });
+  head.circle(61.5, -25.5, 2).fill({ color: 0xffffff });
+  head.circle(74, -15, 5).fill({ color: earStyle === 'long' ? 0xf472b6 : 0x0f172a });
+  head.moveTo(64, -9).quadraticCurveTo(70, -4, 76, -9).stroke({ width: 3, color: OUTLINE, cap: 'round' });
+  container.addChild(head);
+}
+
+/** Vẽ từng bộ phận vector trong CustomObject kèm chuyển động riêng từng bộ phận (partMotion) */
+function buildCustomPartNode(part: CustomObjectPart, timeSec: number, isMovingFast: boolean): Container {
+  const node = new Container();
+  const g = new Graphics();
+  const fill = parseHexColor(part.fill, 0x38bdf8);
+  const alpha = part.alpha ?? 1;
+  const hasStroke = Boolean(part.stroke) || (part.strokeWidth ?? 0) > 0;
+  const strokeColor = parseHexColor(part.stroke, OUTLINE);
+  const strokeWidth = part.strokeWidth ?? (part.stroke ? 4 : 0);
+
+  switch (part.shape) {
+    case 'circle': {
+      const r = part.radius ?? 32;
+      g.circle(0, 0, r).fill({ color: fill, alpha });
+      if (hasStroke && strokeWidth > 0) g.stroke({ width: strokeWidth, color: strokeColor });
+      break;
+    }
+    case 'ellipse': {
+      const rx = part.radiusX ?? (part.width ? part.width / 2 : 42);
+      const ry = part.radiusY ?? (part.height ? part.height / 2 : 26);
+      g.ellipse(0, 0, rx, ry).fill({ color: fill, alpha });
+      if (hasStroke && strokeWidth > 0) g.stroke({ width: strokeWidth, color: strokeColor });
+      break;
+    }
+    case 'rect': {
+      const w = part.width ?? 64;
+      const h = part.height ?? 44;
+      g.rect(-w / 2, -h / 2, w, h).fill({ color: fill, alpha });
+      if (hasStroke && strokeWidth > 0) g.stroke({ width: strokeWidth, color: strokeColor });
+      break;
+    }
+    case 'roundRect': {
+      const w = part.width ?? 72;
+      const h = part.height ?? 48;
+      const cr = part.cornerRadius ?? 12;
+      g.roundRect(-w / 2, -h / 2, w, h, cr).fill({ color: fill, alpha });
+      if (hasStroke && strokeWidth > 0) g.stroke({ width: strokeWidth, color: strokeColor });
+      break;
+    }
+    case 'polygon': {
+      const pts = part.points && part.points.length >= 6 ? part.points : [0, -36, 36, 28, -36, 28];
+      g.poly(pts).fill({ color: fill, alpha });
+      if (hasStroke && strokeWidth > 0) g.stroke({ width: strokeWidth, color: strokeColor });
+      break;
+    }
+    case 'line': {
+      const pts = part.points && part.points.length >= 4 ? part.points : [-40, 0, 40, 0];
+      g.moveTo(pts[0]!, pts[1]!);
+      for (let i = 2; i + 1 < pts.length; i += 2) {
+        g.lineTo(pts[i]!, pts[i + 1]!);
+      }
+      g.stroke({ width: Math.max(2, strokeWidth || 5), color: part.stroke ? strokeColor : fill, cap: 'round' });
+      break;
+    }
+    case 'star': {
+      const spikes = part.starPoints ?? 5;
+      const outerR = part.radius ?? 42;
+      const innerR = part.innerRadius ?? outerR * 0.45;
+      const pts: number[] = [];
+      for (let i = 0; i < spikes * 2; i += 1) {
+        const a = (i * Math.PI) / spikes - Math.PI / 2;
+        const r = i % 2 === 0 ? outerR : innerR;
+        pts.push(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      g.poly(pts).fill({ color: fill, alpha });
+      if (hasStroke && strokeWidth > 0) g.stroke({ width: strokeWidth, color: strokeColor });
+      break;
+    }
+    case 'ring': {
+      const rx = part.radiusX ?? part.radius ?? 56;
+      const ry = part.radiusY ?? part.radius ?? 56;
+      g.ellipse(0, 0, rx, ry).stroke({
+        width: Math.max(3, strokeWidth || 8),
+        color: part.stroke ? strokeColor : fill,
+        alpha,
+      });
+      break;
+    }
+    case 'text': {
+      const labelNode = new Text({
+        text: (part.text ?? '').slice(0, 40),
+        style: new TextStyle({
+          fontFamily: 'Be Vietnam Pro, Plus Jakarta Sans, sans-serif',
+          fontSize: part.fontSize ?? 24,
+          fontWeight: '700',
+          fill,
+        }),
+      });
+      labelNode.anchor.set(0.5, 0.5);
+      node.addChild(labelNode);
+      break;
+    }
+  }
+
+  node.addChild(g);
+  node.position.set(part.x ?? 0, part.y ?? 0);
+
+  const baseRot = degToRad(part.rotationDeg ?? 0);
+  const spd = part.motionSpeed ?? 1;
+  let rotOffset = 0;
+  let scaleFactor = 1;
+  let alphaFactor = 1;
+
+  switch (part.partMotion) {
+    case 'spin':
+      rotOffset = timeSec * 2.8 * spd;
+      break;
+    case 'spin-ccw':
+      rotOffset = -timeSec * 2.8 * spd;
+      break;
+    case 'wag':
+      rotOffset = Math.sin(timeSec * 7.5 * spd) * 0.42;
+      break;
+    case 'flap-left':
+      rotOffset = Math.sin(timeSec * 12 * spd) * 0.65;
+      break;
+    case 'flap-right':
+      rotOffset = -Math.sin(timeSec * 12 * spd) * 0.65;
+      break;
+    case 'leg-left':
+      rotOffset = Math.sin(timeSec * (isMovingFast ? 14 : 6) * spd) * (isMovingFast ? 0.65 : 0.25);
+      break;
+    case 'leg-right':
+      rotOffset = Math.sin(timeSec * (isMovingFast ? 14 : 6) * spd + Math.PI) * (isMovingFast ? 0.65 : 0.25);
+      break;
+    case 'pulse':
+      scaleFactor = 1 + Math.sin(timeSec * 5 * spd) * 0.14;
+      break;
+    case 'blink':
+      alphaFactor = Math.sin(timeSec * 6 * spd) > -0.35 ? 1 : 0.18;
+      break;
+    case 'none':
+    default:
+      break;
+  }
+
+  node.rotation = baseRot + rotOffset;
+  node.scale.set(scaleFactor);
+  node.alpha = alphaFactor;
+  return node;
+}
+
+/** Dựng vật thể tùy biến trọn vẹn từ CustomObjectSchema (planet / animal / vehicle / composite / badge) */
+function buildCustomObjectView(obj: CustomObject, propId: string, options: PropViewOptions): Container {
   const container = new Container();
+  const timeSec = options.timeSec ?? 0;
+  const speed = options.speed ?? 1;
+  const isMovingFast = Boolean(options.isMovingFast);
+  const rng = createPrng(hashStringToSeed(obj.id ?? propId));
+
+  const primary = parseHexColor(obj.primaryColor ?? options.color, rng.pick(CUSTOM_PROP_COLORS));
+  const secondary = parseHexColor(obj.secondaryColor, 0x22c55e);
+  const accent = parseHexColor(obj.accentColor, 0xfbbf24);
+
+  if (obj.kind === 'planet') {
+    drawAnimatedPlanet(container, {
+      radius: 62,
+      oceanColor: primary,
+      landColor: secondary,
+      accentColor: accent,
+      hasRings: obj.hasRings,
+      hasClouds: true,
+      timeSec,
+      speed,
+      seedStr: obj.id ?? propId,
+    });
+  } else if (obj.kind === 'animal') {
+    drawQuadrupedAnimal(container, {
+      bodyColor: primary,
+      bellyColor: secondary,
+      accentColor: accent,
+      earStyle: 'pointy',
+      tailStyle: 'curled',
+      timeSec,
+      strideRate: isMovingFast ? 15 * speed : 4.5 * speed,
+      strideAmp: isMovingFast ? 0.68 : 0.14,
+    });
+  } else if (obj.kind === 'vehicle') {
+    const g = new Graphics();
+    g.roundRect(-78, -16, 156, 46, 18).fill({ color: primary }).stroke({ width: 5, color: OUTLINE });
+    g.roundRect(-42, -48, 84, 36, 14).fill({ color: primary }).stroke({ width: 5, color: OUTLINE });
+    g.roundRect(-30, -40, 28, 22, 5).fill({ color: secondary, alpha: 0.9 }).stroke({ width: 3, color: OUTLINE });
+    g.roundRect(6, -40, 26, 22, 5).fill({ color: secondary, alpha: 0.9 }).stroke({ width: 3, color: OUTLINE });
+    g.circle(72, 2, 8).fill({ color: accent });
+    const wheelAngle = timeSec * (isMovingFast ? 12 : 4.5) * speed;
+    drawSpinningWheel(g, -44, 34, 22, wheelAngle);
+    drawSpinningWheel(g, 44, 34, 22, wheelAngle);
+    container.addChild(g);
+  } else if (obj.kind === 'badge' || obj.parts.length === 0) {
+    const g = new Graphics();
+    g.roundRect(-84, -56, 168, 112, 22).fill({ color: 0x0f172a, alpha: 0.94 }).stroke({ width: 5, color: primary });
+    g.circle(0, -14, 24).fill({ color: primary, alpha: 0.24 }).stroke({ width: 3.5, color: primary });
+    g.circle(0, -14, 9).fill({ color: accent });
+    container.addChild(g);
+  }
+
+  // Vẽ toàn bộ các phần tử vector tùy biến (hỗ trợ xếp chồng thêm lên template hoặc tự tạo từ con số 0)
+  for (const part of obj.parts) {
+    container.addChild(buildCustomPartNode(part, timeSec, isMovingFast));
+  }
+
+  const labelStr = (options.label ?? obj.label ?? '').trim();
+  if (labelStr) {
+    attachBottomLabel(container, labelStr, primary);
+  }
+  return container;
+}
+
+function attachBottomLabel(container: Container, rawLabel: string, borderColor: number): void {
+  const badge = new Graphics();
+  const labelText = new Text({
+    text: rawLabel.slice(0, 26),
+    style: new TextStyle({
+      fontFamily: 'Be Vietnam Pro, Plus Jakarta Sans, sans-serif',
+      fontSize: 19,
+      fontWeight: '700',
+      fill: 0xf8fafc,
+    }),
+  });
+  const bw = Math.max(96, labelText.width + 26);
+  badge
+    .roundRect(-bw / 2, 74, bw, 34, 10)
+    .fill({ color: 0x0b0e14, alpha: 0.86 })
+    .stroke({ width: 2, color: borderColor });
+  labelText.anchor.set(0.5, 0.5);
+  labelText.x = 0;
+  labelText.y = 91;
+  container.addChild(badge, labelText);
+}
+
+/** Vẽ 44 đạo cụ/động vật/hành tinh/phương tiện sẵn có hoặc vật thể đa hình khối tùy biến từ JSON */
+export function buildPropView(propId: string, options: PropViewOptions = {}): Container {
+  if (options.customObject) {
+    return buildCustomObjectView(options.customObject, propId, options);
+  }
+
+  const timeSec = options.timeSec ?? 0;
+  const speed = options.speed ?? 1;
+  const isMovingFast = Boolean(options.isMovingFast);
+  const container = new Container();
+
+  if (!PROP_IDS.includes(propId)) {
+    const rng = createPrng(hashStringToSeed(propId));
+    const accent = parseHexColor(options.color, rng.pick(CUSTOM_PROP_COLORS));
+    const displayLabel = (options.label?.trim() || propId.replace(/-/g, ' ')).slice(0, 26);
+    const g = new Graphics();
+    g.roundRect(-84, -56, 168, 112, 22).fill({ color: 0x0f172a, alpha: 0.94 }).stroke({ width: 5, color: accent });
+    g.circle(0, -14, 24).fill({ color: accent, alpha: 0.22 }).stroke({ width: 3.5, color: accent });
+    g.circle(0, -14, 9).fill({ color: accent });
+    container.addChild(g);
+
+    const textNode = new Text({
+      text: displayLabel,
+      style: new TextStyle({
+        fontFamily: 'Be Vietnam Pro, Plus Jakarta Sans, sans-serif',
+        fontSize: 20,
+        fontWeight: '700',
+        fill: 0xf8fafc,
+        align: 'center',
+      }),
+    });
+    textNode.anchor.set(0.5, 0.5);
+    textNode.x = 0;
+    textNode.y = 30;
+    container.addChild(textNode);
+    return container;
+  }
+
   const g = new Graphics();
 
   switch (propId) {
+    // ===== VŨ TRỤ, HÀNH TINH & THIÊN NHIÊN =====
+    case 'earth': {
+      drawAnimatedPlanet(container, {
+        radius: 64,
+        oceanColor: parseHexColor(options.color, 0x0284c7),
+        landColor: 0x22c55e,
+        accentColor: 0x38bdf8,
+        hasClouds: true,
+        timeSec,
+        speed,
+        seedStr: 'earth-planet',
+      });
+      if (options.label?.trim()) attachBottomLabel(container, options.label.trim(), 0x38bdf8);
+      return container;
+    }
+
+    case 'sun': {
+      const rays = new Graphics();
+      const rayCount = 12;
+      for (let i = 0; i < rayCount; i += 1) {
+        const a = (i / rayCount) * Math.PI * 2;
+        rays
+          .moveTo(Math.cos(a) * 62, Math.sin(a) * 62)
+          .lineTo(Math.cos(a) * 84, Math.sin(a) * 84)
+          .stroke({ width: 7, color: 0xfbbf24, cap: 'round' });
+      }
+      rays.rotation = timeSec * 0.45 * speed;
+      container.addChild(rays);
+      g.circle(0, 0, 74).fill({ color: 0xfde047, alpha: 0.24 });
+      g.circle(0, 0, 56).fill({ color: parseHexColor(options.color, 0xf59e0b) }).stroke({ width: 5, color: OUTLINE });
+      g.circle(-16, -16, 18).fill({ color: 0xfef08a, alpha: 0.7 });
+      break;
+    }
+
+    case 'moon': {
+      const base = parseHexColor(options.color, 0xe2e8f0);
+      g.circle(0, 0, 56).fill({ color: 0xf8fafc, alpha: 0.16 });
+      g.circle(0, 0, 44).fill({ color: base }).stroke({ width: 4.5, color: OUTLINE });
+      g.circle(-14, -12, 9).fill({ color: 0x94a3b8, alpha: 0.75 });
+      g.circle(14, 10, 12).fill({ color: 0x94a3b8, alpha: 0.65 });
+      g.circle(-6, 18, 6).fill({ color: 0x94a3b8, alpha: 0.7 });
+      break;
+    }
+
+    case 'saturn': {
+      drawAnimatedPlanet(container, {
+        radius: 50,
+        oceanColor: parseHexColor(options.color, 0xf59e0b),
+        landColor: 0xfde68a,
+        accentColor: 0xfbbf24,
+        hasRings: true,
+        hasClouds: false,
+        timeSec,
+        speed,
+        seedStr: 'saturn-planet',
+      });
+      if (options.label?.trim()) attachBottomLabel(container, options.label.trim(), 0xfbbf24);
+      return container;
+    }
+
+    case 'rocket': {
+      const flameLen = 30 + Math.sin(timeSec * 22 * speed) * 10;
+      g.poly([-14, 46, 0, 46 + flameLen, 14, 46]).fill({ color: 0xf97316 });
+      g.poly([-8, 46, 0, 46 + flameLen * 0.65, 8, 46]).fill({ color: 0xfef08a });
+      // Cánh đuôi
+      g.poly([-24, 18, -46, 48, -20, 44]).fill({ color: 0xef4444 }).stroke({ width: 4.5, color: OUTLINE });
+      g.poly([24, 18, 46, 48, 20, 44]).fill({ color: 0xef4444 }).stroke({ width: 4.5, color: OUTLINE });
+      // Thân tên lửa
+      g.poly([0, -72, 26, -24, 24, 46, -24, 46, -26, -24])
+        .fill({ color: parseHexColor(options.color, 0xf8fafc) })
+        .stroke({ width: 5, color: OUTLINE });
+      g.poly([0, -72, 18, -36, -18, -36]).fill({ color: 0xef4444 }).stroke({ width: 4.5, color: OUTLINE });
+      g.circle(0, -8, 13).fill({ color: 0x38bdf8 }).stroke({ width: 4, color: OUTLINE });
+      break;
+    }
+
+    case 'cloud': {
+      const c = parseHexColor(options.color, 0xf8fafc);
+      g.circle(-36, 8, 28).fill({ color: c }).stroke({ width: 4.5, color: OUTLINE });
+      g.circle(36, 10, 26).fill({ color: c }).stroke({ width: 4.5, color: OUTLINE });
+      g.circle(0, -10, 36).fill({ color: c }).stroke({ width: 4.5, color: OUTLINE });
+      g.roundRect(-42, 6, 84, 30, 10).fill({ color: c });
+      break;
+    }
+
+    case 'tree': {
+      g.roundRect(-14, 10, 28, 60, 6).fill({ color: 0x78350f }).stroke({ width: 4.5, color: OUTLINE });
+      const leaf = parseHexColor(options.color, 0x22c55e);
+      g.circle(-26, -8, 32).fill({ color: leaf }).stroke({ width: 4.5, color: OUTLINE });
+      g.circle(26, -8, 32).fill({ color: leaf }).stroke({ width: 4.5, color: OUTLINE });
+      g.circle(0, -34, 38).fill({ color: leaf }).stroke({ width: 4.5, color: OUTLINE });
+      break;
+    }
+
+    case 'water-drop': {
+      g.poly([0, -64, 36, -4, 42, 22, 26, 48, 0, 56, -26, 48, -42, 22, -36, -4])
+        .fill({ color: parseHexColor(options.color, 0x38bdf8) })
+        .stroke({ width: 5, color: OUTLINE });
+      g.ellipse(-12, 10, 8, 18).fill({ color: 0xffffff, alpha: 0.45 });
+      break;
+    }
+
+    // ===== ĐỘNG VẬT HOẠT HÌNH (CHẠY / VỖ CÁNH / BƠI / NHẢY) =====
+    case 'cat': {
+      drawQuadrupedAnimal(container, {
+        bodyColor: parseHexColor(options.color, 0xf59e0b),
+        bellyColor: 0xfef3c7,
+        accentColor: 0xd97706,
+        earStyle: 'pointy',
+        tailStyle: 'curled',
+        timeSec,
+        strideRate: isMovingFast ? 15 * speed : 4 * speed,
+        strideAmp: isMovingFast ? 0.68 : 0.12,
+      });
+      if (options.label?.trim()) attachBottomLabel(container, options.label.trim(), 0xf59e0b);
+      return container;
+    }
+
+    case 'dog': {
+      drawQuadrupedAnimal(container, {
+        bodyColor: parseHexColor(options.color, 0xb45309),
+        bellyColor: 0xfde68a,
+        accentColor: 0x78350f,
+        earStyle: 'floppy',
+        tailStyle: 'wag',
+        timeSec,
+        strideRate: isMovingFast ? 16 * speed : 5 * speed,
+        strideAmp: isMovingFast ? 0.72 : 0.14,
+      });
+      if (options.label?.trim()) attachBottomLabel(container, options.label.trim(), 0xb45309);
+      return container;
+    }
+
+    case 'rabbit': {
+      drawQuadrupedAnimal(container, {
+        bodyColor: parseHexColor(options.color, 0xf8fafc),
+        bellyColor: 0xfce7f3,
+        accentColor: 0xe2e8f0,
+        earStyle: 'long',
+        tailStyle: 'puff',
+        timeSec,
+        strideRate: isMovingFast ? 14 * speed : 4 * speed,
+        strideAmp: isMovingFast ? 0.62 : 0.12,
+      });
+      if (options.label?.trim()) attachBottomLabel(container, options.label.trim(), 0xf472b6);
+      return container;
+    }
+
+    case 'bird': {
+      const birdColor = parseHexColor(options.color, 0x38bdf8);
+      const flap = Math.sin(timeSec * (isMovingFast ? 16 : 9) * speed) * 0.75;
+      // Cánh sau
+      const wingBack = new Graphics();
+      wingBack.poly([0, 0, -28, -42, 16, -24]).fill({ color: 0x0284c7 }).stroke({ width: 4, color: OUTLINE });
+      wingBack.position.set(-4, -8);
+      wingBack.rotation = flap;
+      container.addChild(wingBack);
+      // Thân & mỏ
+      g.ellipse(0, 0, 44, 28).fill({ color: birdColor }).stroke({ width: 5, color: OUTLINE });
+      g.poly([-40, 0, -68, -14, -64, 14]).fill({ color: 0x0284c7 }).stroke({ width: 4.5, color: OUTLINE });
+      g.poly([40, -8, 66, 0, 40, 10]).fill({ color: 0xf59e0b }).stroke({ width: 4, color: OUTLINE });
+      g.circle(20, -8, 5.5).fill({ color: OUTLINE });
+      g.circle(21.5, -9.5, 2).fill({ color: 0xffffff });
+      container.addChild(g);
+      // Cánh trước vỗ nhịp
+      const wingFront = new Graphics();
+      wingFront.poly([0, 0, -24, -44, 22, -20]).fill({ color: 0x7dd3fc }).stroke({ width: 4.5, color: OUTLINE });
+      wingFront.position.set(2, -2);
+      wingFront.rotation = -flap;
+      container.addChild(wingFront);
+      if (options.label?.trim()) attachBottomLabel(container, options.label.trim(), birdColor);
+      return container;
+    }
+
+    case 'fish': {
+      const fishColor = parseHexColor(options.color, 0xf97316);
+      const tailWave = Math.sin(timeSec * (isMovingFast ? 14 : 7) * speed) * 0.42;
+      const tail = new Graphics();
+      tail.poly([0, 0, -34, -26, -34, 26]).fill({ color: 0xfb923c }).stroke({ width: 4.5, color: OUTLINE });
+      tail.position.set(-40, 0);
+      tail.rotation = tailWave;
+      container.addChild(tail);
+      g.ellipse(0, 0, 48, 30).fill({ color: fishColor }).stroke({ width: 5, color: OUTLINE });
+      g.poly([-6, -28, 12, -46, 22, -24]).fill({ color: 0xfef08a }).stroke({ width: 4, color: OUTLINE });
+      g.circle(24, -6, 6).fill({ color: 0xffffff }).stroke({ width: 3, color: OUTLINE });
+      g.circle(26, -6, 3).fill({ color: OUTLINE });
+      // Bong bóng nước trôi nhẹ
+      const bY = -28 - ((timeSec * 36) % 34);
+      g.circle(54, bY, 6).stroke({ width: 2.5, color: 0x7dd3fc });
+      break;
+    }
+
+    case 'butterfly': {
+      const wingColor = parseHexColor(options.color, 0xa855f7);
+      const flapScaleX = 0.42 + 0.58 * Math.abs(Math.cos(timeSec * (isMovingFast ? 13 : 8) * speed));
+      const leftW = new Graphics();
+      leftW.ellipse(-28, -16, 30, 22).fill({ color: wingColor }).stroke({ width: 4, color: OUTLINE });
+      leftW.ellipse(-22, 16, 22, 16).fill({ color: 0xf472b6 }).stroke({ width: 4, color: OUTLINE });
+      leftW.scale.set(flapScaleX, 1);
+      const rightW = new Graphics();
+      rightW.ellipse(28, -16, 30, 22).fill({ color: wingColor }).stroke({ width: 4, color: OUTLINE });
+      rightW.ellipse(22, 16, 22, 16).fill({ color: 0xf472b6 }).stroke({ width: 4, color: OUTLINE });
+      rightW.scale.set(flapScaleX, 1);
+      container.addChild(leftW, rightW);
+      g.roundRect(-6, -30, 12, 60, 6).fill({ color: 0x1e293b });
+      g.moveTo(-2, -28).quadraticCurveTo(-16, -48, -22, -46).stroke({ width: 3, color: OUTLINE });
+      g.moveTo(2, -28).quadraticCurveTo(16, -48, 22, -46).stroke({ width: 3, color: OUTLINE });
+      break;
+    }
+
+    // ===== PHƯƠNG TIỆN, MÁY MÓC & KHOA HỌC =====
+    case 'car': {
+      const carColor = parseHexColor(options.color, 0xef4444);
+      g.roundRect(-80, -14, 160, 44, 16).fill({ color: carColor }).stroke({ width: 5, color: OUTLINE });
+      g.poly([-48, -14, -30, -48, 30, -48, 52, -14]).fill({ color: carColor }).stroke({ width: 5, color: OUTLINE });
+      g.poly([-38, -18, -24, -40, -2, -40, -2, -18]).fill({ color: 0xbae6fd }).stroke({ width: 3, color: OUTLINE });
+      g.poly([4, -18, 4, -40, 24, -40, 40, -18]).fill({ color: 0xbae6fd }).stroke({ width: 3, color: OUTLINE });
+      g.circle(74, 2, 7).fill({ color: 0xfef08a });
+      const wheelAngle = timeSec * (isMovingFast ? 14 : 5) * speed;
+      drawSpinningWheel(g, -44, 34, 22, wheelAngle);
+      drawSpinningWheel(g, 44, 34, 22, wheelAngle);
+      break;
+    }
+
+    case 'airplane': {
+      const planeColor = parseHexColor(options.color, 0xf8fafc);
+      g.poly([-12, -10, -34, -56, 4, -56, 20, -10]).fill({ color: 0x38bdf8 }).stroke({ width: 4.5, color: OUTLINE });
+      g.poly([-12, 10, -34, 56, 4, 56, 20, 10]).fill({ color: 0x38bdf8 }).stroke({ width: 4.5, color: OUTLINE });
+      g.ellipse(0, 0, 74, 20).fill({ color: planeColor }).stroke({ width: 5, color: OUTLINE });
+      g.poly([-68, -6, -84, -34, -56, -34, -44, -6]).fill({ color: 0xef4444 }).stroke({ width: 4, color: OUTLINE });
+      g.ellipse(46, -4, 14, 7).fill({ color: 0x0284c7 });
+      break;
+    }
+
+    case 'bicycle': {
+      const wheelAngle = timeSec * (isMovingFast ? 14 : 5) * speed;
+      drawSpinningWheel(g, -46, 24, 28, wheelAngle);
+      drawSpinningWheel(g, 46, 24, 28, wheelAngle);
+      const frame = parseHexColor(options.color, 0x22c55e);
+      g.moveTo(-46, 24).lineTo(-8, -16).lineTo(36, -16).lineTo(46, 24).stroke({ width: 6, color: frame, cap: 'round' });
+      g.moveTo(-46, 24).lineTo(4, 24).lineTo(36, -16).stroke({ width: 6, color: frame, cap: 'round' });
+      g.moveTo(-8, -16).lineTo(-14, -34).stroke({ width: 5, color: OUTLINE, cap: 'round' });
+      g.roundRect(-26, -40, 24, 8, 4).fill({ color: 0x1e293b });
+      g.moveTo(36, -16).lineTo(30, -36).lineTo(46, -36).stroke({ width: 5, color: OUTLINE, cap: 'round' });
+      break;
+    }
+
+    case 'robot': {
+      const botColor = parseHexColor(options.color, 0x64748b);
+      const blink = Math.sin(timeSec * 5 * speed) > -0.75;
+      g.moveTo(0, -56).lineTo(0, -76).stroke({ width: 5, color: OUTLINE });
+      g.circle(0, -80, 9).fill({ color: blink ? 0x38bdf8 : 0x0284c7 }).stroke({ width: 3.5, color: OUTLINE });
+      g.roundRect(-36, -56, 72, 48, 12).fill({ color: botColor }).stroke({ width: 5, color: OUTLINE });
+      g.roundRect(-24, -44, 48, 22, 6).fill({ color: 0x0f172a });
+      g.circle(-10, -33, 5).fill({ color: blink ? 0x22d3ee : 0x1e293b });
+      g.circle(10, -33, 5).fill({ color: blink ? 0x22d3ee : 0x1e293b });
+      g.roundRect(-40, -4, 80, 56, 12).fill({ color: botColor }).stroke({ width: 5, color: OUTLINE });
+      g.roundRect(-20, 10, 40, 26, 6).fill({ color: 0x38bdf8, alpha: 0.7 }).stroke({ width: 3, color: OUTLINE });
+      g.roundRect(-26, 52, 18, 22, 5).fill({ color: 0x334155 }).stroke({ width: 4, color: OUTLINE });
+      g.roundRect(8, 52, 18, 22, 5).fill({ color: 0x334155 }).stroke({ width: 4, color: OUTLINE });
+      break;
+    }
+
+    case 'magnet': {
+      g.arc(0, 8, 44, 0, Math.PI).stroke({ width: 24, color: 0xef4444 });
+      g.rect(-56, -42, 24, 52).fill({ color: 0xef4444 }).stroke({ width: 4, color: OUTLINE });
+      g.rect(32, -42, 24, 52).fill({ color: 0x2563eb }).stroke({ width: 4, color: OUTLINE });
+      g.rect(-56, -42, 24, 18).fill({ color: 0xe2e8f0 }).stroke({ width: 4, color: OUTLINE });
+      g.rect(32, -42, 24, 18).fill({ color: 0xe2e8f0 }).stroke({ width: 4, color: OUTLINE });
+      // Tia từ trường nhấp nháy
+      const magAlpha = 0.45 + 0.45 * Math.abs(Math.sin(timeSec * 5 * speed));
+      g.arc(0, -48, 30, Math.PI, 0).stroke({ width: 3.5, color: 0xfacc15, alpha: magAlpha });
+      break;
+    }
+
+    case 'dna': {
+      const steps = 9;
+      for (let i = 0; i < steps; i += 1) {
+        const y = -64 + i * 16;
+        const phase = i * 0.72 + timeSec * 3.2 * speed;
+        const x1 = Math.sin(phase) * 38;
+        const x2 = -x1;
+        g.moveTo(x1, y).lineTo(x2, y).stroke({ width: 4, color: i % 2 === 0 ? 0xfbbf24 : 0x22c55e });
+        g.circle(x1, y, 7.5).fill({ color: 0x38bdf8 }).stroke({ width: 2.5, color: OUTLINE });
+        g.circle(x2, y, 7.5).fill({ color: 0xa855f7 }).stroke({ width: 2.5, color: OUTLINE });
+      }
+      break;
+    }
+
+    // ===== 24 ĐẠO CỤ ĐỜI SỐNG & GIẢI THÍCH CƠ BẢN =====
     case 'piggy-bank':
       g.ellipse(0, 0, 74, 54).fill({ color: 0xfb7185 }).stroke({ width: 5, color: OUTLINE });
       g.ellipse(66, -4, 18, 22).fill({ color: 0xfda4af }).stroke({ width: 5, color: OUTLINE });
@@ -59,12 +815,14 @@ export function buildPropView(propId: string): Container {
       g.poly([-40, -28, 40, -28, 30, -8, -30, -8]).fill({ color: 0xfef08a });
       break;
 
-    case 'motorbike':
-      g.circle(-54, 34, 26).fill({ color: 0x1e293b }).stroke({ width: 5, color: OUTLINE });
-      g.circle(54, 34, 26).fill({ color: 0x1e293b }).stroke({ width: 5, color: OUTLINE });
+    case 'motorbike': {
+      const wheelAngle = timeSec * (isMovingFast ? 14 : 4) * speed;
+      drawSpinningWheel(g, -54, 34, 26, wheelAngle);
+      drawSpinningWheel(g, 54, 34, 26, wheelAngle);
       g.roundRect(-64, -14, 118, 38, 16).fill({ color: 0xef4444 }).stroke({ width: 5, color: OUTLINE });
       g.moveTo(30, -14).lineTo(48, -56).lineTo(66, -56).stroke({ width: 7, color: OUTLINE, cap: 'round' });
       break;
+    }
 
     case 'calendar':
       g.roundRect(-56, -60, 112, 118, 12).fill({ color: 0xffffff }).stroke({ width: 5, color: OUTLINE });
@@ -116,8 +874,12 @@ export function buildPropView(propId: string): Container {
 
     case 'clock':
       g.circle(0, 0, 56).fill({ color: 0xffffff }).stroke({ width: 6, color: OUTLINE });
-      g.moveTo(0, 0).lineTo(0, -32).stroke({ width: 5, color: OUTLINE, cap: 'round' });
-      g.moveTo(0, 0).lineTo(24, 10).stroke({ width: 5, color: 0xef4444, cap: 'round' });
+      g.moveTo(0, 0)
+        .lineTo(Math.sin(timeSec * 0.5) * 28, -Math.cos(timeSec * 0.5) * 28)
+        .stroke({ width: 5, color: OUTLINE, cap: 'round' });
+      g.moveTo(0, 0)
+        .lineTo(Math.sin(timeSec * 2.5) * 34, -Math.cos(timeSec * 2.5) * 34)
+        .stroke({ width: 4, color: 0xef4444, cap: 'round' });
       g.circle(0, 0, 5).fill({ color: OUTLINE });
       break;
 
@@ -146,7 +908,6 @@ export function buildPropView(propId: string): Container {
       break;
 
     case 'gear': {
-      // Bánh răng 8 răng đối xứng tâm (0,0) để xoay mượt khi dùng motion='spin'
       const teeth = 8;
       const outerR = 62;
       const innerR = 46;
@@ -156,14 +917,13 @@ export function buildPropView(propId: string): Container {
         const r = i % 4 === 1 || i % 4 === 2 ? outerR : innerR;
         pts.push(Math.cos(angle) * r, Math.sin(angle) * r);
       }
-      g.poly(pts).fill({ color: 0x64748b }).stroke({ width: 5, color: OUTLINE });
+      g.poly(pts).fill({ color: parseHexColor(options.color, 0x64748b) }).stroke({ width: 5, color: OUTLINE });
       g.circle(0, 0, 22).fill({ color: 0x0f172a }).stroke({ width: 5, color: OUTLINE });
       g.circle(0, 0, 10).fill({ color: 0x38bdf8 });
       break;
     }
 
     case 'lightbulb': {
-      // Bóng đèn ý tưởng có hào quang và tia sáng
       g.circle(0, -14, 58).fill({ color: 0xfde047, alpha: 0.22 });
       for (let i = 0; i < 6; i += 1) {
         const a = -Math.PI + (i / 5) * Math.PI;
@@ -179,14 +939,12 @@ export function buildPropView(propId: string): Container {
     }
 
     case 'arrow-right':
-      // Mũi tên luồng quy trình hướng phải sắc nét
       g.poly([-64, -18, 12, -18, 12, -40, 66, 0, 12, 40, 12, 18, -64, 18])
-        .fill({ color: 0x38bdf8 })
+        .fill({ color: parseHexColor(options.color, 0x38bdf8) })
         .stroke({ width: 5, color: OUTLINE });
       break;
 
     case 'coin-stack':
-      // Chồng đồng xu vàng nổi bật dùng cho dòng tiền & lãi kép
       for (let i = 0; i < 4; i += 1) {
         const cy = 34 - i * 20;
         g.ellipse(0, cy, 48, 18).fill({ color: 0xeab308 }).stroke({ width: 4.5, color: OUTLINE });
@@ -195,10 +953,8 @@ export function buildPropView(propId: string): Container {
       g.ellipse(0, -26, 30, 10).stroke({ width: 3, color: 0xca8a04 });
       break;
 
-    case 'atom':
-      // Mô hình nguyên tử với 3 quỹ đạo xoay chéo và hạt nhân phát sáng
+    case 'atom': {
       g.ellipse(0, 0, 62, 24).stroke({ width: 4.5, color: 0x38bdf8 });
-      // Quỹ đạo chéo vẽ bằng đa giác ellipse xoay ±60° (tương thích hoàn toàn PixiJS v8)
       for (const deg of [60, -60]) {
         const rad = (deg * Math.PI) / 180;
         const cosA = Math.cos(rad);
@@ -213,12 +969,13 @@ export function buildPropView(propId: string): Container {
         g.poly(orbitPts, true).stroke({ width: 4.5, color: 0x818cf8 });
       }
       g.circle(0, 0, 16).fill({ color: 0x22d3ee }).stroke({ width: 4, color: OUTLINE });
-      g.circle(54, 0, 7).fill({ color: 0xfacc15 }).stroke({ width: 2.5, color: OUTLINE });
-      g.circle(-28, 46, 7).fill({ color: 0xf472b6 }).stroke({ width: 2.5, color: OUTLINE });
+      const eA = timeSec * 3.5 * speed;
+      g.circle(Math.cos(eA) * 62, Math.sin(eA) * 24, 7).fill({ color: 0xfacc15 }).stroke({ width: 2.5, color: OUTLINE });
+      g.circle(-Math.cos(eA * 1.2) * 32, Math.sin(eA * 1.2) * 52, 7).fill({ color: 0xf472b6 }).stroke({ width: 2.5, color: OUTLINE });
       break;
+    }
 
     case 'battery':
-      // Pin năng lượng với 3 vạch xanh sáng
       g.roundRect(-42, -52, 84, 114, 14).fill({ color: 0x1e293b }).stroke({ width: 5, color: OUTLINE });
       g.roundRect(-18, -68, 36, 16, 5).fill({ color: 0x94a3b8 }).stroke({ width: 4.5, color: OUTLINE });
       g.roundRect(-28, 22, 56, 24, 6).fill({ color: 0x22c55e });
@@ -228,5 +985,10 @@ export function buildPropView(propId: string): Container {
   }
 
   container.addChild(g);
+
+  if (options.label?.trim()) {
+    attachBottomLabel(container, options.label.trim(), parseHexColor(options.color, 0x38bdf8));
+  }
+
   return container;
 }

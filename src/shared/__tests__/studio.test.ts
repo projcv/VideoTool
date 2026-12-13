@@ -6,7 +6,9 @@ import { computeDeterministicIdle, generateCharacter, interpolatePose, POSES } f
 import { ProjectStore, sanitizeProjectId } from '../../server/projectStore';
 import { createStarterProject, DEFAULT_SETTINGS, STARTER_CHARACTERS, STARTER_SCRIPT } from '../assets';
 import { createPrng } from '../prng';
+import { resolveVoiceForCharacter } from '../../renderer/services/ttsClient';
 import { CharacterSchema, KebabIdSchema, ProjectSchema, ScriptSchema } from '../schemas';
+import { buildScriptGuideMarkdown, buildScriptPromptSpec, parseAndValidateScriptJson } from '../scriptSpec';
 import { buildSrt, buildTimeline, mouthShapeAt, resolveStateAt } from '../timeline';
 import { normalizeVietnameseForTts } from '../viNormalizer';
 import { computeRmsEnvelope, encodePcm16ToWav, parseWavHeader } from '../wav';
@@ -229,3 +231,445 @@ describe('Giải thích nguyên lý — Vật thể chuyển động, Sơ đồ 
     }
   });
 });
+
+describe('Xuất file yêu cầu .txt, Nạp JSON trọn gói, Đồng bộ SCRIPT_JSON_GUIDE.md & Giọng TTS theo giới tính', () => {
+  it('SCRIPT_JSON_GUIDE.md trên đĩa khớp từng byte với buildScriptGuideMarkdown() để không bao giờ bị lệch', () => {
+    const guidePath = path.resolve(process.cwd(), 'SCRIPT_JSON_GUIDE.md');
+    expect(fs.existsSync(guidePath)).toBe(true);
+    const diskContent = fs.readFileSync(guidePath, 'utf8');
+    expect(diskContent).toBe(buildScriptGuideMarkdown());
+  });
+
+  it('tạo file .txt chứa đầy đủ hướng dẫn JSON trọn gói và mẫu JSON tự nạp lại hợp lệ 100%', () => {
+    const project = createStarterProject();
+    const spec = buildScriptPromptSpec(project, { shotCount: 15, extraNotes: 'Ưu tiên biểu đồ compare' });
+
+    expect(spec).toContain('Số cảnh mục tiêu: 15 cảnh');
+    expect(spec).toContain('SH001 đến SH015');
+    expect(spec).toContain('minh-nv');
+    expect(spec).toContain('studio-board');
+    expect(spec).toContain('Ưu tiên biểu đồ compare');
+
+    const jsonStart = spec.indexOf('{\n  "meta"');
+    expect(jsonStart).toBeGreaterThan(0);
+    const sampleJson = spec.slice(jsonStart);
+    const parsed = parseAndValidateScriptJson(sampleJson, project);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.script?.shots.length).toBe(2);
+    expect(parsed.customBackgroundCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it('tự động tạo nhân vật (kèm giới tính), bối cảnh custom, đạo cụ custom và chuyển động nhân vật từ 1 file JSON', () => {
+    const project = createStarterProject();
+    const fullBundle = {
+      meta: {
+        topic: 'Nguyên lý động cơ điện 1 chiều',
+        language: 'vi',
+        targetDurationMs: 65000,
+        seed: 2027,
+      },
+      characters: [
+        {
+          id: 'thay-hung',
+          name: 'Thầy Hùng',
+          gender: 'male',
+          ageGroup: 'adult',
+          hairStyle: 'short-neat',
+          accessory: 'glasses',
+          palette: { shirt: '#1E40AF', pants: '#1E293B' },
+        },
+        {
+          id: 'be-mai',
+          name: 'Bé Mai',
+          gender: 'female',
+          ageGroup: 'young',
+          hairStyle: 'ponytail',
+        },
+      ],
+      backgrounds: [
+        {
+          id: 'phong-thi-nghiem',
+          label: 'Phòng thí nghiệm Vật Lý',
+          style: 'tech',
+          timeOfDay: 'day',
+          skyTop: '#0F172A',
+          skyBottom: '#1E293B',
+          wall: '#162032',
+          floor: '#0B1120',
+          accent: '#38BDF8',
+          subtitle: 'PHÒNG THÍ NGHIỆM',
+        },
+      ],
+      shots: [
+        {
+          id: 'SH001',
+          title: 'Bước vào phòng thí nghiệm',
+          backgroundId: 'phong-thi-nghiem',
+          characters: [
+            {
+              characterId: 'thay-hung',
+              slot: 'left',
+              facing: 'right',
+              initialPose: 'talk',
+              initialEmotion: 'happy',
+              motion: 'walk-in-left',
+              startAtMs: 0,
+              durationMs: 1200,
+            },
+            {
+              characterId: 'be-mai',
+              slot: 'right',
+              facing: 'left',
+              initialPose: 'idle',
+              initialEmotion: 'surprised',
+              motion: 'bounce',
+            },
+          ],
+          props: [
+            {
+              propId: 'nam-cham-dien',
+              label: 'NAM CHÂM',
+              color: '#EF4444',
+              layer: 'mid',
+              x: 540,
+              y: 860,
+              scale: 1,
+              motion: 'float',
+              startAtMs: 0,
+            },
+          ],
+          lines: [
+            { speaker: 'thay-hung', text: 'Chào Mai, hôm nay thầy sẽ giải thích động cơ điện.', emotion: 'happy', pose: 'talk' },
+            { speaker: 'be-mai', text: 'Dạ con háo hức lắm ạ!', emotion: 'surprised', pose: 'point' },
+            { speaker: 'co-lan-moi', text: 'Cô Lan cũng ghé qua xem thí nghiệm nè!', emotion: 'happy', pose: 'talk' },
+          ],
+          camera: 'zoom-in',
+          transition: 'fade',
+        },
+      ],
+    };
+
+    const fenced = '```json\n' + JSON.stringify(fullBundle) + '\n```';
+    const res = parseAndValidateScriptJson(fenced, project);
+    expect(res.ok).toBe(true);
+    expect(res.createdCharacterIds).toEqual(expect.arrayContaining(['thay-hung', 'be-mai', 'co-lan-moi']));
+    expect(res.customBackgroundCount).toBe(1);
+
+    const thayHung = res.characters?.find((c) => c.id === 'thay-hung');
+    const beMai = res.characters?.find((c) => c.id === 'be-mai');
+    const coLanMoi = res.characters?.find((c) => c.id === 'co-lan-moi');
+    expect(thayHung?.gender).toBe('male');
+    expect(beMai?.gender).toBe('female');
+    expect(coLanMoi?.gender).toBe('female');
+
+    // Kiểm tra từ chối JSON hỏng hoặc trùng mã cảnh
+    const dupShots = {
+      ...fullBundle,
+      shots: [fullBundle.shots[0], fullBundle.shots[0]],
+    };
+    const badRes = parseAndValidateScriptJson(JSON.stringify(dupShots), project);
+    expect(badRes.ok).toBe(false);
+    expect(badRes.errors.some((e) => e.includes('SH001'))).toBe(true);
+  });
+
+  it('tự động chọn giọng TTS khớp giới tính Nam/Nữ cho cả VieNeu-TTS cục bộ và Gemini', () => {
+    const maleChar = generateCharacter({ id: 'anh-nam', name: 'Anh Nam', gender: 'male' }, 101);
+    const femaleChar = generateCharacter({ id: 'chi-hoa', name: 'Chị Hoa', gender: 'female' }, 202);
+
+    const localVoices = [
+      { id: 'Binh', label: 'Bình (Nam miền Bắc)', source: 'vieneu-local' as const },
+      { id: 'Tuyen', label: 'Tuyên (Nam miền Nam)', source: 'vieneu-local' as const },
+      { id: 'Ngoc', label: 'Ngọc (Nữ miền Bắc)', source: 'vieneu-local' as const },
+      { id: 'Dung', label: 'Dung (Nữ miền Nam)', source: 'vieneu-local' as const },
+    ];
+
+    const maleRes = resolveVoiceForCharacter({
+      character: maleChar,
+      settings: DEFAULT_SETTINGS,
+      localVoices,
+    });
+    const femaleRes = resolveVoiceForCharacter({
+      character: femaleChar,
+      settings: DEFAULT_SETTINGS,
+      localVoices,
+    });
+    expect(maleRes.localVoice).toBe('Binh');
+    expect(femaleRes.localVoice).toBe('Ngoc');
+    expect(maleRes.localVoice).not.toBe(femaleRes.localVoice);
+
+    expect(['Puck', 'Charon', 'Fenrir']).toContain(maleRes.geminiVoice);
+    expect(['Kore', 'Zephyr']).toContain(femaleRes.geminiVoice);
+    expect(maleRes.geminiVoice).not.toBe(femaleRes.geminiVoice);
+  });
+
+  it('hỗ trợ tùy biến nâng cao: đồ vật đa hình khối (objects[]), động vật chạy, Trái Đất & quỹ đạo orbit, nền vũ trụ space', () => {
+    const project = createStarterProject();
+    const advancedBundle = {
+      meta: {
+        topic: 'Hệ Mặt Trời & Thế giới động vật chuyển động',
+        language: 'vi',
+        targetDurationMs: 65000,
+        seed: 2028,
+      },
+      characters: [
+        { id: 'co-minh-thu', name: 'Cô Minh Thư', gender: 'female', hairStyle: 'bob' },
+      ],
+      backgrounds: [
+        {
+          id: 'khong-gian-sao',
+          style: 'space',
+          skyTop: '#020617',
+          skyBottom: '#0F172A',
+          wall: '#1E1B4B',
+          floor: '#020617',
+          accent: '#38BDF8',
+          timeOfDay: 'night',
+          subtitle: 'VŨ TRỤ QUAY TRÒN',
+        },
+      ],
+      objects: [
+        {
+          id: 'hanh-tinh-tim',
+          label: 'Hành tinh Tím',
+          kind: 'planet',
+          primaryColor: '#7C3AED',
+          secondaryColor: '#C4B5FD',
+          accentColor: '#FBBF24',
+          hasRings: true,
+        },
+        {
+          id: 'drone-4-canh',
+          label: 'Drone tự ghép',
+          kind: 'composite',
+          primaryColor: '#38BDF8',
+          parts: [
+            { shape: 'roundRect', x: 0, y: 0, width: 52, height: 22, cornerRadius: 8, fill: '#334155', stroke: '#0F172A', strokeWidth: 3 },
+            { shape: 'line', x: -34, y: -14, points: [-18, 0, 18, 0], stroke: '#38BDF8', strokeWidth: 5, partMotion: 'spin', motionSpeed: 4 },
+            { shape: 'line', x: 34, y: -14, points: [-18, 0, 18, 0], stroke: '#38BDF8', strokeWidth: 5, partMotion: 'spin-ccw', motionSpeed: 4 },
+            { shape: 'star', x: 0, y: 0, radius: 10, fill: '#FACC15', partMotion: 'pulse' },
+          ],
+        },
+      ],
+      shots: [
+        {
+          id: 'SH001',
+          title: 'Trái Đất tự quay & Mặt Trăng quay quỹ đạo',
+          backgroundId: 'khong-gian-sao',
+          characters: [
+            {
+              characterId: 'co-minh-thu',
+              slot: 'left',
+              facing: 'right',
+              initialPose: 'point',
+              initialEmotion: 'happy',
+              motion: 'run-in-left',
+              speed: 1.2,
+              startAtMs: 0,
+            },
+          ],
+          props: [
+            { propId: 'sun', layer: 'mid', x: 540, y: 780, scale: 1.2, motion: 'pulse' },
+            {
+              propId: 'earth',
+              label: 'Trái Đất',
+              layer: 'foreground',
+              x: 540,
+              y: 780,
+              scale: 1.1,
+              motion: 'orbit',
+              orbitCenterX: 540,
+              orbitCenterY: 780,
+              orbitRadiusX: 240,
+              orbitRadiusY: 130,
+              orbitStartDeg: 0,
+              speed: 1.3,
+              selfSpin: true,
+            },
+            { propId: 'hanh-tinh-tim', layer: 'mid', x: 840, y: 540, scale: 0.9, motion: 'float' },
+            {
+              propId: 'drone-4-canh',
+              layer: 'foreground',
+              x: 100,
+              y: 1120,
+              toX: 980,
+              toY: 1040,
+              scale: 1,
+              motion: 'fly',
+              loop: true,
+              durationMs: 2400,
+            },
+            {
+              propId: 'cat',
+              layer: 'foreground',
+              x: 80,
+              y: 1360,
+              toX: 980,
+              toY: 1360,
+              scale: 1,
+              motion: 'run',
+              speed: 1.4,
+              loop: true,
+            },
+            {
+              propId: 'rabbit',
+              layer: 'foreground',
+              x: 240,
+              y: 1380,
+              toX: 820,
+              toY: 1380,
+              scale: 0.95,
+              motion: 'arc-jump',
+              arcHeight: 240,
+              loop: true,
+            },
+          ],
+          lines: [
+            {
+              speaker: 'co-minh-thu',
+              text: 'Trái Đất quay quanh Mặt Trời, còn chú mèo và chú thỏ đang chạy nhảy cực kỳ sinh động!',
+              emotion: 'happy',
+              pose: 'point',
+            },
+          ],
+          camera: 'zoom-in',
+          transition: 'fade',
+        },
+      ],
+    };
+
+    const res = parseAndValidateScriptJson(JSON.stringify(advancedBundle), project);
+    expect(res.ok).toBe(true);
+    expect(res.customBackgroundCount).toBe(1);
+    expect(res.customObjectCount).toBe(2);
+    expect(res.script?.customObjects).toHaveLength(2);
+
+    const tl = buildTimeline(res.script!, {}, DEFAULT_SETTINGS);
+    const state = resolveStateAt(tl, res.script!, res.characters!, 1200);
+    expect(state?.customBackground?.style).toBe('space');
+    expect(state?.customObjects['drone-4-canh']?.parts).toHaveLength(4);
+    expect(state?.customObjects['hanh-tinh-tim']?.hasRings).toBe(true);
+  });
+
+  it('hỗ trợ nhân vật người Việt đa lứa tuổi, râu ria và trang phục quen thuộc (áo ba lỗ, quần đùi, dép tổ ong, áo bà ba, áo dài, nón lá, khăn quàng đỏ)', () => {
+    const project = createStarterProject();
+    const vnBundle = {
+      meta: {
+        topic: 'Một ngày ở xóm nhỏ Việt Nam',
+        language: 'vi',
+        targetDurationMs: 64000,
+        seed: 2029,
+      },
+      characters: [
+        {
+          id: 'chu-bay',
+          name: 'Chú Bảy',
+          gender: 'male',
+          ageGroup: 'middle-aged',
+          hairStyle: 'short-neat',
+          facialHair: 'mustache',
+          topStyle: 'tank-top',
+          bottomStyle: 'shorts',
+          footwearStyle: 'dep-to-ong',
+          shirt: '#F8FAFC',
+          pants: '#334155',
+          shoes: '#FEF08A',
+        },
+        {
+          id: 'ong-noi',
+          name: 'Ông Nội',
+          gender: 'male',
+          ageGroup: 'senior',
+          parts: {
+            hairStyle: 'receding',
+            facialHair: 'long-beard',
+            accessory: 'glasses',
+            topStyle: 'ao-ba-ba',
+            bottomStyle: 'long-pants',
+            footwearStyle: 'dep-to-ong',
+          },
+          palette: {
+            hair: '#CBD5E1',
+            shirt: '#78350F',
+          },
+        },
+        {
+          id: 'be-ti',
+          name: 'Bé Tí',
+          gender: 'female',
+          ageGroup: 'kid',
+          hairStyle: 'pigtails',
+          accessory: 'red-scarf',
+          topStyle: 'dress-shirt',
+          bottomStyle: 'skirt',
+          footwearStyle: 'sandals',
+        },
+        {
+          id: 'co-huong',
+          name: 'Cô Hương',
+          gender: 'female',
+          ageGroup: 'young',
+          hairStyle: 'long-straight',
+          accessory: 'non-la',
+          topStyle: 'ao-dai',
+          bottomStyle: 'long-pants',
+          footwearStyle: 'flip-flops',
+        },
+      ],
+      shots: [
+        {
+          id: 'SH001',
+          title: 'Buổi sáng ở đầu ngõ',
+          backgroundId: 'street-cafe',
+          characters: [
+            { characterId: 'chu-bay', slot: 'left', facing: 'right', initialPose: 'talk', initialEmotion: 'happy' },
+            { characterId: 'ong-noi', slot: 'center', facing: 'right', initialPose: 'idle', initialEmotion: 'happy' },
+            { characterId: 'be-ti', slot: 'right', facing: 'left', initialPose: 'point', initialEmotion: 'surprised' },
+          ],
+          props: [],
+          lines: [
+            { speaker: 'chu-bay', text: 'Sáng nay mát trời quá ông ơi!', emotion: 'happy', pose: 'talk' },
+            { speaker: 'ong-noi', text: 'Ừ, bé Tí chuẩn bị đi học nhé cháu!', emotion: 'happy', pose: 'talk' },
+            { speaker: 'be-ti', text: 'Dạ con mang khăn quàng đỏ rồi ạ!', emotion: 'surprised', pose: 'point' },
+            { speaker: 'co-huong', text: 'Cô Hương mặc áo dài đi dạy học đây!', emotion: 'happy', pose: 'talk' },
+          ],
+          camera: 'static',
+          transition: 'fade',
+        },
+      ],
+    };
+
+    const res = parseAndValidateScriptJson(JSON.stringify(vnBundle), project);
+    expect(res.ok).toBe(true);
+
+    const chuBay = res.characters?.find((c) => c.id === 'chu-bay');
+    const ongNoi = res.characters?.find((c) => c.id === 'ong-noi');
+    const beTi = res.characters?.find((c) => c.id === 'be-ti');
+    const coHuong = res.characters?.find((c) => c.id === 'co-huong');
+
+    expect(chuBay?.ageGroup).toBe('middle-aged');
+    expect(chuBay?.parts.facialHair).toBe('mustache');
+    expect(chuBay?.parts.topStyle).toBe('tank-top');
+    expect(chuBay?.parts.bottomStyle).toBe('shorts');
+    expect(chuBay?.parts.footwearStyle).toBe('dep-to-ong');
+
+    expect(ongNoi?.ageGroup).toBe('senior');
+    expect(ongNoi?.parts.hairStyle).toBe('receding');
+    expect(ongNoi?.parts.facialHair).toBe('long-beard');
+    expect(ongNoi?.parts.topStyle).toBe('ao-ba-ba');
+
+    expect(beTi?.ageGroup).toBe('kid');
+    expect(beTi?.parts.hairStyle).toBe('pigtails');
+    expect(beTi?.parts.accessory).toBe('red-scarf');
+
+    expect(coHuong?.parts.topStyle).toBe('ao-dai');
+    expect(coHuong?.parts.accessory).toBe('non-la');
+    expect(coHuong?.parts.footwearStyle).toBe('flip-flops');
+
+    // Kiểm tra tự sinh tất định theo lứa tuổi kid & senior
+    const kidAuto = generateCharacter({ id: 'be-bo', name: 'Bé Bo', gender: 'male', ageGroup: 'kid' }, 505);
+    expect(kidAuto.parts.facialHair).toBe('none');
+    const seniorAuto = generateCharacter({ id: 'cu-nam', name: 'Cụ Năm', gender: 'male', ageGroup: 'senior' }, 606);
+    expect(['#CBD5E1', '#E2E8F0', '#94A3B8', '#D1D5DB']).toContain(seniorAuto.palette.hair);
+  });
+});
+

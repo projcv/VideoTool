@@ -1,5 +1,7 @@
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, Text, TextStyle } from 'pixi.js';
 import { BACKGROUND_MANIFEST } from '../shared/assets';
+import { createPrng, hashStringToSeed } from '../shared/prng';
+import type { CustomBackground } from '../shared/schemas';
 
 const OUTLINE = 0x1e293b;
 
@@ -7,11 +9,194 @@ function hex(color: string): number {
   return parseInt(color.replace('#', ''), 16);
 }
 
-/** Vẽ 8 bối cảnh đời sống Việt Nam chuẩn 1080×1920 bằng PixiJS v8 Graphics */
-export function buildBackgroundLayer(backgroundId: string): Container {
+const FALLBACK_PALETTES = [
+  { skyTop: '#38BDF8', skyBottom: '#BAE6FD', wall: '#F1F5F9', floor: '#64748B', accent: '#2563EB' },
+  { skyTop: '#0F172A', skyBottom: '#1E293B', wall: '#111827', floor: '#0B1120', accent: '#38BDF8' },
+  { skyTop: '#FDE68A', skyBottom: '#FEF3C7', wall: '#F5EFE6', floor: '#B08968', accent: '#D97706' },
+  { skyTop: '#A7F3D0', skyBottom: '#ECFDF5', wall: '#F0FDF4', floor: '#64748B', accent: '#059669' },
+  { skyTop: '#C4B5FD', skyBottom: '#EDE9FE', wall: '#1E1B4B', floor: '#312E81', accent: '#A855F7' },
+] as const;
+
+function drawCustomBackground(bg: CustomBackground, fallbackId: string, timeMs = 0): Container {
+  const container = new Container();
+  const g = new Graphics();
+
+  const skyTop = hex(bg.skyTop);
+  const skyBottom = hex(bg.skyBottom);
+  const wall = hex(bg.wall);
+  const floor = hex(bg.floor);
+  const accent = hex(bg.accent);
+  const isNight = bg.timeOfDay === 'night';
+  const isSunset = bg.timeOfDay === 'sunset';
+
+  // Lớp nền tường / trời
+  g.rect(0, 0, 1080, 1920).fill({ color: wall });
+  g.rect(0, 0, 1080, 680).fill({ color: skyTop, alpha: 0.72 });
+  g.rect(0, 340, 1080, 420).fill({ color: skyBottom, alpha: 0.55 });
+
+  // Sàn / mặt đất
+  g.rect(0, 1320, 1080, 600).fill({ color: floor });
+  g.moveTo(0, 1320).lineTo(1080, 1320).stroke({ width: 5, color: OUTLINE });
+
+  switch (bg.style) {
+    case 'room': {
+      // Cửa sổ lấy sáng theo thời gian trong ngày
+      const windowSky = isNight ? 0x0f172a : isSunset ? 0xfb923c : skyTop;
+      g.roundRect(120, 320, 390, 350, 16).fill({ color: windowSky }).stroke({ width: 6, color: OUTLINE });
+      if (isNight) {
+        g.circle(420, 400, 30).fill({ color: 0xfef08a });
+        g.circle(210, 390, 5).fill({ color: 0xffffff });
+        g.circle(290, 460, 4).fill({ color: 0xffffff });
+      } else {
+        g.circle(420, 400, 34).fill({ color: isSunset ? 0xfde047 : 0xfef9c3 });
+      }
+      g.moveTo(315, 320).lineTo(315, 670).stroke({ width: 5, color: OUTLINE });
+      g.moveTo(120, 495).lineTo(510, 495).stroke({ width: 5, color: OUTLINE });
+      // Bảng trang trí / kệ accent bên phải
+      g.roundRect(600, 360, 360, 240, 14).fill({ color: accent, alpha: 0.22 }).stroke({ width: 5, color: OUTLINE });
+      g.roundRect(630, 395, 300, 170, 10).fill({ color: 0xffffff, alpha: 0.85 });
+      g.moveTo(660, 520).lineTo(740, 470).lineTo(820, 495).lineTo(900, 430).stroke({ width: 6, color: accent });
+      // Bàn / ghế hậu cảnh
+      g.roundRect(120, 1110, 840, 210, 24).fill({ color: accent, alpha: 0.78 }).stroke({ width: 6, color: OUTLINE });
+      break;
+    }
+
+    case 'outdoor': {
+      g.rect(0, 0, 1080, 1320).fill({ color: skyTop });
+      g.rect(0, 560, 1080, 760).fill({ color: skyBottom, alpha: 0.8 });
+      g.circle(860, 290, 68).fill({ color: isNight ? 0xfef08a : isSunset ? 0xf97316 : 0xfef9c3 });
+      // Dãy công trình đô thị theo seed của id
+      const rng = createPrng(hashStringToSeed(bg.id ?? fallbackId));
+      for (let bx = 40; bx < 1020; bx += 205) {
+        const bh = rng.int(420, 780);
+        const bw = 185;
+        const by = 1320 - bh;
+        g.rect(bx, by, bw, bh).fill({ color: wall }).stroke({ width: 4.5, color: OUTLINE });
+        for (let wy = by + 40; wy < 1240; wy += 78) {
+          g.roundRect(bx + 26, wy, 48, 42, 4).fill({ color: accent, alpha: 0.5 });
+          g.roundRect(bx + 106, wy, 48, 42, 4).fill({ color: accent, alpha: 0.5 });
+        }
+      }
+      for (let rx = 70; rx < 1020; rx += 180) {
+        g.roundRect(rx, 1540, 96, 22, 6).fill({ color: 0xf8fafc, alpha: 0.75 });
+      }
+      break;
+    }
+
+    case 'nature': {
+      g.rect(0, 0, 1080, 1320).fill({ color: skyTop });
+      g.rect(0, 520, 1080, 800).fill({ color: skyBottom, alpha: 0.75 });
+      g.circle(840, 290, 68).fill({ color: isNight ? 0xfef08a : 0xfde047 });
+      // Đồi núi lớp xa và gần
+      g.poly([0, 1320, 260, 760, 560, 1320]).fill({ color: accent, alpha: 0.55 });
+      g.poly([380, 1320, 760, 680, 1080, 1320]).fill({ color: accent, alpha: 0.72 });
+      // Hàng cây đơn giản 2 bên
+      for (const tx of [120, 940]) {
+        g.rect(tx - 16, 1140, 32, 180).fill({ color: 0x78350f }).stroke({ width: 4, color: OUTLINE });
+        g.circle(tx, 1090, 78).fill({ color: 0x16a34a }).stroke({ width: 5, color: OUTLINE });
+      }
+      break;
+    }
+
+    case 'tech':
+    case 'studio': {
+      g.rect(0, 0, 1080, 1920).fill({ color: wall });
+      g.circle(540, 860, 440).fill({ color: accent, alpha: 0.14 });
+      g.circle(540, 860, 260).fill({ color: accent, alpha: 0.08 });
+      for (let gx = 60; gx < 1080; gx += 60) {
+        g.moveTo(gx, 0).lineTo(gx, 1920).stroke({ width: 1.5, color: accent, alpha: 0.14 });
+      }
+      for (let gy = 60; gy < 1920; gy += 60) {
+        g.moveTo(0, gy).lineTo(1080, gy).stroke({ width: 1.5, color: accent, alpha: 0.14 });
+      }
+      g.roundRect(56, 252, 968, 1260, 24).stroke({ width: 2.5, color: accent, alpha: 0.3 });
+      g.rect(0, 1340, 1080, 580).fill({ color: floor, alpha: 0.78 });
+      g.moveTo(0, 1340).lineTo(1080, 1340).stroke({ width: 3, color: accent, alpha: 0.45 });
+      break;
+    }
+
+    case 'space': {
+      // Nền vũ trụ sâu thẳm kèm tinh vân và 90 ngôi sao lấp lánh tất định
+      g.rect(0, 0, 1080, 1920).fill({ color: skyTop });
+      g.rect(0, 720, 1080, 1200).fill({ color: skyBottom, alpha: 0.65 });
+      g.circle(260, 560, 340).fill({ color: accent, alpha: 0.14 });
+      g.circle(840, 1180, 380).fill({ color: wall, alpha: 0.18 });
+      const rng = createPrng(hashStringToSeed(`space:${bg.id ?? fallbackId}`));
+      const tSec = timeMs / 1000;
+      for (let i = 0; i < 90; i += 1) {
+        const sx = rng.range(18, 1062);
+        const sy = rng.range(24, 1890);
+        const sr = rng.range(1.4, 4.2);
+        const phase = rng.range(0, Math.PI * 2);
+        const twinkle = 0.45 + 0.55 * Math.abs(Math.sin(tSec * 1.8 + phase));
+        g.circle(sx, sy, sr).fill({ color: i % 7 === 0 ? accent : 0xf8fafc, alpha: twinkle });
+      }
+      // Đường quỹ đạo mờ thẩm mỹ
+      g.ellipse(540, 920, 390, 220).stroke({ width: 1.5, color: accent, alpha: 0.14 });
+      break;
+    }
+
+    case 'minimal':
+    default: {
+      g.circle(540, 780, 420).fill({ color: accent, alpha: 0.14 });
+      g.roundRect(96, 300, 888, 920, 32).stroke({ width: 2.5, color: accent, alpha: 0.25 });
+      break;
+    }
+  }
+
+  container.addChild(g);
+
+  // Tùy chọn tiêu đề bảng nền nếu JSON cung cấp subtitle
+  if (bg.subtitle?.trim()) {
+    const badge = new Graphics();
+    badge
+      .roundRect(220, 268, 640, 54, 14)
+      .fill({ color: 0x0b0e14, alpha: 0.65 })
+      .stroke({ width: 2, color: accent, alpha: 0.65 });
+    const titleNode = new Text({
+      text: bg.subtitle.trim(),
+      style: new TextStyle({
+        fontFamily: 'Be Vietnam Pro, Plus Jakarta Sans, sans-serif',
+        fontSize: 24,
+        fontWeight: '700',
+        fill: 0xf8fafc,
+      }),
+    });
+    titleNode.anchor.set(0.5, 0.5);
+    titleNode.x = 540;
+    titleNode.y = 295;
+    container.addChild(badge, titleNode);
+  }
+
+  return container;
+}
+
+/** Vẽ 9 bối cảnh có sẵn hoặc bối cảnh tùy biến bất kỳ từ JSON chuẩn 1080×1920 bằng PixiJS v8 */
+export function buildBackgroundLayer(backgroundId: string, customBg?: CustomBackground, timeMs = 0): Container {
+  if (customBg) {
+    return drawCustomBackground(customBg, backgroundId, timeMs);
+  }
+
   const meta = BACKGROUND_MANIFEST.find((b) => b.id === backgroundId);
   if (!meta) {
-    throw new Error(`Bối cảnh "${backgroundId}" không tồn tại trong thư viện tài nguyên.`);
+    // Fallback tất định cho mọi backgroundId tùy chỉnh để không bao giờ vỡ render
+    const rng = createPrng(hashStringToSeed(backgroundId));
+    const picked = rng.pick(FALLBACK_PALETTES);
+    const styles: CustomBackground['style'][] = ['room', 'outdoor', 'studio', 'minimal', 'tech', 'nature', 'space'];
+    return drawCustomBackground(
+      {
+        id: backgroundId,
+        style: rng.pick(styles),
+        skyTop: picked.skyTop,
+        skyBottom: picked.skyBottom,
+        wall: picked.wall,
+        floor: picked.floor,
+        accent: picked.accent,
+        timeOfDay: 'day',
+      },
+      backgroundId,
+      timeMs,
+    );
   }
 
   const container = new Container();

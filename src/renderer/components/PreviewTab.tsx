@@ -18,18 +18,14 @@ import { buildMixedPreviewWav } from '../services/audioMixer';
 interface PreviewTabProps {
   project: Project;
   timeline: Timeline;
-  busyAction: string | null;
   onUpdateProject: (updater: (prev: Project) => Project) => void;
-  onExtendWithGemini: (deficitSeconds: number) => Promise<void>;
   onAddBrollPause: () => void;
 }
 
 export function PreviewTab({
   project,
   timeline,
-  busyAction,
   onUpdateProject,
-  onExtendWithGemini,
   onAddBrollPause,
 }: PreviewTabProps) {
   const [currentTimeMs, setCurrentTimeMs] = useState(0);
@@ -217,14 +213,6 @@ export function PreviewTab({
             <span>{shortWarning.message}</span>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              disabled={Boolean(busyAction)}
-              onClick={() => onExtendWithGemini(Math.ceil((shortWarning.deficitMs ?? 12000) / 1000))}
-              className="px-3 py-1.5 text-xs font-medium bg-[#D97706] hover:bg-[#B45309] text-white rounded whitespace-nowrap"
-            >
-              Nhờ Gemini mở rộng
-            </button>
             <button
               type="button"
               onClick={onAddBrollPause}

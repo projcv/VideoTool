@@ -1,4 +1,4 @@
-import type { AudioLineMeta, Character, Project, QaReport, Script, Timeline } from '../../shared/schemas';
+import type { AudioLineMeta, Project, QaReport, Timeline } from '../../shared/schemas';
 
 export interface ProjectSummary {
   id: string;
@@ -79,44 +79,6 @@ export const studioApi = {
       method: 'DELETE',
     });
     await parseJsonResponse<{ ok: boolean }>(res);
-  },
-
-  async generateScript(
-    payload: {
-      topic: string;
-      shotCount: number;
-      characters: Character[];
-      targetSeconds: number;
-      model: string;
-    },
-    signal?: AbortSignal,
-  ): Promise<{ script: Script; attempts: number; warnings: string[] }> {
-    const res = await fetch('/api/gemini/script', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal,
-    });
-    return parseJsonResponse<{ script: Script; attempts: number; warnings: string[] }>(res);
-  },
-
-  async extendScript(
-    payload: {
-      script: Script;
-      characters: Character[];
-      deficitSeconds: number;
-      model: string;
-    },
-    signal?: AbortSignal,
-  ): Promise<Script> {
-    const res = await fetch('/api/gemini/extend', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal,
-    });
-    const data = await parseJsonResponse<{ script: Script }>(res);
-    return data.script;
   },
 
   async checkTtsCache(

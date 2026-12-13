@@ -2,12 +2,15 @@ import type {
   AudioLineMeta,
   CameraMove,
   Character,
+  CustomBackground,
+  CustomObject,
   Emotion,
   MouthShape,
   Pose,
   Script,
   Settings,
   Shot,
+  ShotCharacterPlacement,
   Timeline,
   TimelineLine,
   TimelineShot,
@@ -182,6 +185,7 @@ export function mouthShapeAt(envelope: readonly number[], localTimeMs: number, w
 export interface ResolvedCharacterState {
   characterId: string;
   character: Character;
+  placement: ShotCharacterPlacement;
   slot: 'left' | 'center' | 'right';
   facing: 'left' | 'right';
   pose: Pose;
@@ -193,6 +197,8 @@ export interface ResolvedCharacterState {
 export interface ResolvedSceneState {
   timeMs: number;
   shot: Shot;
+  customBackground?: CustomBackground;
+  customObjects: Record<string, CustomObject>;
   timelineShot: TimelineShot;
   shotLocalTimeMs: number;
   shotProgress: number;
@@ -254,6 +260,7 @@ export function resolveStateAt(
       return {
         characterId: placement.characterId,
         character: charObj,
+        placement,
         slot: placement.slot,
         facing: placement.facing,
         pose,
@@ -264,9 +271,20 @@ export function resolveStateAt(
     })
     .filter((item): item is ResolvedCharacterState => item !== null);
 
+  const customBackground =
+    shot.customBackground ??
+    (script.customBackgrounds ?? []).find((bg) => bg.id === shot.backgroundId);
+
+  const customObjects: Record<string, CustomObject> = {};
+  for (const obj of script.customObjects ?? []) {
+    if (obj.id) customObjects[obj.id] = obj;
+  }
+
   return {
     timeMs: clampedMs,
     shot,
+    customBackground,
+    customObjects,
     timelineShot,
     shotLocalTimeMs,
     shotProgress,

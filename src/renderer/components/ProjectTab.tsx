@@ -1,23 +1,33 @@
 import {
+  BookOpen,
+  Check,
   CheckCircle2,
-  Copy,
-  FolderPlus,
-  Layers,
+  ClipboardCopy,
+  Download,
+  Eye,
+  FileCode2,
+  FileText,
   Play,
-  Plus,
   RefreshCw,
   RotateCcw,
   Square,
-  Trash2,
+  Upload,
+  Users,
   Wifi,
   XCircle,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { MUSIC_MANIFEST } from '../../shared/assets';
 import type { PipelineStageStatus, Project, QaReport, Timeline } from '../../shared/schemas';
+import { buildScriptPromptSpec } from '../../shared/scriptSpec';
 import { formatTimecode } from '../../shared/timeline';
-import type { ProjectSummary, SystemCapabilities } from '../services/apiClient';
-import type { LocalTtsHealth, TtsVoiceOption } from '../services/ttsClient';
+import type { SystemCapabilities } from '../services/apiClient';
+import {
+  GEMINI_FALLBACK_VOICES,
+  resolveVoiceForCharacter,
+  type LocalTtsHealth,
+  type TtsVoiceOption,
+} from '../services/ttsClient';
 
 export interface PipelineStageState {
   id: string;
@@ -26,19 +36,9 @@ export interface PipelineStageState {
   detail: string;
 }
 
-export interface BatchQueueItem {
-  id: string;
-  topic: string;
-  shotCount: number;
-  status: 'queued' | 'running' | 'done' | 'failed';
-  outputFile?: string;
-  error?: string;
-}
-
 interface ProjectTabProps {
   project: Project;
   timeline: Timeline;
-  projects: ProjectSummary[];
   capabilities: SystemCapabilities | null;
   localTtsHealth: LocalTtsHealth | null;
   localVoices: TtsVoiceOption[];
@@ -47,14 +47,16 @@ interface ProjectTabProps {
   pipelineStages: PipelineStageState[];
   pipelineError: { message: string; detail: string; failedStageId: string } | null;
   lastOutput: { videoUrl: string; videoFileName: string; srtUrl: string; srtFileName: string; qaReport: QaReport } | null;
-  onSelectProject: (id: string) => void;
-  onCreateProject: (name: string, topic: string) => Promise<void>;
-  onDuplicateProject: (id: string, name: string) => Promise<void>;
-  onDeleteProject: (id: string) => Promise<void>;
   onUpdateProject: (updater: (prev: Project) => Project) => void;
   onCheckLocalTts: () => Promise<void>;
-  onRunPipeline: (startFromStageId?: string, overrideTopic?: string, overrideShotCount?: number) => Promise<void>;
+  onImportScript: (
+    rawText: string,
+    sourceName?: string,
+  ) => Promise<{ ok: boolean; errors: string[]; warnings: string[] }>;
+  onRunPipeline: (startFromStageId?: string) => Promise<void>;
   onCancelPipeline: () => void;
+  onOpenScriptTab: () => void;
+  onOpenGuideModal: () => void;
 }
 
 const STATUS_LABELS: Record<PipelineStageStatus, { text: string; cls: string }> = {
@@ -66,10 +68,21 @@ const STATUS_LABELS: Record<PipelineStageStatus, { text: string; cls: string }> 
   canceled: { text: 'Đã hủy', cls: 'text-[#FBBF24]' },
 };
 
+function triggerTextDownload(fileName: string, content: string, mimeType: string) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 export function ProjectTab({
   project,
   timeline,
-  projects,
   capabilities,
   localTtsHealth,
   localVoices,
@@ -78,191 +91,98 @@ export function ProjectTab({
   pipelineStages,
   pipelineError,
   lastOutput,
-  onSelectProject,
-  onCreateProject,
-  onDuplicateProject,
-  onDeleteProject,
   onUpdateProject,
   onCheckLocalTts,
+  onImportScript,
   onRunPipeline,
   onCancelPipeline,
+  onOpenScriptTab,
+  onOpenGuideModal,
 }: ProjectTabProps) {
-  const [newName, setNewName] = useState('');
-  const [newTopic, setNewTopic] = useState('');
-  const [showCreateForm, setShowCreateForm] = useState(false);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [shotCountInput, setShotCountInput] = useState(Math.max(6, project.script.shots.length));
+  const [shotCountInput, setShotCountInput] = useState(Math.max(6, Math.min(30, project.script.shots.length)));
+  const [extraSpecNotes, setExtraSpecNotes] = useState('');
+  const [showSpecPreview, setShowSpecPreview] = useState(false);
+  const [copiedSpec, setCopiedSpec] = useState(false);
+
+  const [showPasteBox, setShowPasteBox] = useState(false);
+  const [pasteJsonText, setPasteJsonText] = useState('');
+  const [importErrors, setImportErrors] = useState<string[]>([]);
+  const [importWarnings, setImportWarnings] = useState<string[]>([]);
+  const [lastImportedLabel, setLastImportedLabel] = useState<string | null>(null);
   const [showErrorDetail, setShowErrorDetail] = useState(false);
 
-  // Hàng đợi chạy hàng loạt nhiều chủ đề
-  const [batchTopicInput, setBatchTopicInput] = useState('');
-  const [batchQueue, setBatchQueue] = useState<BatchQueueItem[]>([]);
-  const [batchRunning, setBatchRunning] = useState(false);
-
-  const handleCreate = async () => {
-    if (!newName.trim()) return;
-    await onCreateProject(newName.trim(), newTopic.trim());
-    setNewName('');
-    setNewTopic('');
-    setShowCreateForm(false);
-  };
-
-  const addBatchTopic = () => {
-    const t = batchTopicInput.trim();
-    if (!t) return;
-    setBatchQueue((prev) => [
-      ...prev,
-      { id: `b_${Date.now()}`, topic: t, shotCount: shotCountInput, status: 'queued' },
-    ]);
-    setBatchTopicInput('');
-  };
-
-  const runBatchQueue = async () => {
-    if (batchRunning || pipelineRunning || batchQueue.length === 0) return;
-    setBatchRunning(true);
-    for (const item of batchQueue) {
-      if (item.status === 'done') continue;
-      setBatchQueue((prev) => prev.map((x) => (x.id === item.id ? { ...x, status: 'running', error: undefined } : x)));
-      try {
-        await onRunPipeline(undefined, item.topic, item.shotCount);
-        setBatchQueue((prev) => prev.map((x) => (x.id === item.id ? { ...x, status: 'done' } : x)));
-      } catch (err) {
-        setBatchQueue((prev) =>
-          prev.map((x) =>
-            x.id === item.id ? { ...x, status: 'failed', error: (err as Error).message } : x,
-          ),
-        );
-        break;
-      }
-    }
-    setBatchRunning(false);
-  };
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const clampShots = (n: number) => Math.max(5, Math.min(30, Math.round(n) || 7));
+  const totalLines = project.script.shots.reduce((sum, s) => sum + s.lines.length, 0);
+  const allVoices = [...localVoices, ...GEMINI_FALLBACK_VOICES];
+
+  const specText = buildScriptPromptSpec(project, {
+    shotCount: shotCountInput,
+    extraNotes: extraSpecNotes,
+  });
+
+  const handleDownloadSpecTxt = () => {
+    triggerTextDownload('yeu-cau-kich-ban.txt', specText, 'text/plain;charset=utf-8');
+  };
+
+  const handleCopySpecTxt = async () => {
+    try {
+      await navigator.clipboard.writeText(specText);
+      setCopiedSpec(true);
+      window.setTimeout(() => setCopiedSpec(false), 2000);
+    } catch {
+      setShowSpecPreview(true);
+    }
+  };
+
+  const handleDownloadCurrentBundleJson = () => {
+    const bundle = {
+      meta: project.script.meta,
+      characters: project.characters,
+      backgrounds: project.script.customBackgrounds ?? [],
+      shots: project.script.shots,
+    };
+    triggerTextDownload(
+      'kich-ban-tron-goi.json',
+      JSON.stringify(bundle, null, 2),
+      'application/json;charset=utf-8',
+    );
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const text = await file.text();
+    const res = await onImportScript(text, file.name);
+    setImportErrors(res.errors);
+    setImportWarnings(res.warnings);
+    if (res.ok) {
+      setLastImportedLabel(file.name);
+      setShowPasteBox(false);
+      setPasteJsonText('');
+    }
+  };
+
+  const handlePasteImport = async () => {
+    const res = await onImportScript(pasteJsonText, 'JSON dán trực tiếp');
+    setImportErrors(res.errors);
+    setImportWarnings(res.warnings);
+    if (res.ok) {
+      setLastImportedLabel('JSON dán trực tiếp');
+      setShowPasteBox(false);
+      setPasteJsonText('');
+    }
+  };
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-      {/* Cột trái trên desktop (xl), tự dàn 2 cột ngang cân đối trên tablet (md..lg) */}
+      {/* Cột trái: Cấu hình VieNeu-TTS, gán giọng chuẩn giới tính & Danh sách nhân vật đang nạp */}
       <aside className="xl:col-span-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-5">
         <div className="bg-[#151A26] border border-[#232B3D] rounded-lg p-5 flex flex-col gap-4 min-w-0">
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <h2 className="text-base font-semibold text-[#F1F5F9] truncate">Dự án của bạn</h2>
-              <p className="text-xs text-[#94A3B8] mt-0.5 tabular-nums">{projects.length} dự án lưu cục bộ</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowCreateForm((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#1E293B] hover:bg-[#273549] text-[#F1F5F9] border border-[#334155] rounded-md transition-colors whitespace-nowrap shrink-0"
-            >
-              <FolderPlus className="w-3.5 h-3.5" />
-              Dự án mới
-            </button>
-          </div>
-
-          {showCreateForm && (
-            <div className="p-3.5 bg-[#0F131C] border border-[#232B3D] rounded-md space-y-3">
-              <div>
-                <label className="block text-xs text-[#94A3B8] mb-1">Tên dự án</label>
-                <input
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder="Ví dụ: Tiết kiệm tuổi 25"
-                  className="w-full min-w-0 px-3 py-2 text-sm bg-[#151A26] border border-[#2B354B] rounded-md text-[#F1F5F9] focus:outline-none focus:border-[#3B82F6]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-[#94A3B8] mb-1">Chủ đề video (tùy chọn)</label>
-                <input
-                  value={newTopic}
-                  onChange={(e) => setNewTopic(e.target.value)}
-                  placeholder="Chủ đề chính cho kịch bản..."
-                  className="w-full min-w-0 px-3 py-2 text-sm bg-[#151A26] border border-[#2B354B] rounded-md text-[#F1F5F9] focus:outline-none focus:border-[#3B82F6]"
-                />
-              </div>
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateForm(false)}
-                  className="px-3 py-1.5 text-xs text-[#94A3B8] hover:text-white"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCreate}
-                  disabled={!newName.trim()}
-                  className="px-3.5 py-1.5 text-xs font-medium bg-[#3B82F6] hover:bg-[#2563EB] disabled:opacity-40 text-white rounded-md whitespace-nowrap"
-                >
-                  Tạo dự án
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="divide-y divide-[#232B3D] max-h-[340px] overflow-y-auto -mx-2 px-2">
-            {projects.map((item) => {
-              const isActive = item.id === project.id;
-              return (
-                <div
-                  key={item.id}
-                  className={`py-3 px-2.5 flex items-start justify-between gap-2.5 transition-colors rounded-md ${
-                    isActive ? 'bg-[#1B2232]/85' : 'hover:bg-[#1B2232]/40'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => onSelectProject(item.id)}
-                    className="text-left flex-1 min-w-0"
-                  >
-                    <div className="text-sm font-medium text-[#F1F5F9] truncate">{item.name}</div>
-                    <div className="text-xs text-[#94A3B8] truncate mt-0.5">{item.topic}</div>
-                    <div className="text-[11px] text-[#64748B] mt-1 font-mono tabular-nums truncate">
-                      {item.shotCount} cảnh · {item.characterCount} nhân vật · {item.id}
-                    </div>
-                  </button>
-                  <div className="flex items-center gap-1 shrink-0 pt-0.5">
-                    <button
-                      type="button"
-                      title="Nhân bản dự án"
-                      onClick={() => onDuplicateProject(item.id, `${item.name} bản sao`)}
-                      className="p-1.5 text-[#94A3B8] hover:text-white rounded hover:bg-[#232B3D]"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                    </button>
-                    {projects.length > 1 &&
-                      (confirmDeleteId === item.id ? (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await onDeleteProject(item.id);
-                            setConfirmDeleteId(null);
-                          }}
-                          className="px-2 py-1 text-[11px] font-medium bg-[#DC2626] text-white rounded whitespace-nowrap"
-                        >
-                          Xóa?
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          title="Xóa dự án"
-                          onClick={() => setConfirmDeleteId(item.id)}
-                          className="p-1.5 text-[#94A3B8] hover:text-[#F87171] rounded hover:bg-[#232B3D]"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Cấu hình VieNeu-TTS Local & Hệ thống */}
-        <div className="bg-[#151A26] border border-[#232B3D] rounded-lg p-5 flex flex-col gap-4 min-w-0">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-[#F1F5F9] truncate">Kết nối VieNeu-TTS Local</h3>
+            <h2 className="text-sm font-semibold text-[#F1F5F9] truncate">Cấu hình TTS & Giọng theo giới tính</h2>
             <button
               type="button"
               onClick={onCheckLocalTts}
@@ -285,11 +205,54 @@ export function ProjectTab({
                 }))
               }
               placeholder="http://127.0.0.1:8000"
-              className="w-full min-w-0 px-3 py-2 text-xs font-mono bg-[#0F131C] border border-[#2B354B] rounded-md text-[#F1F5F9] focus:outline-none focus:border-[#3B82F6]"
+              className="w-full min-w-0 h-9 px-3 text-xs font-mono bg-[#0F131C] border border-[#2B354B] rounded-md text-[#F1F5F9] focus:outline-none focus:border-[#3B82F6]"
             />
           </div>
 
-          <div className="space-y-2.5 text-xs">
+          <div className="grid grid-cols-1 gap-3 text-xs">
+            <div>
+              <label className="block text-[#94A3B8] mb-1">Giọng Nam mặc định (khi nhân vật là Nam)</label>
+              <select
+                value={project.settings.ttsMaleVoice ?? 'auto'}
+                onChange={(e) =>
+                  onUpdateProject((p) => ({
+                    ...p,
+                    settings: { ...p.settings, ttsMaleVoice: e.target.value },
+                  }))
+                }
+                className="w-full h-9 px-2.5 bg-[#0F131C] border border-[#2B354B] rounded text-[#F1F5F9]"
+              >
+                <option value="auto">Tự động nhận diện giọng Nam (VieNeu / Puck)</option>
+                {allVoices.map((v) => (
+                  <option key={`m-${v.source}-${v.id}`} value={v.id}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[#94A3B8] mb-1">Giọng Nữ mặc định (khi nhân vật là Nữ)</label>
+              <select
+                value={project.settings.ttsFemaleVoice ?? 'auto'}
+                onChange={(e) =>
+                  onUpdateProject((p) => ({
+                    ...p,
+                    settings: { ...p.settings, ttsFemaleVoice: e.target.value },
+                  }))
+                }
+                className="w-full h-9 px-2.5 bg-[#0F131C] border border-[#2B354B] rounded text-[#F1F5F9]"
+              >
+                <option value="auto">Tự động nhận diện giọng Nữ (VieNeu / Kore)</option>
+                {allVoices.map((v) => (
+                  <option key={`f-${v.source}-${v.id}`} value={v.id}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="space-y-2.5 text-xs pt-1">
             <label className="flex items-center justify-between gap-3 cursor-pointer">
               <span className="text-[#CBD5E1] leading-snug">Ưu tiên gọi VieNeu-TTS local</span>
               <input
@@ -320,7 +283,7 @@ export function ProjectTab({
             </label>
           </div>
 
-          <div className="pt-3 border-t border-[#232B3D] space-y-2.5 text-xs">
+          <div className="pt-3 border-t border-[#232B3D] space-y-2 text-xs">
             <div className="flex items-center justify-between gap-3">
               <span className="text-[#94A3B8] inline-flex items-center gap-1.5 shrink-0">
                 <Wifi className="w-3.5 h-3.5" /> Trạng thái local
@@ -344,46 +307,68 @@ export function ProjectTab({
                 {capabilities?.ffmpegAvailable ? 'FFmpeg Pipe (MP4)' : 'Trình duyệt (WebM)'}
               </span>
             </div>
-            <div className="space-y-1.5 pt-1">
-              <label className="block text-[#94A3B8]">Mô hình kịch bản Gemini</label>
-              <input
-                value={project.settings.geminiModel}
-                onChange={(e) =>
-                  onUpdateProject((p) => ({
-                    ...p,
-                    settings: { ...p.settings, geminiModel: e.target.value },
-                  }))
-                }
-                className="w-full min-w-0 px-2.5 py-1.5 text-xs font-mono bg-[#0F131C] border border-[#2B354B] rounded-md text-[#F1F5F9] focus:outline-none focus:border-[#3B82F6]"
-              />
-            </div>
+          </div>
+        </div>
+
+        {/* Thẻ tổng quan Nhân vật & Giọng TTS đang áp dụng */}
+        <div className="bg-[#151A26] border border-[#232B3D] rounded-lg p-5 flex flex-col gap-3.5 min-w-0">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-[#F1F5F9] inline-flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#60A5FA]" />
+              Nhân vật & Giọng đọc ({project.characters.length})
+            </h3>
+          </div>
+
+          <div className="divide-y divide-[#232B3D] -mx-1 px-1 max-h-[280px] overflow-y-auto">
+            {project.characters.map((ch) => {
+              const resolved = resolveVoiceForCharacter({
+                character: ch,
+                settings: project.settings,
+                localVoices,
+              });
+              const voiceSummary = localTtsHealth?.reachable ? resolved.localVoice : `${resolved.localVoice} / ${resolved.geminiVoice}`;
+              return (
+                <div key={ch.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <div className="font-medium text-[#F1F5F9] truncate">{ch.name}</div>
+                    <div className="text-[11px] text-[#64748B] font-mono truncate">
+                      {ch.id} · {ch.gender === 'female' ? 'Nữ' : 'Nam'}
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-mono text-[#93C5FD] truncate max-w-[140px]" title={voiceSummary}>
+                    {voiceSummary}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </div>
       </aside>
 
-      {/* Cột phải: Pipeline một nút bấm & Hàng đợi hàng loạt */}
+      {/* Cột phải: Xưởng tạo 1 video duy nhất với 3 bước liền mạch */}
       <section className="xl:col-span-8 space-y-6 min-w-0">
+        {/* BƯỚC 1: Chọn thông tin video & Tạo file yêu cầu (.txt) */}
         <div className="bg-[#151A26] border border-[#232B3D] rounded-lg p-5 sm:p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 pb-4 border-b border-[#232B3D]">
             <div className="min-w-0">
               <h1 className="text-lg sm:text-xl font-semibold text-[#F1F5F9] tracking-tight">
-                Sản xuất video tự động một nút bấm
+                Bước 1 · Chọn thông tin & Tạo file yêu cầu (.txt)
               </h1>
               <p className="text-xs sm:text-sm text-[#94A3B8] mt-1 leading-relaxed">
-                Nhập chủ đề để tự động viết kịch bản Gemini (tới 30 cảnh), đọc thoại VieNeu-TTS, dựng cảnh 9:16 và xuất tệp kèm báo cáo QA.
+                Thiết lập chủ đề và số cảnh, sau đó xuất file <span className="font-mono text-[#CBD5E1]">.txt</span> yêu cầu để tạo file kịch bản <span className="font-mono text-[#CBD5E1]">.json</span> trọn gói (gồm cả nhân vật, bối cảnh và chuyển động).
               </p>
             </div>
             <div className="text-left sm:text-right font-mono text-xs text-[#94A3B8] tabular-nums shrink-0">
               <div>{project.settings.exportPreset === 'draft-540p' ? '540×960 · 15fps' : '1080×1920 · 30fps'}</div>
               <div className="text-[#F1F5F9] font-medium mt-0.5">
-                Thời lượng: {formatTimecode(timeline.totalDurationMs)}
+                Đang nạp: {project.script.shots.length} cảnh ({formatTimecode(timeline.totalDurationMs)})
               </div>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
             <div className="md:col-span-7">
-              <label className="block text-xs text-[#94A3B8] mb-1.5">Chủ đề video hoạt hình</label>
+              <label className="block text-xs text-[#94A3B8] mb-1.5">Chủ đề video</label>
               <input
                 value={project.script.meta.topic}
                 onChange={(e) =>
@@ -392,7 +377,7 @@ export function ProjectTab({
                     script: { ...p.script, meta: { ...p.script.meta, topic: e.target.value } },
                   }))
                 }
-                placeholder="Ví dụ: Lương 10 triệu có mua được nhà ở thành phố không?"
+                placeholder="Ví dụ: Nguyên lý lãi kép hoạt động như thế nào?"
                 className="w-full h-[42px] px-3.5 text-sm bg-[#0F131C] border border-[#2B354B] rounded-md text-[#F1F5F9] focus:outline-none focus:border-[#3B82F6]"
               />
             </div>
@@ -443,7 +428,7 @@ export function ProjectTab({
             </div>
 
             <div className="md:col-span-6">
-              <label className="block text-xs text-[#94A3B8] mb-1.5">Chế độ xuất mặc định</label>
+              <label className="block text-xs text-[#94A3B8] mb-1.5">Chất lượng xuất video</label>
               <select
                 value={project.settings.exportPreset}
                 onChange={(e) =>
@@ -461,14 +446,201 @@ export function ProjectTab({
                 <option value="draft-540p">Bản nháp kiểm tra nhanh (540×960 · 15 fps)</option>
               </select>
             </div>
+
+            <div className="md:col-span-12">
+              <label className="block text-xs text-[#94A3B8] mb-1.5">
+                Ghi chú nhân vật, bối cảnh hoặc phong cách mong muốn (tùy chọn)
+              </label>
+              <textarea
+                rows={2}
+                value={extraSpecNotes}
+                onChange={(e) => setExtraSpecNotes(e.target.value)}
+                placeholder="Ví dụ: Tạo 2 nhân vật (1 chuyên gia nam, 1 khách hàng nữ), dùng bối cảnh phòng khám hiện đại và 3 cảnh biểu đồ giải thích..."
+                className="w-full px-3.5 py-2 text-sm bg-[#0F131C] border border-[#2B354B] rounded-md text-[#F1F5F9] focus:outline-none focus:border-[#3B82F6]"
+              />
+            </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-4 border-t border-[#232B3D]">
-            <div className="text-xs text-[#94A3B8] min-w-0">
-              <span>Nhân vật tham gia: </span>
-              <span className="text-[#F1F5F9] font-medium">
-                {project.characters.map((c) => c.name).join(' · ')}
-              </span>
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-4 border-t border-[#232B3D]">
+            <button
+              type="button"
+              onClick={onOpenGuideModal}
+              className="h-9 inline-flex items-center gap-1.5 px-3 text-xs font-medium text-[#93C5FD] hover:text-white bg-[#0F131C] border border-[#2B354B] rounded-md whitespace-nowrap"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              Mở hướng dẫn chuẩn SCRIPT_JSON_GUIDE.md
+            </button>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadSpecTxt}
+                className="h-9 inline-flex items-center justify-center gap-1.5 px-3.5 text-xs font-semibold bg-[#3B82F6] hover:bg-[#2563EB] text-white rounded-md transition-colors whitespace-nowrap"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Tải file yêu cầu (.txt)
+              </button>
+              <button
+                type="button"
+                onClick={handleCopySpecTxt}
+                className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-medium bg-[#1E293B] hover:bg-[#273549] text-[#E2E8F0] border border-[#334155] rounded-md whitespace-nowrap"
+              >
+                {copiedSpec ? <Check className="w-3.5 h-3.5 text-[#4ADE80]" /> : <ClipboardCopy className="w-3.5 h-3.5" />}
+                {copiedSpec ? 'Đã sao chép' : 'Sao chép .txt'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSpecPreview((v) => !v)}
+                className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-medium bg-[#0F131C] hover:bg-[#1E293B] text-[#CBD5E1] border border-[#2B354B] rounded-md whitespace-nowrap"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                {showSpecPreview ? 'Ẩn xem trước' : 'Xem trước'}
+              </button>
+            </div>
+          </div>
+
+          {showSpecPreview && (
+            <pre className="p-3.5 bg-[#0B0E14] border border-[#232B3D] rounded-md text-[11px] font-mono text-[#CBD5E1] overflow-x-auto max-h-72 leading-relaxed whitespace-pre-wrap break-words">
+              {specText}
+            </pre>
+          )}
+        </div>
+
+        {/* BƯỚC 2: Nạp file kịch bản JSON trọn gói (tự tạo nhân vật + bối cảnh + chuyển động) */}
+        <div className="bg-[#151A26] border border-[#232B3D] rounded-lg p-5 sm:p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold text-[#F1F5F9]">
+                Bước 2 · Nạp file kịch bản trọn gói (.json)
+              </h2>
+              <p className="text-xs text-[#94A3B8] mt-1 leading-relaxed">
+                Hệ thống tự tạo nhân vật (gắn giọng Nam/Nữ chuẩn TTS), nạp bối cảnh tùy biến, đạo cụ và chuyển động ngay từ 1 file <span className="font-mono text-[#CBD5E1]">.json</span>.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,application/json,text/plain"
+                onChange={handleFileChange}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="h-9 inline-flex items-center justify-center gap-1.5 px-3.5 text-xs font-semibold bg-[#1E293B] hover:bg-[#273549] text-white border border-[#334155] rounded-md whitespace-nowrap"
+              >
+                <Upload className="w-3.5 h-3.5 text-[#60A5FA]" />
+                Chọn file (.json)
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPasteBox((v) => !v)}
+                className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-medium bg-[#0F131C] hover:bg-[#1E293B] text-[#CBD5E1] border border-[#2B354B] rounded-md whitespace-nowrap"
+              >
+                <FileCode2 className="w-3.5 h-3.5" />
+                {showPasteBox ? 'Đóng ô dán' : 'Dán JSON trực tiếp'}
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadCurrentBundleJson}
+                className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-medium bg-[#0F131C] hover:bg-[#1E293B] text-[#CBD5E1] border border-[#2B354B] rounded-md whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Tải JSON hiện tại
+              </button>
+            </div>
+          </div>
+
+          <div className="p-3.5 bg-[#0F131C] border border-[#232B3D] rounded-md flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
+            <div className="min-w-0 space-y-0.5">
+              <div className="text-[#F1F5F9] font-medium truncate">
+                {project.script.meta.topic}
+              </div>
+              <div className="text-[#94A3B8] font-mono tabular-nums">
+                {project.script.shots.length} cảnh · {project.characters.length} nhân vật · {totalLines} câu thoại ·{' '}
+                {(project.script.customBackgrounds?.length ?? 0)} nền tùy biến · Ước tính{' '}
+                {formatTimecode(timeline.totalDurationMs)}
+                {lastImportedLabel ? ` · Nguồn: ${lastImportedLabel}` : ''}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenScriptTab}
+              className="text-xs font-medium text-[#60A5FA] hover:text-[#93C5FD] whitespace-nowrap shrink-0 text-left sm:text-right"
+            >
+              Chỉnh sửa từng cảnh →
+            </button>
+          </div>
+
+          {showPasteBox && (
+            <div className="space-y-2.5 p-3.5 bg-[#0F131C] border border-[#2B354B] rounded-md">
+              <label className="block text-xs text-[#94A3B8]">
+                Dán nội dung file JSON trọn gói (hỗ trợ cả khối ```json ... ```)
+              </label>
+              <textarea
+                rows={8}
+                value={pasteJsonText}
+                onChange={(e) => setPasteJsonText(e.target.value)}
+                placeholder='{ "meta": { ... }, "characters": [ ... ], "backgrounds": [ ... ], "shots": [ ... ] }'
+                className="w-full p-3 text-xs font-mono bg-[#0B0E14] border border-[#232B3D] rounded-md text-[#F1F5F9] focus:outline-none focus:border-[#3B82F6]"
+              />
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPasteBox(false);
+                    setPasteJsonText('');
+                  }}
+                  className="px-3 py-1.5 text-xs text-[#94A3B8] hover:text-white"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={!pasteJsonText.trim()}
+                  onClick={handlePasteImport}
+                  className="px-4 py-2 text-xs font-semibold bg-[#3B82F6] hover:bg-[#2563EB] disabled:opacity-40 text-white rounded-md whitespace-nowrap"
+                >
+                  Kiểm tra & Nạp trọn gói
+                </button>
+              </div>
+            </div>
+          )}
+
+          {importErrors.length > 0 && (
+            <div className="p-3.5 bg-[#2A1215] border border-[#7F1D1D] rounded-md space-y-1.5">
+              <div className="text-xs font-semibold text-[#FCA5A5]">
+                Không thể nạp kịch bản — phát hiện {importErrors.length} lỗi định dạng:
+              </div>
+              <ul className="list-disc pl-4 space-y-1 text-xs text-[#FECACA] font-mono break-words">
+                {importErrors.map((err, idx) => (
+                  <li key={idx}>{err}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {importWarnings.length > 0 && (
+            <div className="p-3 bg-[#291D0B] border border-[#854D0E] rounded-md text-xs text-[#FDE68A] space-y-1">
+              {importWarnings.map((w, idx) => (
+                <div key={idx}>{w}</div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* BƯỚC 3: Chạy quy trình xuất video 1 nút bấm */}
+        <div className="bg-[#151A26] border border-[#232B3D] rounded-lg p-5 sm:p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold text-[#F1F5F9]">
+                Bước 3 · Xuất video hoàn chỉnh
+              </h2>
+              <p className="text-xs text-[#94A3B8] mt-0.5">
+                Tự động kiểm tra dữ liệu → tạo giọng đọc TTS chuẩn giới tính → dựng timeline → kết xuất video MP4/WebM & phụ đề .SRT.
+              </p>
             </div>
 
             <div className="flex items-center gap-2.5 shrink-0">
@@ -484,39 +656,35 @@ export function ProjectTab({
               ) : (
                 <button
                   type="button"
-                  onClick={() => onRunPipeline(undefined, project.script.meta.topic, shotCountInput)}
+                  onClick={() => onRunPipeline()}
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold bg-[#3B82F6] hover:bg-[#2563EB] text-white rounded-md transition-colors whitespace-nowrap"
                 >
                   <Play className="w-4 h-4 fill-current" />
-                  Chạy quy trình tạo video
+                  Xuất video ngay
                 </button>
               )}
             </div>
           </div>
 
-          {/* Tiến trình 6 công đoạn Pipeline */}
-          <div className="pt-1 space-y-2">
-            <div className="text-xs font-medium text-[#94A3B8]">Tiến trình từng công đoạn</div>
-            <div className="divide-y divide-[#232B3D] border border-[#232B3D] rounded-md bg-[#0F131C]">
-              {pipelineStages.map((stage, idx) => {
-                const st = STATUS_LABELS[stage.status];
-                return (
-                  <div
-                    key={stage.id}
-                    className="px-3.5 sm:px-4 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-4 text-xs"
-                  >
-                    <div className="flex items-baseline sm:items-center gap-2.5 min-w-0">
-                      <span className="font-mono text-[#64748B] tabular-nums shrink-0 w-5">0{idx + 1}</span>
-                      <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-2.5 min-w-0">
-                        <span className="font-medium text-[#F1F5F9]">{stage.label}</span>
-                        {stage.detail && <span className="text-[#94A3B8] truncate">{stage.detail}</span>}
-                      </div>
+          <div className="divide-y divide-[#232B3D] border border-[#232B3D] rounded-md bg-[#0F131C]">
+            {pipelineStages.map((stage, idx) => {
+              const st = STATUS_LABELS[stage.status];
+              return (
+                <div
+                  key={stage.id}
+                  className="px-3.5 sm:px-4 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-4 text-xs"
+                >
+                  <div className="flex items-baseline sm:items-center gap-2.5 min-w-0">
+                    <span className="font-mono text-[#64748B] tabular-nums shrink-0 w-5">0{idx + 1}</span>
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-2.5 min-w-0">
+                      <span className="font-medium text-[#F1F5F9]">{stage.label}</span>
+                      {stage.detail && <span className="text-[#94A3B8] truncate">{stage.detail}</span>}
                     </div>
-                    <span className={`font-medium whitespace-nowrap shrink-0 pl-7 sm:pl-0 ${st.cls}`}>{st.text}</span>
                   </div>
-                );
-              })}
-            </div>
+                  <span className={`font-medium whitespace-nowrap shrink-0 pl-7 sm:pl-0 ${st.cls}`}>{st.text}</span>
+                </div>
+              );
+            })}
           </div>
 
           {pipelineError && (
@@ -576,89 +744,6 @@ export function ProjectTab({
                   Tải phụ đề .SRT
                 </a>
               </div>
-            </div>
-          )}
-        </div>
-
-        {/* Hàng đợi sản xuất hàng loạt (Batch Mode) */}
-        <div className="bg-[#151A26] border border-[#232B3D] rounded-lg p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-[#F1F5F9] inline-flex items-center gap-2">
-                <Layers className="w-4 h-4 text-[#60A5FA] shrink-0" />
-                Hàng đợi sản xuất hàng loạt (Batch Queue)
-              </h2>
-              <p className="text-xs text-[#94A3B8] mt-0.5">
-                Xếp sẵn nhiều chủ đề (dùng số cảnh mục tiêu hiện tại: {shotCountInput} cảnh) để tự động chạy tuần tự.
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={batchRunning || pipelineRunning || batchQueue.length === 0}
-              onClick={runBatchQueue}
-              className="px-3.5 py-2 text-xs font-medium bg-[#1E293B] hover:bg-[#273549] disabled:opacity-40 text-white border border-[#334155] rounded-md whitespace-nowrap shrink-0"
-            >
-              {batchRunning ? 'Đang chạy hàng đợi...' : 'Chạy hàng đợi'}
-            </button>
-          </div>
-
-          <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              value={batchTopicInput}
-              onChange={(e) => setBatchTopicInput(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && addBatchTopic()}
-              placeholder="Nhập thêm chủ đề vào hàng đợi (ví dụ: Nguyên lý hoạt động của động cơ điện?)..."
-              className="flex-1 min-w-0 h-10 px-3 text-xs bg-[#0F131C] border border-[#2B354B] rounded-md text-[#F1F5F9] focus:outline-none focus:border-[#3B82F6]"
-            />
-            <button
-              type="button"
-              onClick={addBatchTopic}
-              disabled={!batchTopicInput.trim()}
-              className="h-10 inline-flex items-center justify-center gap-1.5 px-4 text-xs font-medium bg-[#1E293B] hover:bg-[#273549] disabled:opacity-40 text-white border border-[#334155] rounded-md whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" /> Thêm
-            </button>
-          </div>
-
-          {batchQueue.length > 0 && (
-            <div className="divide-y divide-[#232B3D] border border-[#232B3D] rounded-md bg-[#0F131C]">
-              {batchQueue.map((item, idx) => (
-                <div key={item.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
-                  <div className="truncate text-[#E2E8F0] min-w-0">
-                    <span className="font-mono text-[#64748B] mr-2">#{idx + 1}</span>
-                    {item.topic}
-                    <span className="font-mono text-[#64748B] ml-2">({item.shotCount} cảnh)</span>
-                  </div>
-                  <div className="flex items-center gap-3 shrink-0">
-                    <span
-                      className={
-                        item.status === 'done'
-                          ? 'text-[#4ADE80]'
-                          : item.status === 'failed'
-                            ? 'text-[#F87171]'
-                            : item.status === 'running'
-                              ? 'text-[#60A5FA]'
-                              : 'text-[#64748B]'
-                      }
-                    >
-                      {item.status === 'done'
-                        ? 'Xong'
-                        : item.status === 'failed'
-                          ? 'Lỗi'
-                          : item.status === 'running'
-                            ? 'Đang chạy'
-                            : 'Chờ'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setBatchQueue((prev) => prev.filter((x) => x.id !== item.id))}
-                      className="text-[#64748B] hover:text-[#F87171]"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
             </div>
           )}
         </div>

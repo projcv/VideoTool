@@ -11,14 +11,10 @@ import {
   initFfmpegExportSession,
   writeFrameToExportSession,
 } from './src/server/ffmpegService';
-import {
-  extendScriptWithGemini,
-  generateScriptWithGemini,
-  synthesizeWithGeminiTts,
-} from './src/server/geminiService';
+import { synthesizeWithGeminiTts } from './src/server/geminiService';
 import { computeContentHash, ProjectStore } from './src/server/projectStore';
 import { ensureLocalTtsStarted } from './src/server/localTtsService';
-import { CharacterSchema, ProjectSchema, ScriptSchema, TimelineSchema } from './src/shared/schemas';
+import { ProjectSchema, TimelineSchema } from './src/shared/schemas';
 import { normalizeVietnameseForTts } from './src/shared/viNormalizer';
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -118,66 +114,7 @@ async function createApp() {
     }
   });
 
-  // 3. Sinh kịch bản & mở rộng kịch bản qua Gemini API (server-side only)
-  app.post('/api/gemini/script', async (req, res) => {
-    const controller = new AbortController();
-    req.on('close', () => {
-      if (!res.writableEnded) controller.abort();
-    });
-    try {
-      const body = z
-        .object({
-          topic: z.string().min(3, 'Vui lòng nhập chủ đề ít nhất 3 ký tự').max(240),
-          shotCount: z.number().int().min(3).max(30),
-          characters: z.array(CharacterSchema).min(1),
-          targetSeconds: z.number().int().min(30).max(300).default(62),
-          model: z.string().optional(),
-        })
-        .parse(req.body);
-
-      const result = await generateScriptWithGemini({
-        topic: body.topic,
-        shotCount: body.shotCount,
-        characters: body.characters,
-        targetSeconds: body.targetSeconds,
-        model: body.model,
-        signal: controller.signal,
-      });
-      res.json(result);
-    } catch (err) {
-      res.status(502).json(formatError(err));
-    }
-  });
-
-  app.post('/api/gemini/extend', async (req, res) => {
-    const controller = new AbortController();
-    req.on('close', () => {
-      if (!res.writableEnded) controller.abort();
-    });
-    try {
-      const body = z
-        .object({
-          script: ScriptSchema,
-          characters: z.array(CharacterSchema).min(1),
-          deficitSeconds: z.number().min(3).max(120),
-          model: z.string().optional(),
-        })
-        .parse(req.body);
-
-      const script = await extendScriptWithGemini({
-        script: body.script,
-        characters: body.characters,
-        deficitSeconds: body.deficitSeconds,
-        model: body.model,
-        signal: controller.signal,
-      });
-      res.json({ script });
-    } catch (err) {
-      res.status(502).json(formatError(err));
-    }
-  });
-
-  // 4. Lưu WAV từ VieNeu-TTS local (trình duyệt gửi lên sau khi gọi 127.0.0.1) hoặc kiểm tra cache
+  // 3. Lưu WAV từ VieNeu-TTS local (trình duyệt gửi lên sau khi gọi 127.0.0.1) hoặc kiểm tra cache
   app.post('/api/projects/:id/tts/check-cache', (req, res) => {
     try {
       const body = z

@@ -3,13 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { BookOpen, Check, ClipboardCopy, Download, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CharactersTab } from './renderer/components/CharactersTab';
 import { ExportTab } from './renderer/components/ExportTab';
 import { PreviewTab } from './renderer/components/PreviewTab';
 import { ProjectTab, type PipelineStageState } from './renderer/components/ProjectTab';
 import { ScriptTab } from './renderer/components/ScriptTab';
-import { studioApi, type ProjectSummary, type SystemCapabilities } from './renderer/services/apiClient';
+import { studioApi, type SystemCapabilities } from './renderer/services/apiClient';
 import { exportProjectVideo, type ExportProgress, type ExportResult } from './renderer/services/exporter';
 import {
   checkLocalTtsHealth,
@@ -18,14 +19,18 @@ import {
   type LocalTtsHealth,
   type TtsVoiceOption,
 } from './renderer/services/ttsClient';
-import { BACKGROUND_IDS, PROP_IDS } from './shared/assets';
 import type { Project, Shot } from './shared/schemas';
+import {
+  buildScriptGuideMarkdown,
+  parseAndValidateScriptJson,
+  SCRIPT_GUIDE_VERSION,
+} from './shared/scriptSpec';
 import { buildTimeline, formatTimecode } from './shared/timeline';
 
-type TabId = 'project' | 'script' | 'characters' | 'preview' | 'export';
+type TabId = 'studio' | 'script' | 'characters' | 'preview' | 'export';
 
 const NAV_TABS: ReadonlyArray<{ id: TabId; label: string }> = [
-  { id: 'project', label: 'Dự án' },
+  { id: 'studio', label: 'Tạo video' },
   { id: 'script', label: 'Kịch bản' },
   { id: 'characters', label: 'Nhân vật' },
   { id: 'preview', label: 'Xem trước' },
@@ -34,18 +39,16 @@ const NAV_TABS: ReadonlyArray<{ id: TabId; label: string }> = [
 
 function createInitialStages(): PipelineStageState[] {
   return [
-    { id: 'script', label: 'Sinh kịch bản Gemini', status: 'pending', detail: '' },
-    { id: 'validate', label: 'Kiểm tra thư viện & schema', status: 'pending', detail: '' },
-    { id: 'tts', label: 'Tổng hợp giọng đọc (VieNeu / Dự phòng)', status: 'pending', detail: '' },
-    { id: 'timeline', label: 'Dựng Timeline & đảm bảo ≥ 60 giây', status: 'pending', detail: '' },
+    { id: 'validate', label: 'Kiểm tra kịch bản, nhân vật & bối cảnh', status: 'pending', detail: '' },
+    { id: 'tts', label: 'Tổng hợp giọng đọc chuẩn giới tính (VieNeu / Dự phòng)', status: 'pending', detail: '' },
+    { id: 'timeline', label: 'Dựng Timeline & đồng bộ khẩu hình', status: 'pending', detail: '' },
     { id: 'render', label: 'Kết xuất khung hình tất định & Trộn âm', status: 'pending', detail: '' },
     { id: 'qa', label: 'Kiểm thử chất lượng (QA Report)', status: 'pending', detail: '' },
   ];
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<TabId>('project');
-  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [activeTab, setActiveTab] = useState<TabId>('studio');
   const [project, setProject] = useState<Project | null>(null);
   const [loadingInit, setLoadingInit] = useState(true);
   const [initError, setInitError] = useState<string | null>(null);
@@ -55,11 +58,13 @@ export default function App() {
   const [localVoices, setLocalVoices] = useState<TtsVoiceOption[]>([]);
   const [checkingTts, setCheckingTts] = useState(false);
 
+  const [showGuideModal, setShowGuideModal] = useState(false);
+  const [copiedGuide, setCopiedGuide] = useState(false);
+
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [ttsProgress, setTtsProgress] = useState<{ done: number; total: number; label: string } | null>(null);
 
-  // Trạng thái xuất video & pipeline một nút bấm
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
   const [exportResult, setExportResult] = useState<ExportResult | null>(null);
@@ -77,11 +82,13 @@ export default function App() {
   const projectRef = useRef<Project | null>(null);
   projectRef.current = project;
 
+  const guideMarkdown = useMemo(() => buildScriptGuideMarkdown(), []);
+
   const showToast = useCallback((type: 'ok' | 'err', text: string) => {
     setToast({ type, text });
     window.setTimeout(() => {
       setToast((curr) => (curr?.text === text ? null : curr));
-    }, 4000);
+    }, 4200);
   }, []);
 
   const refreshLocalTts = useCallback(async (baseUrl: string) => {
@@ -100,7 +107,7 @@ export default function App() {
     }
   }, []);
 
-  // Tải danh sách dự án + năng lực hệ thống khi mở ứng dụng
+  // Tự động nạp không gian làm việc duy nhất khi mở ứng dụng
   useEffect(() => {
     let alive = true;
     async function bootstrap() {
@@ -108,13 +115,17 @@ export default function App() {
         const [caps, list] = await Promise.all([studioApi.getCapabilities(), studioApi.listProjects()]);
         if (!alive) return;
         setCapabilities(caps);
-        setProjects(list);
 
         if (list.length > 0) {
           const opened = await studioApi.openProject(list[0]!.id);
           if (!alive) return;
           setProject(opened);
           refreshLocalTts(opened.settings.ttsBaseUrl);
+        } else {
+          const created = await studioApi.createProject('Xưởng video chính');
+          if (!alive) return;
+          setProject(created);
+          refreshLocalTts(created.settings.ttsBaseUrl);
         }
       } catch (err) {
         if (!alive) return;
@@ -141,127 +152,57 @@ export default function App() {
   const saveProjectNow = useCallback(
     async (explicitProject?: Project): Promise<Project> => {
       const target = explicitProject ?? projectRef.current;
-      if (!target) throw new Error('Không có dự án đang mở.');
+      if (!target) throw new Error('Không gian làm việc chưa sẵn sàng.');
       const saved = await studioApi.saveProject(target);
       setProject(saved);
-      const list = await studioApi.listProjects();
-      setProjects(list);
-      showToast('ok', `Đã lưu dự án "${saved.name}" vào thư mục cục bộ.`);
+      showToast('ok', 'Đã lưu thay đổi kịch bản & cấu hình.');
       return saved;
     },
     [showToast],
   );
 
-  const handleSelectProject = async (id: string) => {
-    try {
-      const opened = await studioApi.openProject(id);
-      setProject(opened);
-      setExportResult(null);
-      setPipelineStages(createInitialStages());
-      setPipelineError(null);
-      refreshLocalTts(opened.settings.ttsBaseUrl);
-    } catch (err) {
-      showToast('err', (err as Error).message);
-    }
-  };
-
-  const handleCreateProject = async (name: string, topic: string) => {
-    try {
-      const created = await studioApi.createProject(name, topic);
-      setProject(created);
-      setProjects(await studioApi.listProjects());
-      showToast('ok', `Đã tạo dự án mới "${created.name}".`);
-    } catch (err) {
-      showToast('err', (err as Error).message);
-    }
-  };
-
-  const handleDuplicateProject = async (id: string, name: string) => {
-    try {
-      const copy = await studioApi.duplicateProject(id, name);
-      setProject(copy);
-      setProjects(await studioApi.listProjects());
-      showToast('ok', `Đã nhân bản thành "${copy.name}".`);
-    } catch (err) {
-      showToast('err', (err as Error).message);
-    }
-  };
-
-  const handleDeleteProject = async (id: string) => {
-    try {
-      await studioApi.deleteProject(id);
-      const list = await studioApi.listProjects();
-      setProjects(list);
-      if (project?.id === id && list.length > 0) {
-        setProject(await studioApi.openProject(list[0]!.id));
-      }
-      showToast('ok', 'Đã xóa dự án.');
-    } catch (err) {
-      showToast('err', (err as Error).message);
-    }
-  };
-
   const handleCancelActive = () => {
     abortRef.current?.abort();
   };
 
-  const handleGenerateScript = async (topic: string, shotCount: number) => {
-    if (!project) return;
-    const controller = new AbortController();
-    abortRef.current = controller;
-    setBusyAction('Đang sinh kịch bản Gemini');
+  const handleImportScript = async (
+    rawText: string,
+    sourceName?: string,
+  ): Promise<{ ok: boolean; errors: string[]; warnings: string[] }> => {
+    const current = projectRef.current;
+    if (!current) {
+      return { ok: false, errors: ['Không gian làm việc chưa sẵn sàng.'], warnings: [] };
+    }
+    const validation = parseAndValidateScriptJson(rawText, current);
+    if (!validation.ok || !validation.script) {
+      showToast('err', validation.errors[0] ?? 'Tệp kịch bản JSON không hợp lệ.');
+      return { ok: false, errors: validation.errors, warnings: validation.warnings };
+    }
+
     try {
-      const computedTargetSeconds = Math.max(62, Math.min(240, shotCount * 6));
-      const res = await studioApi.generateScript(
-        {
-          topic,
-          shotCount,
-          characters: project.characters,
-          targetSeconds: computedTargetSeconds,
-          model: project.settings.geminiModel,
-        },
-        controller.signal,
-      );
+      const nextCharacters = validation.characters ?? current.characters;
       const nextProject: Project = {
-        ...project,
-        script: res.script,
+        ...current,
+        characters: nextCharacters,
+        script: validation.script,
         audioMap: {},
       };
       await saveProjectNow(nextProject);
+      setPipelineStages(createInitialStages());
+      setPipelineError(null);
+      setExportResult(null);
+      const totalLines = validation.script.shots.reduce((sum, s) => sum + s.lines.length, 0);
+      const customObjNote =
+        validation.customObjectCount > 0 ? ` · ${validation.customObjectCount} vật thể tùy biến` : '';
       showToast(
         'ok',
-        `Gemini đã sinh ${res.script.shots.length} cảnh hợp lệ (thử ${res.attempts} lần).`,
+        `Đã nạp${sourceName ? ` "${sourceName}"` : ''}: ${validation.script.shots.length} cảnh · ${nextCharacters.length} nhân vật${customObjNote} · ${totalLines} câu thoại.`,
       );
+      return { ok: true, errors: [], warnings: validation.warnings };
     } catch (err) {
-      showToast('err', (err as Error).message);
-    } finally {
-      setBusyAction(null);
-      abortRef.current = null;
-    }
-  };
-
-  const handleExtendWithGemini = async (deficitSeconds: number) => {
-    if (!project) return;
-    const controller = new AbortController();
-    abortRef.current = controller;
-    setBusyAction('Đang mở rộng kịch bản');
-    try {
-      const extended = await studioApi.extendScript(
-        {
-          script: project.script,
-          characters: project.characters,
-          deficitSeconds,
-          model: project.settings.geminiModel,
-        },
-        controller.signal,
-      );
-      await saveProjectNow({ ...project, script: extended });
-      showToast('ok', `Đã mở rộng kịch bản lên ${extended.shots.length} cảnh.`);
-    } catch (err) {
-      showToast('err', (err as Error).message);
-    } finally {
-      setBusyAction(null);
-      abortRef.current = null;
+      const msg = (err as Error).message || 'Không thể lưu kịch bản đã nạp.';
+      showToast('err', msg);
+      return { ok: false, errors: [msg], warnings: [] };
     }
   };
 
@@ -272,18 +213,27 @@ export default function App() {
     const brollShot: Shot = {
       id: nextCode,
       title: 'Cảnh nhấn mạnh & suy ngẫm (B-roll)',
-      backgroundId: 'apartment',
+      backgroundId: 'studio-board',
       characters: [
-        { characterId: firstChar, slot: 'center', facing: 'right', initialPose: 'think', initialEmotion: 'thinking' },
+        {
+          characterId: firstChar,
+          slot: 'center',
+          facing: 'right',
+          initialPose: 'think',
+          initialEmotion: 'thinking',
+          scale: 1,
+          motion: 'none',
+          startAtMs: 0,
+        },
       ],
       props: [
         { propId: 'calculator', layer: 'mid', x: 260, y: 840, scale: 1.0, motion: 'float', startAtMs: 0 },
-        { propId: 'house-model', layer: 'mid', x: 800, y: 840, scale: 1.1, motion: 'pulse', startAtMs: 0 },
+        { propId: 'lightbulb', layer: 'mid', x: 800, y: 840, scale: 1.05, motion: 'pulse', startAtMs: 0 },
       ],
       lines: [
         {
           speaker: firstChar,
-          text: 'Hãy dừng lại một nhịp để nhìn lại con số tài chính của chính bạn và đặt mục tiêu từng bước thật rõ ràng nhé.',
+          text: 'Hãy dừng lại một nhịp để nhìn lại toàn bộ nguyên lý vừa rồi và áp dụng ngay vào thực tế nhé.',
           emotion: 'thinking',
           pose: 'think',
         },
@@ -312,6 +262,7 @@ export default function App() {
       const savedFirst = await studioApi.saveProject(project);
       const res = await synthesizeWholeScript({
         project: savedFirst,
+        localVoices,
         signal: controller.signal,
         onProgress: (p) => {
           setTtsProgress({ done: p.done, total: p.total, label: p.currentLabel });
@@ -357,12 +308,8 @@ export default function App() {
     }
   };
 
-  // Pipeline tự động một nút bấm đầy đủ 6 chặng + tự mở rộng nếu dưới 60s + Resume từ bước lỗi
-  const handleRunPipeline = async (
-    startFromStageId?: string,
-    overrideTopic?: string,
-    overrideShotCount?: number,
-  ) => {
+  // Pipeline 5 chặng chạy trực tiếp trên kịch bản JSON đã nạp (hỗ trợ nhân vật/bối cảnh/đạo cụ tùy biến + giọng chuẩn giới tính)
+  const handleRunPipeline = async (startFromStageId?: string) => {
     const current = projectRef.current;
     if (!current) return;
 
@@ -371,7 +318,7 @@ export default function App() {
     setPipelineRunning(true);
     setPipelineError(null);
 
-    const stageOrder = ['script', 'validate', 'tts', 'timeline', 'render', 'qa'];
+    const stageOrder = ['validate', 'tts', 'timeline', 'render', 'qa'];
     const startIdx = startFromStageId ? Math.max(0, stageOrder.indexOf(startFromStageId)) : 0;
 
     const setStage = (id: string, status: PipelineStageState['status'], detail: string) => {
@@ -382,65 +329,46 @@ export default function App() {
       setPipelineStages(createInitialStages());
     }
 
-    let working: Project = {
-      ...current,
-      script: {
-        ...current.script,
-        meta: {
-          ...current.script.meta,
-          topic: overrideTopic?.trim() || current.script.meta.topic,
-        },
-      },
-    };
+    let working: Project = current;
     let activeStageId = stageOrder[startIdx]!;
 
     try {
-      // Chặng 1: Sinh kịch bản Gemini
+      // Chặng 1: Kiểm tra kịch bản & nhân vật (bối cảnh/đạo cụ tùy biến đều được engine tự vẽ tất định)
       if (startIdx <= 0) {
-        activeStageId = 'script';
-        setStage('script', 'running', 'Đang gọi Gemini viết kịch bản có cấu trúc...');
-        const targetShotCount = Math.max(4, Math.min(30, overrideShotCount ?? Math.max(7, working.script.shots.length)));
-        const computedTargetSeconds = Math.max(62, Math.min(240, targetShotCount * 6));
-        const gen = await studioApi.generateScript(
-          {
-            topic: working.script.meta.topic,
-            shotCount: targetShotCount,
-            characters: working.characters,
-            targetSeconds: computedTargetSeconds,
-            model: working.settings.geminiModel,
-          },
-          controller.signal,
-        );
-        working = await studioApi.saveProject({ ...working, script: gen.script, audioMap: {} });
-        setProject(working);
-        setStage('script', 'done', `${gen.script.shots.length} cảnh · thử ${gen.attempts} lần`);
-      }
-
-      // Chặng 2: Kiểm tra thư viện tài nguyên
-      if (startIdx <= 1) {
         activeStageId = 'validate';
-        setStage('validate', 'running', 'Đối chiếu mã bối cảnh, đạo cụ và nhân vật...');
-        const bgSet = new Set(BACKGROUND_IDS);
-        const propSet = new Set(PROP_IDS);
+        setStage('validate', 'running', 'Đối chiếu kịch bản, dàn nhân vật và giới tính giọng đọc...');
+        if (working.script.shots.length === 0) {
+          throw new Error('Kịch bản hiện chưa có cảnh nào. Vui lòng nạp file script.json trước khi chạy.');
+        }
         const charSet = new Set(working.characters.map((c) => c.id));
         for (const sh of working.script.shots) {
-          if (!bgSet.has(sh.backgroundId)) throw new Error(`Bối cảnh không tồn tại: ${sh.backgroundId}`);
-          for (const pr of sh.props) {
-            if (!propSet.has(pr.propId)) throw new Error(`Đạo cụ không tồn tại: ${pr.propId}`);
+          for (const ch of sh.characters) {
+            if (!charSet.has(ch.characterId)) {
+              throw new Error(`Cảnh ${sh.id}: Nhân vật "${ch.characterId}" chưa có trong danh sách nhân vật.`);
+            }
           }
           for (const ln of sh.lines) {
-            if (!charSet.has(ln.speaker)) throw new Error(`Người nói không tồn tại: ${ln.speaker}`);
+            if (!charSet.has(ln.speaker)) {
+              throw new Error(`Cảnh ${sh.id}: Người nói "${ln.speaker}" chưa có trong danh sách nhân vật.`);
+            }
           }
         }
-        setStage('validate', 'done', 'Tất cả ID tài nguyên hợp lệ');
+        working = await studioApi.saveProject(working);
+        setProject(working);
+        setStage(
+          'validate',
+          'done',
+          `${working.script.shots.length} cảnh · ${working.characters.length} nhân vật hợp lệ`,
+        );
       }
 
-      // Chặng 3: Tổng hợp giọng nói (VieNeu local ưu tiên -> Gemini TTS dự phòng)
-      if (startIdx <= 2) {
+      // Chặng 2: Tổng hợp giọng nói chuẩn giới tính (VieNeu local ưu tiên -> Dự phòng nếu bật)
+      if (startIdx <= 1) {
         activeStageId = 'tts';
-        setStage('tts', 'running', 'Đang đọc từng câu thoại và đo thời lượng WAV...');
+        setStage('tts', 'running', 'Đang đọc từng câu thoại theo giới tính nhân vật...');
         const ttsRes = await synthesizeWholeScript({
           project: working,
+          localVoices,
           signal: controller.signal,
           onProgress: (p) => {
             setStage('tts', 'running', `${p.done}/${p.total} câu · ${p.currentLabel}`);
@@ -456,45 +384,21 @@ export default function App() {
         );
       }
 
-      // Chặng 4: Dựng Timeline & tự động mở rộng nếu tổng thời lượng thực dưới 60 giây (tối đa 1 lượt mở rộng tự động)
-      let computedTimeline = buildTimeline(working.script, working.audioMap, working.settings);
-      if (startIdx <= 3) {
+      // Chặng 3: Dựng Timeline chính xác từ header WAV
+      const computedTimeline = buildTimeline(working.script, working.audioMap, working.settings);
+      if (startIdx <= 2) {
         activeStageId = 'timeline';
         setStage('timeline', 'running', 'Tính mốc thời gian chính xác từ header WAV...');
-        if (computedTimeline.totalDurationMs < 60000) {
-          const deficitSec = Math.ceil((60000 - computedTimeline.totalDurationMs) / 1000) + 4;
-          setStage('timeline', 'running', `Đang mở rộng thêm ~${deficitSec}s để đạt tối thiểu 60s...`);
-          const extended = await studioApi.extendScript(
-            {
-              script: working.script,
-              characters: working.characters,
-              deficitSeconds: deficitSec,
-              model: working.settings.geminiModel,
-            },
-            controller.signal,
-          );
-          working = await studioApi.saveProject({ ...working, script: extended });
-          setProject(working);
-
-          // Tổng hợp TTS cho các câu mới mở rộng (câu cũ dùng lại cache!)
-          const ttsMore = await synthesizeWholeScript({
-            project: working,
-            signal: controller.signal,
-            onProgress: (p) => setStage('timeline', 'running', `Đọc phần mở rộng (${p.done}/${p.total})`),
-          });
-          working = await studioApi.saveProject({ ...working, audioMap: ttsMore.audioMap });
-          setProject(working);
-          computedTimeline = buildTimeline(working.script, working.audioMap, working.settings);
-        }
+        const under60Note = computedTimeline.totalDurationMs < 60000 ? ' (dưới 60s)' : '';
         setStage(
           'timeline',
           'done',
-          `${formatTimecode(computedTimeline.totalDurationMs)} · ${computedTimeline.totalFrames} khung`,
+          `${formatTimecode(computedTimeline.totalDurationMs)} · ${computedTimeline.totalFrames} khung${under60Note}`,
         );
       }
 
-      // Chặng 5 & 6: Kết xuất khung hình tất định, trộn âm, ghép video & QA
-      if (startIdx <= 5) {
+      // Chặng 4 & 5: Kết xuất khung hình tất định, trộn âm, ghép video & QA
+      if (startIdx <= 4) {
         activeStageId = 'render';
         setStage('render', 'running', 'Bắt đầu kết xuất khung hình PixiJS v8...');
         const exported = await exportProjectVideo({
@@ -536,10 +440,32 @@ export default function App() {
     }
   };
 
+  const handleDownloadGuideMd = () => {
+    const blob = new Blob([guideMarkdown], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'SCRIPT_JSON_GUIDE.md';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleCopyGuideMd = async () => {
+    try {
+      await navigator.clipboard.writeText(guideMarkdown);
+      setCopiedGuide(true);
+      window.setTimeout(() => setCopiedGuide(false), 2000);
+    } catch {
+      // Fallback: modal vẫn hiển thị đầy đủ để chọn sao chép
+    }
+  };
+
   if (loadingInit) {
     return (
       <div className="min-h-screen bg-[#0B0E14] flex items-center justify-center text-sm text-[#94A3B8]">
-        Đang khởi động Cartoon Studio và nạp dự án cục bộ...
+        Đang khởi động Cartoon Studio...
       </div>
     );
   }
@@ -549,7 +475,7 @@ export default function App() {
       <div className="min-h-screen bg-[#0B0E14] flex items-center justify-center p-6">
         <div className="max-w-md bg-[#151A26] border border-[#7F1D1D] rounded-lg p-6 space-y-3">
           <h1 className="text-base font-semibold text-[#FCA5A5]">Không thể nạp Cartoon Studio</h1>
-          <p className="text-xs text-[#CBD5E1]">{initError ?? 'Dữ liệu dự án chưa sẵn sàng.'}</p>
+          <p className="text-xs text-[#CBD5E1]">{initError ?? 'Dữ liệu xưởng làm việc chưa sẵn sàng.'}</p>
           <button
             type="button"
             onClick={() => window.location.reload()}
@@ -564,14 +490,14 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0B0E14] text-[#F1F5F9] flex flex-col overflow-x-clip">
-      {/* Thanh điều hướng trên cùng: 3 vùng 1 hàng chuẩn trên desktop, tách thanh tab mượt gọn trên mobile */}
+      {/* Thanh điều hướng trên cùng: Thương hiệu — 5 tab — Nút Hướng dẫn JSON (.md) ở góc & Tạo video ngay */}
       <header className="sticky top-0 z-30 bg-[#0F131C]/95 backdrop-blur border-b border-[#232B3D]">
-        <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-12 md:h-14 flex items-center justify-between gap-4 md:gap-8">
+        <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-12 md:h-14 flex items-center justify-between gap-3 md:gap-6">
           <span className="text-base font-bold tracking-tight text-[#F1F5F9] whitespace-nowrap shrink-0">
             Cartoon Studio
           </span>
 
-          <nav className="hidden md:flex items-center gap-6 lg:gap-7">
+          <nav className="hidden md:flex items-center gap-5 lg:gap-7">
             {NAV_TABS.map((tab) => {
               const active = activeTab === tab.id;
               return (
@@ -591,22 +517,33 @@ export default function App() {
             })}
           </nav>
 
-          <div className="flex items-center shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowGuideModal(true)}
+              title="Xem & tải tệp hướng dẫn SCRIPT_JSON_GUIDE.md đồng bộ schema mới nhất"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-medium bg-[#151A26] hover:bg-[#1E293B] text-[#CBD5E1] hover:text-white border border-[#2B354B] rounded-md transition-colors whitespace-nowrap shrink-0"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-[#60A5FA]" />
+              <span className="hidden sm:inline">Hướng dẫn JSON (.md)</span>
+              <span className="sm:hidden">.MD</span>
+            </button>
+
             <button
               type="button"
               disabled={pipelineRunning}
               onClick={() => {
-                setActiveTab('project');
+                setActiveTab('studio');
                 handleRunPipeline().catch(() => {});
               }}
-              className="px-3.5 sm:px-4 py-1.5 sm:py-2 text-xs font-semibold bg-[#3B82F6] hover:bg-[#2563EB] disabled:opacity-50 text-white rounded-md transition-colors whitespace-nowrap shrink-0"
+              className="px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-semibold bg-[#3B82F6] hover:bg-[#2563EB] disabled:opacity-50 text-white rounded-md transition-colors whitespace-nowrap shrink-0"
             >
               {pipelineRunning ? 'Đang tạo video...' : 'Tạo video ngay'}
             </button>
           </div>
         </div>
 
-        {/* Thanh chuyển tab một hàng mượt trên màn hình nhỏ (< md), tổng chiều cao sticky vẫn < 15% viewport */}
+        {/* Thanh chuyển tab một hàng mượt trên màn hình nhỏ (< md) */}
         <nav className="md:hidden border-t border-[#232B3D]/80 px-4 flex items-center gap-5 overflow-x-auto no-scrollbar">
           {NAV_TABS.map((tab) => {
             const active = activeTab === tab.id;
@@ -628,6 +565,60 @@ export default function App() {
         </nav>
       </header>
 
+      {/* Hộp thoại Hướng dẫn JSON chuẩn đồng bộ SCRIPT_JSON_GUIDE.md */}
+      {showGuideModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setShowGuideModal(false)}
+        >
+          <div
+            className="w-full max-w-4xl max-h-[88vh] bg-[#151A26] border border-[#2B354B] rounded-lg flex flex-col overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-[#0F131C] border-b border-[#232B3D] flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-sm sm:text-base font-semibold text-[#F1F5F9] truncate">
+                  SCRIPT_JSON_GUIDE.md · Chuẩn v{SCRIPT_GUIDE_VERSION}
+                </h2>
+                <p className="text-xs text-[#94A3B8] mt-0.5">
+                  Tài liệu đồng bộ tự động với schema hiện hành (nhân vật, giới tính TTS, bối cảnh & chuyển động).
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleCopyGuideMd}
+                  className="h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium bg-[#1E293B] hover:bg-[#273549] text-[#E2E8F0] border border-[#334155] rounded-md whitespace-nowrap"
+                >
+                  {copiedGuide ? <Check className="w-3.5 h-3.5 text-[#4ADE80]" /> : <ClipboardCopy className="w-3.5 h-3.5" />}
+                  {copiedGuide ? 'Đã sao chép' : 'Sao chép .md'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadGuideMd}
+                  className="h-8 inline-flex items-center gap-1.5 px-3 text-xs font-semibold bg-[#3B82F6] hover:bg-[#2563EB] text-white rounded-md whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Tải SCRIPT_JSON_GUIDE.md
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowGuideModal(false)}
+                  className="h-8 w-8 inline-flex items-center justify-center text-[#94A3B8] hover:text-white rounded-md hover:bg-[#1E293B]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-y-auto p-5 bg-[#0B0E14]">
+              <pre className="text-xs font-mono text-[#CBD5E1] whitespace-pre-wrap break-words leading-relaxed">
+                {guideMarkdown}
+              </pre>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Thanh thông báo trạng thái ngắn gọn */}
       {toast && (
         <div
@@ -643,11 +634,10 @@ export default function App() {
 
       {/* Nội dung chính */}
       <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6">
-        {activeTab === 'project' && (
+        {activeTab === 'studio' && (
           <ProjectTab
             project={project}
             timeline={timeline}
-            projects={projects}
             capabilities={capabilities}
             localTtsHealth={localTtsHealth}
             localVoices={localVoices}
@@ -656,14 +646,13 @@ export default function App() {
             pipelineStages={pipelineStages}
             pipelineError={pipelineError}
             lastOutput={exportResult}
-            onSelectProject={handleSelectProject}
-            onCreateProject={handleCreateProject}
-            onDuplicateProject={handleDuplicateProject}
-            onDeleteProject={handleDeleteProject}
             onUpdateProject={updateProject}
             onCheckLocalTts={() => refreshLocalTts(project.settings.ttsBaseUrl)}
+            onImportScript={handleImportScript}
             onRunPipeline={handleRunPipeline}
             onCancelPipeline={handleCancelActive}
+            onOpenScriptTab={() => setActiveTab('script')}
+            onOpenGuideModal={() => setShowGuideModal(true)}
           />
         )}
 
@@ -676,8 +665,7 @@ export default function App() {
             ttsProgress={ttsProgress}
             onUpdateProject={updateProject}
             onSaveNow={() => saveProjectNow().then(() => undefined)}
-            onGenerateScript={handleGenerateScript}
-            onExtendWithGemini={handleExtendWithGemini}
+            onImportScript={handleImportScript}
             onAddBrollPause={handleAddBrollPause}
             onSynthesizeAll={handleSynthesizeAll}
             onCancelCurrent={handleCancelActive}
@@ -697,9 +685,7 @@ export default function App() {
           <PreviewTab
             project={project}
             timeline={timeline}
-            busyAction={busyAction}
             onUpdateProject={updateProject}
-            onExtendWithGemini={handleExtendWithGemini}
             onAddBrollPause={handleAddBrollPause}
           />
         )}

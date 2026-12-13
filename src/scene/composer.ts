@@ -7,7 +7,7 @@ import type { z } from 'zod';
 import { buildBackgroundLayer } from './backgrounds';
 import { buildExplainerGraphic } from './explainer';
 import { buildPropView } from './props';
-import type { ShotPropPlacement } from '../shared/schemas';
+import type { Pose, ShotCharacterPlacement, ShotPropPlacement } from '../shared/schemas';
 
 export const STAGE_W = 1080;
 export const STAGE_H = 1920;
@@ -53,56 +53,253 @@ function easeInOutCubic(t: number): number {
   return k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
 }
 
-/** Tính vị trí/góc xoay/tỉ lệ tất định cho từng đạo cụ chuyển động thuần theo shotLocalTimeMs */
+/** Tính vị trí/góc xoay/hướng lật/tỉ lệ tất định cho từng đạo cụ, động vật, hành tinh theo shotLocalTimeMs */
 function applyPropMotion(
   pv: Container,
   prop: ShotPropPlacement,
   shotLocalTimeMs: number,
   shotDurationMs: number,
+  seed: number,
 ): void {
   const startAt = prop.startAtMs ?? 0;
   const elapsedMs = Math.max(0, shotLocalTimeMs - startAt);
   const tSec = elapsedMs / 1000;
   const baseScale = prop.scale ?? 1;
+  const speed = prop.speed ?? 1;
 
   let x = prop.x;
   let y = prop.y;
-  let scale = baseScale;
-  let rotation = 0;
+  let scaleX = baseScale;
+  let scaleY = baseScale;
+  let rotation = ((prop.rotationDeg ?? 0) * Math.PI) / 180;
+  let facingSign = prop.facing === 'left' ? -1 : 1;
+
+  const computeProgress = (defaultDurMs: number): number => {
+    const dur = prop.durationMs ?? defaultDurMs;
+    if (dur <= 0) return 1;
+    if (prop.loop) return (elapsedMs % dur) / dur;
+    return Math.min(1, elapsedMs / dur);
+  };
 
   switch (prop.motion) {
     case 'float':
-      y = prop.y + Math.sin(tSec * 2.6) * 18;
-      rotation = Math.sin(tSec * 1.3) * 0.04;
+      y = prop.y + Math.sin(tSec * 2.6 * speed) * 18;
+      rotation += Math.sin(tSec * 1.3 * speed) * 0.05;
       break;
+
     case 'spin':
-      rotation = tSec * 1.85;
+      rotation += tSec * 1.85 * speed;
       break;
+
+    case 'spin-ccw':
+      rotation -= tSec * 1.85 * speed;
+      break;
+
+    case 'orbit': {
+      // Quay quỹ đạo tròn / elip quanh tâm (orbitCenterX, orbitCenterY) — lý tưởng cho Trái Đất / Mặt Trăng / vệ tinh
+      const cx = prop.orbitCenterX ?? prop.x;
+      const cy = prop.orbitCenterY ?? prop.y;
+      const rx = prop.orbitRadiusX ?? 190;
+      const ry = prop.orbitRadiusY ?? rx;
+      const startRad = ((prop.orbitStartDeg ?? 0) * Math.PI) / 180;
+      const angle = startRad + tSec * 1.35 * speed;
+      x = cx + Math.cos(angle) * rx;
+      y = cy + Math.sin(angle) * ry;
+      if (prop.selfSpin) {
+        rotation += tSec * 2.4 * speed;
+      }
+      break;
+    }
+
+    case 'run': {
+      // Chạy băng qua hoặc chạy tới đích kèm nhịp nhún chạy và tự quay hướng theo chiều di chuyển
+      const targetX = prop.toX ?? (prop.x < STAGE_W / 2 ? STAGE_W + 140 : -140);
+      const targetY = prop.toY ?? prop.y;
+      const progress = computeProgress(Math.max(1200, (shotDurationMs - startAt) / Math.max(0.5, speed)));
+      x = prop.x + (targetX - prop.x) * progress;
+      y = prop.y + (targetY - prop.y) * progress - Math.abs(Math.sin(tSec * 10.5 * speed)) * 20;
+      if (!prop.facing && Math.abs(targetX - prop.x) > 8) {
+        facingSign = targetX >= prop.x ? 1 : -1;
+      }
+      rotation += Math.sin(tSec * 10.5 * speed) * 0.06 * facingSign;
+      break;
+    }
+
+    case 'fly': {
+      // Bay lượn hình sin từ điểm đầu tới điểm đích (tự nghiêng theo góc bay)
+      const targetX = prop.toX ?? (prop.x < STAGE_W / 2 ? STAGE_W + 120 : -120);
+      const targetY = prop.toY ?? prop.y;
+      const progress = computeProgress(Math.max(1400, (shotDurationMs - startAt) / Math.max(0.5, speed)));
+      x = prop.x + (targetX - prop.x) * progress;
+      const waveY = Math.sin(tSec * 4.2 * speed) * 44;
+      y = prop.y + (targetY - prop.y) * progress + waveY;
+      if (!prop.facing && Math.abs(targetX - prop.x) > 8) {
+        facingSign = targetX >= prop.x ? 1 : -1;
+      }
+      rotation += Math.cos(tSec * 4.2 * speed) * 0.14 * facingSign;
+      break;
+    }
+
+    case 'arc-jump': {
+      // Nhảy theo đường cong parabol từ A sang B
+      const targetX = prop.toX ?? prop.x;
+      const targetY = prop.toY ?? prop.y;
+      const progress = computeProgress(Math.max(850, 1400 / Math.max(0.4, speed)));
+      const arcH = prop.arcHeight ?? 210;
+      x = prop.x + (targetX - prop.x) * progress;
+      y = prop.y + (targetY - prop.y) * progress - Math.sin(progress * Math.PI) * arcH;
+      if (!prop.facing && Math.abs(targetX - prop.x) > 8) {
+        facingSign = targetX >= prop.x ? 1 : -1;
+      }
+      if (prop.selfSpin) {
+        rotation += progress * Math.PI * 2 * facingSign;
+      }
+      break;
+    }
+
+    case 'swing':
+      rotation += Math.sin(tSec * 3.4 * speed) * 0.34;
+      break;
+
+    case 'shake': {
+      const bucket = Math.floor(elapsedMs / 40);
+      const rng = createPrng(hashStringToSeed(`${seed}:${prop.propId}:${bucket}`));
+      x = prop.x + rng.range(-12, 12);
+      y = prop.y + rng.range(-10, 10);
+      rotation += rng.range(-0.12, 0.12);
+      break;
+    }
+
     case 'bounce':
-      y = prop.y - Math.abs(Math.sin(tSec * 3.8)) * 32;
+      y = prop.y - Math.abs(Math.sin(tSec * 3.8 * speed)) * 34;
       break;
-    case 'pulse':
-      scale = baseScale * (1 + Math.sin(tSec * 4.2) * 0.1);
+
+    case 'pulse': {
+      const s = baseScale * (1 + Math.sin(tSec * 4.2 * speed) * 0.12);
+      scaleX = s;
+      scaleY = s;
       break;
+    }
+
     case 'move-to': {
       const targetX = prop.toX ?? prop.x;
       const targetY = prop.toY ?? prop.y;
-      const moveDuration = prop.durationMs ?? Math.max(900, shotDurationMs - startAt - 450);
-      const progress = moveDuration > 0 ? Math.min(1, elapsedMs / moveDuration) : 1;
+      const progress = computeProgress(Math.max(900, shotDurationMs - startAt - 450));
       const eased = easeInOutCubic(progress);
       x = prop.x + (targetX - prop.x) * eased;
       y = prop.y + (targetY - prop.y) * eased;
+      if (!prop.facing && Math.abs(targetX - prop.x) > 10) {
+        facingSign = targetX >= prop.x ? 1 : -1;
+      }
+      if (prop.selfSpin) {
+        rotation += tSec * 2.2 * speed;
+      }
       break;
     }
+
     case 'none':
     default:
+      if (prop.selfSpin) {
+        rotation += tSec * 1.85 * speed;
+      }
       break;
   }
 
   pv.x = x;
   pv.y = y;
-  pv.scale.set(scale);
+  pv.scale.set(scaleX * facingSign, scaleY);
   pv.rotation = rotation;
+}
+
+/** Tính vị trí, tỉ lệ, góc xoay, hướng nhìn và tư thế bước/chạy tất định cho nhân vật theo motion từ JSON */
+function computeCharacterTransform(
+  placement: ShotCharacterPlacement,
+  basePose: Pose,
+  shotLocalTimeMs: number,
+  shotDurationMs: number,
+): {
+  x: number;
+  y: number;
+  scale: number;
+  rotation: number;
+  facing: 'left' | 'right';
+  pose: Pose;
+  walkBlend?: number;
+} {
+  const baseX = placement.x ?? SLOT_X[placement.slot];
+  const baseY = placement.y ?? CHAR_GROUND_Y;
+  const baseScale = placement.scale ?? 1;
+  const speed = placement.speed ?? 1;
+  const startAt = placement.startAtMs ?? 0;
+  const elapsedMs = Math.max(0, shotLocalTimeMs - startAt);
+  const tSec = elapsedMs / 1000;
+  const motion = placement.motion ?? 'none';
+
+  let x = baseX;
+  let y = baseY;
+  let rotation = 0;
+  let facing: 'left' | 'right' = placement.facing;
+  let pose: Pose = basePose;
+  let walkBlend: number | undefined;
+
+  if (motion === 'walk-in-left' || motion === 'walk-in-right' || motion === 'run-in-left' || motion === 'run-in-right') {
+    const isRun = motion === 'run-in-left' || motion === 'run-in-right';
+    const isLeft = motion === 'walk-in-left' || motion === 'run-in-left';
+    const startX = isLeft ? -160 : STAGE_W + 160;
+    const defaultDur = isRun
+      ? Math.min(950, Math.max(450, shotDurationMs * 0.24))
+      : Math.min(1400, Math.max(650, shotDurationMs * 0.35));
+    const dur = (placement.durationMs ?? defaultDur) / Math.max(0.4, speed);
+    const progress = dur > 0 ? Math.min(1, elapsedMs / dur) : 1;
+    const eased = easeOutCubic(progress);
+    x = startX + (baseX - startX) * eased;
+    if (progress < 0.98) {
+      facing = isLeft ? 'right' : 'left';
+      const stepPeriod = isRun ? 130 : 230;
+      walkBlend = 0.5 + 0.5 * Math.sin((elapsedMs / stepPeriod) * Math.PI);
+      pose = walkBlend < 0.5 ? 'walk-1' : 'walk-2';
+      y = baseY - Math.abs(Math.sin((elapsedMs / stepPeriod) * Math.PI)) * (isRun ? 20 : 8);
+      if (isRun) rotation = isLeft ? 0.08 : -0.08;
+    }
+  } else if (motion === 'move-to' || motion === 'run-to') {
+    const isRun = motion === 'run-to';
+    const targetX = placement.toX ?? (placement.toSlot ? SLOT_X[placement.toSlot] : baseX);
+    const targetY = placement.toY ?? baseY;
+    const defaultDur = isRun
+      ? Math.max(600, (shotDurationMs - startAt - 450) * 0.6)
+      : Math.max(900, shotDurationMs - startAt - 450);
+    const dur = (placement.durationMs ?? defaultDur) / Math.max(0.4, speed);
+    const progress = dur > 0 ? Math.min(1, elapsedMs / dur) : 1;
+    const eased = easeInOutCubic(progress);
+    x = baseX + (targetX - baseX) * eased;
+    y = baseY + (targetY - baseY) * eased;
+    if (progress > 0.02 && progress < 0.98 && Math.abs(targetX - baseX) > 12) {
+      const goRight = targetX >= baseX;
+      facing = goRight ? 'right' : 'left';
+      const stepPeriod = isRun ? 130 : 230;
+      walkBlend = 0.5 + 0.5 * Math.sin((elapsedMs / stepPeriod) * Math.PI);
+      pose = walkBlend < 0.5 ? 'walk-1' : 'walk-2';
+      if (isRun) {
+        y -= Math.abs(Math.sin((elapsedMs / stepPeriod) * Math.PI)) * 18;
+        rotation = goRight ? 0.08 : -0.08;
+      }
+    }
+  } else if (motion === 'bounce') {
+    y = baseY - Math.abs(Math.sin(tSec * 3.4 * speed)) * 26;
+  } else if (motion === 'float') {
+    y = baseY + Math.sin(tSec * 2.4 * speed) * 18;
+  } else if (motion === 'hop') {
+    const period = Math.max(600, 1600 / Math.max(0.4, speed));
+    const cycle = (elapsedMs % period) / period;
+    if (cycle < 0.32) {
+      y = baseY - Math.sin((cycle / 0.32) * Math.PI) * 58;
+    }
+  } else if (motion === 'spin') {
+    rotation = tSec * 3.2 * speed;
+    y = baseY - Math.abs(Math.sin(tSec * 3.2 * speed)) * 18;
+  }
+
+  return { x, y, scale: baseScale, rotation, facing, pose, walkBlend };
 }
 
 /** Vẽ bong bóng thoại với đuôi chỉ đúng nhân vật nói (hoặc khung thuyết minh khi cảnh chỉ có sơ đồ) */
@@ -288,16 +485,31 @@ export function composeSceneOnStage(
   const world = new Container();
   stage.addChild(world);
 
-  // Lớp 1: Background
-  const bgLayer = buildBackgroundLayer(state.shot.backgroundId);
+  // Lớp 1: Background (hỗ trợ 9 bối cảnh sẵn + bối cảnh tùy biến kể cả vũ trụ có sao lấp lánh)
+  const bgLayer = buildBackgroundLayer(state.shot.backgroundId, state.customBackground, state.timeMs);
   world.addChild(bgLayer);
 
-  // Lớp 2: Mid Props (có hỗ trợ chuyển động tất định: float, spin, bounce, pulse, move-to)
+  // Lớp 2: Mid Props & Foreground Props (44 vật thể/động vật/hành tinh sẵn + customObjects đa hình khối + chuyển động nâng cao)
   const midPropsLayer = new Container();
   const fgPropsLayer = new Container();
+  const shotTimeSec = state.shotLocalTimeMs / 1000;
   for (const prop of state.shot.props) {
-    const pv = buildPropView(prop.propId);
-    applyPropMotion(pv, prop, state.shotLocalTimeMs, state.timelineShot.durationMs);
+    const resolvedCustomObj = prop.customObject ?? state.customObjects[prop.propId];
+    const isMovingFast =
+      prop.motion === 'run' ||
+      prop.motion === 'fly' ||
+      prop.motion === 'arc-jump' ||
+      prop.motion === 'move-to' ||
+      prop.motion === 'orbit';
+    const pv = buildPropView(prop.propId, {
+      label: prop.label,
+      color: prop.color,
+      customObject: resolvedCustomObj,
+      timeSec: shotTimeSec,
+      isMovingFast,
+      speed: prop.speed ?? 1,
+    });
+    applyPropMotion(pv, prop, state.shotLocalTimeMs, state.timelineShot.durationMs, options.seed);
     if (prop.layer === 'foreground') {
       fgPropsLayer.addChild(pv);
     } else {
@@ -306,28 +518,36 @@ export function composeSceneOnStage(
   }
   world.addChild(midPropsLayer);
 
-  // Lớp 3: Characters (có thể rỗng khi là cảnh thuần minh họa nguyên lý)
+  // Lớp 3: Characters (hỗ trợ đi bộ, chạy nhanh, xoay tròn, nhảy bật từ JSON)
   const charsLayer = new Container();
   let activeSpeakerX = STAGE_W / 2;
   let activeSpeakerName = state.activeSpeakerName;
 
   for (const chState of state.characters) {
     const rig = buildCharacterView(chState.character);
-    const x = SLOT_X[chState.slot];
-    rig.root.x = x;
-    rig.root.y = CHAR_GROUND_Y;
+    const trChar = computeCharacterTransform(
+      chState.placement,
+      chState.pose,
+      state.shotLocalTimeMs,
+      state.timelineShot.durationMs,
+    );
+    rig.root.x = trChar.x;
+    rig.root.y = trChar.y;
+    rig.root.rotation = trChar.rotation;
     updateCharacterView(rig, {
-      pose: chState.pose,
+      pose: trChar.pose,
       emotion: chState.emotion,
       mouthShape: chState.mouthShape,
       timeMs: state.timeMs,
       isSpeaking: chState.isSpeaking,
-      facing: chState.facing,
+      facing: trChar.facing,
+      walkBlend: trChar.walkBlend,
     });
+    rig.root.scale.set(rig.root.scale.x * trChar.scale, rig.root.scale.y * trChar.scale);
     charsLayer.addChild(rig.root);
 
     if (chState.isSpeaking) {
-      activeSpeakerX = x;
+      activeSpeakerX = trChar.x;
       activeSpeakerName = chState.character.name;
     }
   }

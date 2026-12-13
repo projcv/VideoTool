@@ -112,6 +112,29 @@ export const PROP_MANIFEST: readonly PropAssetMeta[] = [
   { id: 'coin-stack', label: 'Chồng đồng xu', defaultScale: 1.0, tags: ['tiền', 'dòng tiền', 'lãi kép'] },
   { id: 'atom', label: 'Mô hình nguyên tử', defaultScale: 1.0, tags: ['khoa học', 'vật lý', 'nguyên lý'] },
   { id: 'battery', label: 'Pin năng lượng', defaultScale: 1.0, tags: ['năng lượng', 'kỹ thuật', 'điện'] },
+  // Vũ trụ, Hành tinh & Thiên nhiên
+  { id: 'earth', label: 'Trái Đất (tự quay lục địa)', defaultScale: 1.35, tags: ['vũ trụ', 'hành tinh', 'trái đất', 'địa lý'] },
+  { id: 'sun', label: 'Mặt Trời tỏa nắng', defaultScale: 1.45, tags: ['vũ trụ', 'hành tinh', 'mặt trời', 'năng lượng'] },
+  { id: 'moon', label: 'Mặt Trăng', defaultScale: 0.9, tags: ['vũ trụ', 'hành tinh', 'mặt trăng', 'quỹ đạo'] },
+  { id: 'saturn', label: 'Sao Thổ có vành đai', defaultScale: 1.3, tags: ['vũ trụ', 'hành tinh', 'thiên văn'] },
+  { id: 'rocket', label: 'Tên lửa vũ trụ (phụt lửa)', defaultScale: 1.1, tags: ['vũ trụ', 'bay', 'tên lửa', 'công nghệ'] },
+  { id: 'cloud', label: 'Đám mây trắng', defaultScale: 1.1, tags: ['thiên nhiên', 'thời tiết', 'bầu trời'] },
+  { id: 'tree', label: 'Cây xanh', defaultScale: 1.2, tags: ['thiên nhiên', 'môi trường', 'rừng'] },
+  { id: 'water-drop', label: 'Giọt nước', defaultScale: 0.9, tags: ['thiên nhiên', 'nước', 'chu trình'] },
+  // Động vật (có chuyển động chân/cánh/đuôi sống động)
+  { id: 'cat', label: 'Mèo con (chạy / vẫy đuôi)', defaultScale: 1.0, tags: ['động vật', 'thú cưng', 'mèo', 'chạy'] },
+  { id: 'dog', label: 'Chó con (chạy / vẫy đuôi)', defaultScale: 1.05, tags: ['động vật', 'thú cưng', 'chó', 'chạy'] },
+  { id: 'bird', label: 'Chim bay (vỗ cánh)', defaultScale: 0.95, tags: ['động vật', 'chim', 'bay', 'thiên nhiên'] },
+  { id: 'fish', label: 'Cá bơi (vẫy đuôi)', defaultScale: 0.95, tags: ['động vật', 'cá', 'đại dương', 'bơi'] },
+  { id: 'rabbit', label: 'Thỏ trắng (nhảy bật)', defaultScale: 0.95, tags: ['động vật', 'thỏ', 'nhảy'] },
+  { id: 'butterfly', label: 'Bướm sắc màu (vỗ cánh)', defaultScale: 0.9, tags: ['động vật', 'bướm', 'bay', 'thiên nhiên'] },
+  // Phương tiện, Máy móc & Khoa học
+  { id: 'car', label: 'Ô tô (bánh xe tự xoay)', defaultScale: 1.25, tags: ['phương tiện', 'xe', 'chạy', 'giao thông'] },
+  { id: 'airplane', label: 'Máy bay phản lực', defaultScale: 1.2, tags: ['phương tiện', 'bay', 'du lịch'] },
+  { id: 'bicycle', label: 'Xe đạp (bánh xe tự xoay)', defaultScale: 1.1, tags: ['phương tiện', 'thể thao', 'chạy'] },
+  { id: 'robot', label: 'Rô-bốt mini thông minh', defaultScale: 1.1, tags: ['công nghệ', 'ai', 'máy móc'] },
+  { id: 'magnet', label: 'Nam châm chữ U (N-S)', defaultScale: 1.0, tags: ['vật lý', 'từ trường', 'khoa học'] },
+  { id: 'dna', label: 'Chuỗi xoắn kép DNA', defaultScale: 1.1, tags: ['sinh học', 'khoa học', 'nguyên lý'] },
 ] as const;
 
 export const MUSIC_MANIFEST: readonly MusicAssetMeta[] = [
@@ -163,10 +186,17 @@ export const TRANSITION_LABELS: Record<string, string> = {
 export const PROP_MOTION_LABELS: Record<string, string> = {
   none: 'Đứng yên',
   float: 'Lơ lửng nhẹ',
-  spin: 'Xoay tròn liên tục',
-  bounce: 'Nảy xuất hiện',
+  spin: 'Quay tròn thuận chiều',
+  'spin-ccw': 'Quay tròn ngược chiều',
+  orbit: 'Quay quỹ đạo (hành tinh / vệ tinh)',
+  run: 'Chạy băng qua / Chạy tới đích',
+  fly: 'Bay lượn sóng hình sin',
+  'arc-jump': 'Nhảy vòng cung parabol',
+  swing: 'Đung đưa con lắc',
+  shake: 'Rung lắc mạnh',
+  bounce: 'Nảy tại chỗ',
   pulse: 'Phóng thu nhịp nhấn',
-  'move-to': 'Di chuyển A → B',
+  'move-to': 'Di chuyển mượt A → B',
 };
 
 export const EXPLAINER_TYPE_LABELS: Record<string, string> = {
@@ -174,6 +204,126 @@ export const EXPLAINER_TYPE_LABELS: Record<string, string> = {
   'bar-chart': 'Biểu đồ cột động',
   'flow-steps': 'Sơ đồ quy trình từng bước',
   compare: 'Bảng so sánh 2 vế',
+};
+
+export const GENDER_LABELS: Record<string, string> = {
+  male: 'Nam',
+  female: 'Nữ',
+};
+
+export const AGE_GROUP_LABELS: Record<string, string> = {
+  kid: 'Trẻ em / Học sinh nhỏ',
+  young: 'Thanh niên / Sinh viên',
+  adult: 'Trưởng thành',
+  'middle-aged': 'Trung niên (chú, cô, bác)',
+  senior: 'Người lớn tuổi (ông, bà)',
+};
+
+export const HAIR_STYLE_LABELS: Record<string, string> = {
+  'short-neat': 'Tóc ngắn gọn',
+  spiky: 'Tóc dựng trẻ trung',
+  bob: 'Tóc ngang vai (Bob)',
+  'long-straight': 'Tóc dài thẳng',
+  ponytail: 'Buộc đuôi ngựa',
+  curly: 'Tóc xoăn bồng',
+  'bald-cap': 'Trùm mũ / Đầu trọc gọn',
+  bun: 'Tóc búi củ tỏi / Búi sau',
+  receding: 'Tóc thưa / Hói trán trung niên',
+  pigtails: 'Tóc buộc hai chùm (trẻ em)',
+};
+
+export const FACIAL_HAIR_LABELS: Record<string, string> = {
+  none: 'Không râu',
+  stubble: 'Râu lún phún',
+  mustache: 'Ria mép (chú / bác)',
+  goatee: 'Râu dê / Râu cằm gọn',
+  'full-beard': 'Râu quai nón rậm',
+  'long-beard': 'Râu dài (ông lão)',
+};
+
+export const ACCESSORY_LABELS: Record<string, string> = {
+  none: 'Không phụ kiện',
+  glasses: 'Kính cận',
+  sunglasses: 'Kính râm thời trang',
+  cap: 'Mũ lưỡi trai',
+  'non-la': 'Nón lá Việt Nam',
+  'bucket-hat': 'Mũ tai bèo đi nắng',
+  headset: 'Tai nghe chụp tai',
+  tie: 'Cà vạt công sở',
+  scarf: 'Khăn choàng cổ',
+  'red-scarf': 'Khăn quàng đỏ học sinh',
+};
+
+export const TOP_STYLE_LABELS: Record<string, string> = {
+  't-shirt': 'Áo phông / Áo cộc tay',
+  'tank-top': 'Áo ba lỗ (áo may-ô)',
+  polo: 'Áo polo có cổ bẻ',
+  'dress-shirt': 'Áo sơ mi dài tay',
+  jacket: 'Áo khoác ngoài / Áo gió',
+  'ao-ba-ba': 'Áo bà ba Nam Bộ',
+  'ao-dai': 'Áo dài truyền thống Việt Nam',
+};
+
+export const BOTTOM_STYLE_LABELS: Record<string, string> = {
+  'long-pants': 'Quần dài (quần âu / jean)',
+  shorts: 'Quần đùi / Quần short',
+  'cargo-shorts': 'Quần lửng / Quần ngố túi hộp',
+  skirt: 'Chân váy ngắn chữ A',
+  'long-skirt': 'Váy dài / Quần ống rộng',
+};
+
+export const FOOTWEAR_STYLE_LABELS: Record<string, string> = {
+  sneakers: 'Giày thể thao',
+  'dep-to-ong': 'Dép tổ ong Việt Nam',
+  'flip-flops': 'Dép tông / Dép kẹp',
+  sandals: 'Dép quai hậu / Sandal',
+  'leather-shoes': 'Giày tây / Giày da',
+  barefoot: 'Chân trần',
+};
+
+export const CHARACTER_MOTION_LABELS: Record<string, string> = {
+  none: 'Đứng tại chỗ',
+  'walk-in-left': 'Đi bộ vào từ trái',
+  'walk-in-right': 'Đi bộ vào từ phải',
+  'run-in-left': 'Chạy nhanh vào từ trái',
+  'run-in-right': 'Chạy nhanh vào từ phải',
+  'move-to': 'Đi bộ tới vị trí đích',
+  'run-to': 'Chạy nhanh tới vị trí đích',
+  bounce: 'Nảy nhẹ nhấn mạnh',
+  float: 'Lơ lửng nhẹ',
+  hop: 'Nhảy bật vui vẻ',
+  spin: 'Xoay tròn 360°',
+};
+
+export const CUSTOM_BG_STYLE_LABELS: Record<string, string> = {
+  room: 'Phòng trong nhà (cửa sổ + nội thất)',
+  outdoor: 'Ngoài trời (bầu trời + đường phố)',
+  studio: 'Phòng thu / Bảng lưới kỹ thuật',
+  minimal: 'Tối giản hiện đại (gradient mềm)',
+  tech: 'Công nghệ / Khoa học (lưới + mạch)',
+  nature: 'Thiên nhiên (đồi núi + cây xanh)',
+  space: 'Vũ trụ sâu thẳm (sao lấp lánh + tinh vân)',
+};
+
+export const CUSTOM_OBJECT_KIND_LABELS: Record<string, string> = {
+  composite: 'Tự lắp ghép đa hình khối (parts)',
+  animal: 'Động vật tùy biến (tai, mắt, đuôi vẫy, 4 chân chạy)',
+  planet: 'Hành tinh tùy biến (tự quay bề mặt + tùy chọn vành đai)',
+  vehicle: 'Phương tiện tùy biến (thân xe + 2 bánh tự quay)',
+  badge: 'Thẻ biểu tượng vector có nhãn',
+};
+
+export const CUSTOM_PART_MOTION_LABELS: Record<string, string> = {
+  none: 'Cố định theo vật thể',
+  spin: 'Bộ phận tự quay thuận chiều (bánh xe, cánh quạt)',
+  'spin-ccw': 'Bộ phận tự quay ngược chiều',
+  wag: 'Vẫy qua lại (đuôi động vật, ăng-ten)',
+  'flap-left': 'Vỗ cánh trái',
+  'flap-right': 'Vỗ cánh phải',
+  'leg-left': 'Bước/chạy chân trái',
+  'leg-right': 'Bước/chạy chân phải',
+  pulse: 'Phập phồng nhịp sáng',
+  blink: 'Nhấp nháy đèn / mắt',
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -185,6 +335,8 @@ export const DEFAULT_SETTINGS: Settings = {
   ttsPreferLocal: true,
   ttsFallbackGemini: true,
   ttsVoice: 'default',
+  ttsMaleVoice: 'auto',
+  ttsFemaleVoice: 'auto',
   ttsSpeed: 1.0,
   lineGapMs: 300,
   shotTailMs: 400,
@@ -205,11 +357,16 @@ export const STARTER_CHARACTERS: Character[] = [
     id: 'minh-nv',
     name: 'Anh Minh',
     seed: 1042,
+    gender: 'male',
     ageGroup: 'adult',
-    voiceId: 'default',
+    voiceId: 'auto',
     parts: {
       hairStyle: 'short-neat',
+      facialHair: 'none',
       accessory: 'glasses',
+      topStyle: 'dress-shirt',
+      bottomStyle: 'long-pants',
+      footwearStyle: 'leather-shoes',
     },
     palette: {
       skin: '#F3C6A5',
@@ -229,11 +386,16 @@ export const STARTER_CHARACTERS: Character[] = [
     id: 'lan-nv',
     name: 'Chị Lan',
     seed: 2088,
+    gender: 'female',
     ageGroup: 'adult',
-    voiceId: 'default',
+    voiceId: 'auto',
     parts: {
       hairStyle: 'bob',
+      facialHair: 'none',
       accessory: 'none',
+      topStyle: 't-shirt',
+      bottomStyle: 'long-pants',
+      footwearStyle: 'sneakers',
     },
     palette: {
       skin: '#F7D2B6',
@@ -259,14 +421,16 @@ export const STARTER_SCRIPT: Script = {
     targetDurationMs: 64000,
     seed: 2026,
   },
+  customBackgrounds: [],
+  customObjects: [],
   shots: [
     {
       id: 'SH001',
       title: 'Câu hỏi mở đầu gây chú ý',
       backgroundId: 'apartment',
       characters: [
-        { characterId: 'minh-nv', slot: 'left', facing: 'right', initialPose: 'shrug', initialEmotion: 'worried' },
-        { characterId: 'lan-nv', slot: 'right', facing: 'left', initialPose: 'idle', initialEmotion: 'thinking' },
+        { characterId: 'minh-nv', slot: 'left', facing: 'right', initialPose: 'shrug', initialEmotion: 'worried', scale: 1, motion: 'none', startAtMs: 0 },
+        { characterId: 'lan-nv', slot: 'right', facing: 'left', initialPose: 'idle', initialEmotion: 'thinking', scale: 1, motion: 'none', startAtMs: 0 },
       ],
       props: [
         { propId: 'house-model', layer: 'mid', x: 540, y: 820, scale: 1.15, motion: 'float', startAtMs: 0 },
@@ -330,8 +494,8 @@ export const STARTER_SCRIPT: Script = {
       title: 'Số tiền dư thực tế mỗi tháng',
       backgroundId: 'office',
       characters: [
-        { characterId: 'lan-nv', slot: 'left', facing: 'right', initialPose: 'point', initialEmotion: 'neutral' },
-        { characterId: 'minh-nv', slot: 'right', facing: 'left', initialPose: 'idle', initialEmotion: 'surprised' },
+        { characterId: 'lan-nv', slot: 'left', facing: 'right', initialPose: 'point', initialEmotion: 'neutral', scale: 1, motion: 'none', startAtMs: 0 },
+        { characterId: 'minh-nv', slot: 'right', facing: 'left', initialPose: 'idle', initialEmotion: 'surprised', scale: 1, motion: 'none', startAtMs: 0 },
       ],
       props: [
         { propId: 'piggy-bank', layer: 'mid', x: 540, y: 850, scale: 1.1, motion: 'pulse', startAtMs: 0 },
@@ -394,8 +558,8 @@ export const STARTER_SCRIPT: Script = {
       title: 'Ba lối đi thực tế để thay đổi cục diện',
       backgroundId: 'cafe',
       characters: [
-        { characterId: 'minh-nv', slot: 'left', facing: 'right', initialPose: 'think', initialEmotion: 'thinking' },
-        { characterId: 'lan-nv', slot: 'right', facing: 'left', initialPose: 'talk', initialEmotion: 'happy' },
+        { characterId: 'minh-nv', slot: 'left', facing: 'right', initialPose: 'think', initialEmotion: 'thinking', scale: 1, motion: 'none', startAtMs: 0 },
+        { characterId: 'lan-nv', slot: 'right', facing: 'left', initialPose: 'talk', initialEmotion: 'happy', scale: 1, motion: 'none', startAtMs: 0 },
       ],
       props: [
         { propId: 'coffee-cup', layer: 'foreground', x: 540, y: 1240, scale: 0.95, motion: 'none', startAtMs: 0 },
@@ -458,8 +622,8 @@ export const STARTER_SCRIPT: Script = {
       title: 'Kết luận và kêu gọi bình luận',
       backgroundId: 'living-room',
       characters: [
-        { characterId: 'minh-nv', slot: 'left', facing: 'right', initialPose: 'point', initialEmotion: 'happy' },
-        { characterId: 'lan-nv', slot: 'right', facing: 'left', initialPose: 'talk', initialEmotion: 'happy' },
+        { characterId: 'minh-nv', slot: 'left', facing: 'right', initialPose: 'point', initialEmotion: 'happy', scale: 1, motion: 'none', startAtMs: 0 },
+        { characterId: 'lan-nv', slot: 'right', facing: 'left', initialPose: 'talk', initialEmotion: 'happy', scale: 1, motion: 'none', startAtMs: 0 },
       ],
       props: [
         { propId: 'house-model', layer: 'mid', x: 540, y: 810, scale: 1.1, motion: 'float', startAtMs: 0 },
