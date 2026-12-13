@@ -1,0 +1,6 @@
+{
+  "name": "Cartoon Studio",
+  "description": "Ứng dụng sản xuất video hoạt hình dọc 2D tự động (1080x1920, 30fps) với kịch bản Gemini, VieNeu-TTS local và PixiJS v8.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

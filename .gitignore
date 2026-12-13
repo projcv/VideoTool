@@ -1,0 +1,22 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# AI Studio workspace & uploaded attachments
+.aistudio/
+public/assets/aistudio/
+
+# Runtime generated media & cache
+projects/*/audio/
+projects/*/cache/
+projects/*/renders/
+projects/*/exports/
+projects/*/*.mp4
+projects/*/*.webm
+projects/*/*.wav
+projects/*/*.srt

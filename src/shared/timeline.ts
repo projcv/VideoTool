@@ -1,0 +1,320 @@
+import type {
+  AudioLineMeta,
+  CameraMove,
+  Character,
+  Emotion,
+  MouthShape,
+  Pose,
+  Script,
+  Settings,
+  Shot,
+  Timeline,
+  TimelineLine,
+  TimelineShot,
+  TimelineWarning,
+  TransitionType,
+} from './schemas';
+
+export function makeLineKey(shotId: string, lineIndex: number): string {
+  return `${shotId}-${lineIndex}`;
+}
+
+/** Ước lượng thời lượng đọc tiếng Việt (~3 từ/giây theo đặc tả) khi chưa tổng hợp TTS */
+export function estimateLineDurationMs(text: string, speed = 1.0): number {
+  const words = text
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+  const safeSpeed = Math.max(0.5, Math.min(2.0, speed));
+  const baseMs = Math.round(((words / 2.95) * 1000) / safeSpeed) + 450;
+  return Math.max(1400, baseMs);
+}
+
+/** Quy đổi mốc thời gian tuyệt đối sang khung hình nguyên để chống trôi lệch tích lũy */
+export function msToFrame(ms: number, fps: number): number {
+  return Math.round((ms * fps) / 1000);
+}
+
+/** Quy đổi khung hình sang mốc thời gian tuyệt đối */
+export function frameToMs(frameIndex: number, fps: number): number {
+  return (frameIndex * 1000) / fps;
+}
+
+/** Tạo đường bao giả lập tất định theo độ dài câu thoại khi chưa có WAV thực */
+function buildEstimatedEnvelope(durationMs: number, windowMs = 33): number[] {
+  const count = Math.max(1, Math.ceil(durationMs / windowMs));
+  const envelope: number[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const progress = i / count;
+    // Giả lập nhịp nói âm tiết bằng sóng sin thuần túy (tất định)
+    if (progress < 0.04 || progress > 0.94) {
+      envelope.push(0.02);
+    } else {
+      const syllable = Math.abs(Math.sin(i * 0.65)) * 0.72 + Math.abs(Math.sin(i * 0.21)) * 0.28;
+      envelope.push(Number(Math.min(1, syllable).toFixed(3)));
+    }
+  }
+  return envelope;
+}
+
+/** Xây dựng Timeline thuần khiết từ Script + bản thu WAV thực + Settings */
+export function buildTimeline(
+  script: Script,
+  audioMap: Record<string, AudioLineMeta>,
+  settings: Settings,
+): Timeline {
+  const fps = settings.fps;
+  const lineGapMs = settings.lineGapMs;
+  const shotTailMs = settings.shotTailMs;
+  const minShotMs = settings.minShotMs;
+
+  let cursorMs = 0;
+  let hasEstimatedAudio = false;
+  const warnings: TimelineWarning[] = [];
+  const shots: TimelineShot[] = [];
+
+  script.shots.forEach((shot, shotIndex) => {
+    const shotStartMs = cursorMs;
+    const shotLines: TimelineLine[] = [];
+    let lineCursorMs = shotStartMs + 120; // Khoảng thở đầu cảnh nhẹ
+
+    shot.lines.forEach((line, lineIndex) => {
+      const key = makeLineKey(shot.id, lineIndex);
+      const audio = audioMap[key];
+      const isEstimated = !audio;
+      if (isEstimated) hasEstimatedAudio = true;
+
+      const durationMs = audio ? audio.durationMs : estimateLineDurationMs(line.text, settings.ttsSpeed);
+      const lineStartMs = lineCursorMs;
+      const lineEndMs = lineStartMs + durationMs;
+
+      const speakerPlacement = shot.characters.find((c) => c.characterId === line.speaker);
+      const resolvedPose: Pose = line.pose ?? speakerPlacement?.initialPose ?? 'talk';
+
+      shotLines.push({
+        key,
+        shotId: shot.id,
+        lineIndex,
+        speaker: line.speaker,
+        text: line.text,
+        emotion: line.emotion,
+        pose: resolvedPose,
+        startMs: lineStartMs,
+        endMs: lineEndMs,
+        startFrame: msToFrame(lineStartMs, fps),
+        endFrame: msToFrame(lineEndMs, fps),
+        durationMs,
+        isEstimated,
+        envelope: audio ? audio.envelope : buildEstimatedEnvelope(durationMs, 33),
+        envelopeWindowMs: audio ? audio.envelopeWindowMs : 33,
+      });
+
+      lineCursorMs = lineEndMs + (lineIndex < shot.lines.length - 1 ? lineGapMs : 0);
+    });
+
+    const contentEndMs = lineCursorMs + shotTailMs;
+    const rawShotDurationMs = contentEndMs - shotStartMs;
+    const enforcedDurationMs = Math.max(minShotMs, rawShotDurationMs);
+    const shotEndMs = shotStartMs + enforcedDurationMs;
+
+    if (rawShotDurationMs < minShotMs) {
+      warnings.push({
+        code: 'SHOT_BELOW_MIN',
+        message: `Cảnh ${shot.id} có lời thoại ngắn, đã tự kéo dài lên mức tối thiểu ${(minShotMs / 1000).toFixed(1)}s.`,
+      });
+    }
+
+    shots.push({
+      shotId: shot.id,
+      index: shotIndex,
+      startMs: shotStartMs,
+      endMs: shotEndMs,
+      startFrame: msToFrame(shotStartMs, fps),
+      endFrame: msToFrame(shotEndMs, fps),
+      durationMs: enforcedDurationMs,
+      lines: shotLines,
+    });
+
+    cursorMs = shotEndMs;
+  });
+
+  const totalDurationMs = cursorMs;
+  const totalFrames = msToFrame(totalDurationMs, fps);
+
+  if (totalDurationMs < 60000) {
+    const deficitMs = 60000 - totalDurationMs;
+    warnings.unshift({
+      code: 'TOO_SHORT_UNDER_60S',
+      message: `Tổng thời lượng hiện tại là ${(totalDurationMs / 1000).toFixed(1)}s (thiếu ${(deficitMs / 1000).toFixed(1)}s so với chuẩn 60s).`,
+      deficitMs,
+    });
+  }
+
+  if (hasEstimatedAudio) {
+    warnings.push({
+      code: 'MISSING_AUDIO_ESTIMATED',
+      message: 'Một số câu thoại chưa tạo giọng đọc thật — thời lượng đang được ước tính tạm theo tốc độ đọc.',
+    });
+  }
+
+  return {
+    fps,
+    totalDurationMs,
+    totalFrames,
+    shots,
+    warnings,
+  };
+}
+
+/** Chọn khẩu hình miệng theo ngưỡng biên độ RMS (đơn điệu tăng theo biên độ) */
+export function mouthShapeAt(envelope: readonly number[], localTimeMs: number, windowMs = 33): MouthShape {
+  if (envelope.length === 0 || localTimeMs < 0) return 'closed';
+  const idx = Math.floor(localTimeMs / Math.max(1, windowMs));
+  if (idx < 0 || idx >= envelope.length) return 'closed';
+  const amp = envelope[idx] ?? 0;
+  if (amp < 0.08) return 'closed';
+  if (amp < 0.25) return 'small';
+  if (amp < 0.48) return 'medium';
+  if (amp < 0.72) return 'round';
+  return 'wide';
+}
+
+export interface ResolvedCharacterState {
+  characterId: string;
+  character: Character;
+  slot: 'left' | 'center' | 'right';
+  facing: 'left' | 'right';
+  pose: Pose;
+  emotion: Emotion;
+  mouthShape: MouthShape;
+  isSpeaking: boolean;
+}
+
+export interface ResolvedSceneState {
+  timeMs: number;
+  shot: Shot;
+  timelineShot: TimelineShot;
+  shotLocalTimeMs: number;
+  shotProgress: number;
+  activeLine: TimelineLine | null;
+  activeSpeakerName: string;
+  lineLocalTimeMs: number;
+  lineProgress: number;
+  camera: CameraMove;
+  transition: TransitionType;
+  transitionProgress: number; // 0..1 trong 350ms đầu cảnh
+  characters: ResolvedCharacterState[];
+}
+
+/** Giải mã toàn bộ trạng thái khung hình tại thời điểm tuyệt đối timeMs (hàm thuần 100%) */
+export function resolveStateAt(
+  timeline: Timeline,
+  script: Script,
+  characters: readonly Character[],
+  timeMs: number,
+): ResolvedSceneState | null {
+  if (timeline.shots.length === 0 || script.shots.length === 0) return null;
+
+  const clampedMs = Math.max(0, Math.min(timeMs, Math.max(0, timeline.totalDurationMs - 1)));
+  const timelineShot =
+    timeline.shots.find((s) => clampedMs >= s.startMs && clampedMs < s.endMs) ??
+    timeline.shots[timeline.shots.length - 1]!;
+  const shot = script.shots[timelineShot.index] ?? script.shots[0]!;
+  const shotLocalTimeMs = Math.max(0, clampedMs - timelineShot.startMs);
+  const shotProgress = timelineShot.durationMs > 0 ? Math.min(1, shotLocalTimeMs / timelineShot.durationMs) : 0;
+
+  const activeLine =
+    timelineShot.lines.find((line) => clampedMs >= line.startMs && clampedMs < line.endMs) ?? null;
+  const lineLocalTimeMs = activeLine ? Math.max(0, clampedMs - activeLine.startMs) : 0;
+  const lineProgress =
+    activeLine && activeLine.durationMs > 0 ? Math.min(1, lineLocalTimeMs / activeLine.durationMs) : 0;
+
+  const transitionDurationMs = 350;
+  const transitionProgress =
+    shot.transition === 'cut' || timelineShot.index === 0
+      ? 1
+      : Math.min(1, shotLocalTimeMs / transitionDurationMs);
+
+  const charMap = new Map(characters.map((c) => [c.id, c]));
+  const fallbackChar = characters[0];
+  const activeSpeakerName = activeLine ? (charMap.get(activeLine.speaker)?.name ?? activeLine.speaker) : '';
+
+  const resolvedCharacters: ResolvedCharacterState[] = shot.characters
+    .map((placement) => {
+      const charObj = charMap.get(placement.characterId) ?? fallbackChar;
+      if (!charObj) return null;
+      const isSpeaking = activeLine?.speaker === placement.characterId;
+      const pose: Pose = isSpeaking && activeLine ? activeLine.pose : placement.initialPose;
+      const emotion: Emotion = isSpeaking && activeLine ? activeLine.emotion : placement.initialEmotion;
+      const mouthShape: MouthShape =
+        isSpeaking && activeLine
+          ? mouthShapeAt(activeLine.envelope, lineLocalTimeMs, activeLine.envelopeWindowMs)
+          : 'closed';
+
+      return {
+        characterId: placement.characterId,
+        character: charObj,
+        slot: placement.slot,
+        facing: placement.facing,
+        pose,
+        emotion,
+        mouthShape,
+        isSpeaking,
+      };
+    })
+    .filter((item): item is ResolvedCharacterState => item !== null);
+
+  return {
+    timeMs: clampedMs,
+    shot,
+    timelineShot,
+    shotLocalTimeMs,
+    shotProgress,
+    activeLine,
+    activeSpeakerName,
+    lineLocalTimeMs,
+    lineProgress,
+    camera: shot.camera,
+    transition: shot.transition,
+    transitionProgress,
+    characters: resolvedCharacters,
+  };
+}
+
+function formatSrtTime(ms: number): string {
+  const totalMs = Math.max(0, Math.round(ms));
+  const hours = Math.floor(totalMs / 3600000);
+  const minutes = Math.floor((totalMs % 3600000) / 60000);
+  const seconds = Math.floor((totalMs % 60000) / 1000);
+  const millis = totalMs % 1000;
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const pad3 = (n: number) => String(n).padStart(3, '0');
+  return `${pad2(hours)}:${pad2(minutes)}:${pad2(seconds)},${pad3(millis)}`;
+}
+
+/** Xuất nội dung phụ đề .srt khớp chính xác từng mili-giây với Timeline */
+export function buildSrt(timeline: Timeline, characters: readonly Character[]): string {
+  const nameMap = new Map(characters.map((c) => [c.id, c.name]));
+  const blocks: string[] = [];
+  let index = 1;
+
+  for (const shot of timeline.shots) {
+    for (const line of shot.lines) {
+      const speakerName = nameMap.get(line.speaker) ?? line.speaker;
+      blocks.push(
+        `${index}\n${formatSrtTime(line.startMs)} --> ${formatSrtTime(line.endMs)}\n${speakerName}: ${line.text}`,
+      );
+      index += 1;
+    }
+  }
+
+  return blocks.join('\n\n') + (blocks.length > 0 ? '\n' : '');
+}
+
+export function formatTimecode(ms: number): string {
+  const safe = Math.max(0, Math.round(ms));
+  const minutes = Math.floor(safe / 60000);
+  const seconds = Math.floor((safe % 60000) / 1000);
+  const tenths = Math.floor((safe % 1000) / 100);
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${tenths}`;
+}
