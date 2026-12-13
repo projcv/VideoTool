@@ -17,6 +17,7 @@ import {
   synthesizeWithGeminiTts,
 } from './src/server/geminiService';
 import { computeContentHash, ProjectStore } from './src/server/projectStore';
+import { ensureLocalTtsStarted } from './src/server/localTtsService';
 import { CharacterSchema, ProjectSchema, ScriptSchema, TimelineSchema } from './src/shared/schemas';
 import { normalizeVietnameseForTts } from './src/shared/viNormalizer';
 
@@ -419,6 +420,7 @@ async function createApp() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Cartoon Studio server đang chạy tại http://localhost:${PORT}`);
+    void ensureLocalTtsStarted();
   });
 }
 
