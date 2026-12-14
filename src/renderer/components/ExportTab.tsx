@@ -3,20 +3,35 @@ import {
   Download,
   FileText,
   Film,
+  Gauge,
   ShieldCheck,
   Square,
   XCircle,
 } from 'lucide-react';
-import { useState } from 'react';
-import { MUSIC_MANIFEST } from '../../shared/assets';
-import type { Project, QaReport, Timeline } from '../../shared/schemas';
+import { useMemo, useState } from 'react';
+import { CAPTION_STYLE_LABELS, MUSIC_MANIFEST } from '../../shared/assets';
+import {
+  CaptionStyleSchema,
+  DEFAULT_PROJECT_STYLE,
+  type Project,
+  type QaReport,
+  type Timeline,
+} from '../../shared/schemas';
 import { formatTimecode } from '../../shared/timeline';
+import { buildExtendedQaChecks, resolveProjectStyles } from '../../styles';
 import type { SystemCapabilities } from '../services/apiClient';
 import {
+  runClassicGoldenFramesInBrowser,
+  runLookPerformanceBenchmark,
   verifyDeterminismOnProject,
+  type ClassicGoldenRunReport,
   type ExportProgress,
   type ExportResult,
+  type LookBenchmarkReport,
 } from '../services/exporter';
+import type { GoldenWebGlBaseline } from '../../shared/goldenFixtures';
+
+const GOLDEN_BASELINE_STORAGE_KEY = 'cartoon-studio-classic-golden-v1';
 
 interface ExportTabProps {
   project: Project;
@@ -54,6 +69,10 @@ export function ExportTab({
     passed: boolean;
     samples: Array<{ frame: number; hashA: string; hashB: string; match: boolean }>;
   } | null>(null);
+  const [testingGolden, setTestingGolden] = useState(false);
+  const [goldenReport, setGoldenReport] = useState<ClassicGoldenRunReport | null>(null);
+  const [testingPerf, setTestingPerf] = useState(false);
+  const [perfReport, setPerfReport] = useState<LookBenchmarkReport | null>(null);
 
   const runDetCheck = async () => {
     setTestingDet(true);
@@ -65,7 +84,58 @@ export function ExportTab({
     }
   };
 
+  const runGoldenCheck = async (overwriteBaseline: boolean) => {
+    setTestingGolden(true);
+    try {
+      let saved: GoldenWebGlBaseline | null = null;
+      if (!overwriteBaseline) {
+        try {
+          const raw = window.localStorage.getItem(GOLDEN_BASELINE_STORAGE_KEY);
+          if (raw) saved = JSON.parse(raw) as GoldenWebGlBaseline;
+        } catch {
+          saved = null;
+        }
+      }
+      const res = await runClassicGoldenFramesInBrowser(saved);
+      if (!saved || overwriteBaseline) {
+        try {
+          window.localStorage.setItem(GOLDEN_BASELINE_STORAGE_KEY, JSON.stringify(res.baseline));
+        } catch {
+          // Bỏ qua nếu bộ nhớ trình duyệt bị hạn chế
+        }
+      }
+      setGoldenReport(res);
+    } finally {
+      setTestingGolden(false);
+    }
+  };
+
+  const runPerfCheck = async () => {
+    setTestingPerf(true);
+    try {
+      const res = await runLookPerformanceBenchmark(project, timeline, 36);
+      setPerfReport(res);
+    } finally {
+      setTestingPerf(false);
+    }
+  };
+
   const qa: QaReport | null = exportResult?.qaReport ?? null;
+  const preExportChecks = useMemo(() => {
+    const resolved = resolveProjectStyles(project.script, project.style ?? DEFAULT_PROJECT_STYLE);
+    const extended = buildExtendedQaChecks(project.script, timeline, resolved);
+    return [
+      {
+        id: 'duration-pre',
+        label: 'Thời lượng tối thiểu 60 giây',
+        passed: timeline.totalDurationMs >= 60000,
+        actual: `${(timeline.totalDurationMs / 1000).toFixed(1)}s`,
+        expected: '≥ 60.0s',
+      },
+      ...extended,
+    ];
+  }, [project.script, project.style, timeline]);
+  const allPreExportPassed = preExportChecks.every((c) => c.passed);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -252,9 +322,11 @@ export function ExportTab({
                 }
                 className="w-full h-9 px-3 bg-[#0F131C] border border-[#2B354B] rounded text-[#F1F5F9]"
               >
-                <option value="bold-outline">Chữ vàng viền đậm (chuẩn TikTok/Shorts)</option>
-                <option value="classic-box">Hộp nền tối bo tròn</option>
-                <option value="minimal-bar">Dải chữ tối giản</option>
+                {CaptionStyleSchema.options.map((cs) => (
+                  <option key={cs} value={cs}>
+                    {CAPTION_STYLE_LABELS[cs]}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -299,6 +371,126 @@ export function ExportTab({
               </div>
             </div>
           )}
+
+          {/* Bộ khung hình vàng classic (lớp phụ WebGL: lưu GPU/driver + so sai số pixel) */}
+          <div className="pt-3 border-t border-[#232B3D] space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#E2E8F0]">Golden Frames (`classic` · 3 kịch bản v3.1)</div>
+                <p className="text-[11px] text-[#94A3B8]">
+                  Lưu mã băm kèm tên GPU/driver; nếu lệch hash sẽ so pixel theo ngưỡng sai số nhỏ.
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => runGoldenCheck(false)}
+                  disabled={testingGolden || exporting}
+                  className="h-8 px-2.5 text-[11px] font-medium bg-[#1E293B] hover:bg-[#273549] text-[#F1F5F9] border border-[#334155] rounded whitespace-nowrap"
+                >
+                  {testingGolden ? 'Đang chạy...' : 'Đối chiếu Golden'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => runGoldenCheck(true)}
+                  disabled={testingGolden || exporting}
+                  className="h-8 px-2.5 text-[11px] font-medium bg-[#0F131C] hover:bg-[#1E293B] text-[#94A3B8] hover:text-[#F1F5F9] border border-[#2B354B] rounded whitespace-nowrap"
+                >
+                  Lưu mốc mới
+                </button>
+              </div>
+            </div>
+
+            {goldenReport && (
+              <div className="p-2.5 bg-[#0F131C] border border-[#232B3D] rounded text-[11px] space-y-1.5">
+                <div className={goldenReport.passed ? 'text-[#4ADE80] font-medium' : 'text-[#F87171] font-medium'}>
+                  {goldenReport.passed
+                    ? `Đạt (${goldenReport.items.length}/${goldenReport.items.length} khung hình classic ổn định)`
+                    : 'Phát hiện lệch điểm ảnh vượt ngưỡng cho phép!'}
+                </div>
+                <div className="text-[#94A3B8] font-mono truncate" title={goldenReport.gpuLabel}>
+                  GPU: {goldenReport.gpuLabel}
+                </div>
+                {goldenReport.gpuChanged && (
+                  <div className="text-[#FBBF24]">
+                    Lưu ý: GPU/driver khác mốc cũ ({goldenReport.baselineGpuLabel}) — đã áp dụng so sánh sai số pixel.
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Đo hiệu năng & kiểm chứng tất định các Look Tầng 1 trên GPU thật */}
+          <div className="pt-3 border-t border-[#232B3D] space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#E2E8F0]">
+                  Đo hiệu năng 6 Look (540×960 · ≥ 24 fps, T1–2 ≤ 1.5x, T3 ≤ 2.5x)
+                </div>
+                <p className="text-[11px] text-[#94A3B8]">
+                  Đo tốc độ vẽ & kiểm tra băm tất định cho classic, paper-cut, diagram-math, riso, painted-depth và crosshatch.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={runPerfCheck}
+                disabled={testingPerf || exporting}
+                className="h-8 inline-flex items-center gap-1.5 px-2.5 text-[11px] font-medium bg-[#1E293B] hover:bg-[#273549] text-[#F1F5F9] border border-[#334155] rounded whitespace-nowrap shrink-0"
+              >
+                <Gauge className="w-3.5 h-3.5 text-[#38BDF8]" />
+                {testingPerf ? 'Đang đo...' : 'Đo hiệu năng Look'}
+              </button>
+            </div>
+
+            {perfReport && (
+              <div className="p-2.5 bg-[#0F131C] border border-[#232B3D] rounded text-[11px] space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span
+                    className={
+                      perfReport.allWithinBudget && perfReport.allDeterministic
+                        ? 'text-[#4ADE80] font-medium'
+                        : 'text-[#FBBF24] font-medium'
+                    }
+                  >
+                    {perfReport.allWithinBudget && perfReport.allDeterministic
+                      ? 'Đạt ngân sách hiệu năng & tất định 100%'
+                      : 'Hoàn tất đo — có hạng mục vượt ngưỡng mục tiêu'}
+                  </span>
+                  <span className="font-mono text-[#94A3B8] tabular-nums">
+                    {perfReport.resolution} · {perfReport.framesTested}f/look
+                  </span>
+                </div>
+                <div className="text-[#94A3B8] font-mono truncate" title={perfReport.gpuLabel}>
+                  GPU: {perfReport.gpuLabel}
+                </div>
+                <div className="divide-y divide-[#232B3D] border border-[#232B3D] rounded bg-[#151A26]">
+                  {perfReport.items.map((item) => (
+                    <div
+                      key={item.lookId}
+                      className="px-2.5 py-1.5 flex items-center justify-between gap-2 font-mono tabular-nums"
+                    >
+                      <span className="text-[#E2E8F0] truncate">
+                        {item.lookId} <span className="text-[#64748B]">(T{item.tier})</span>
+                      </span>
+                      <span className="text-right whitespace-nowrap">
+                        <span className={item.previewFps >= 24 ? 'text-[#4ADE80]' : 'text-[#F87171]'}>
+                          {item.previewFps.toFixed(0)} fps
+                        </span>
+                        <span className="text-[#64748B]"> · </span>
+                        <span className={item.withinBudget ? 'text-[#CBD5E1]' : 'text-[#FBBF24]'}>
+                          {item.ratioVsClassic.toFixed(2)}x
+                        </span>
+                        <span className="text-[#64748B]"> · </span>
+                        <span className={item.deterministicMatch ? 'text-[#4ADE80]' : 'text-[#F87171]'}>
+                          {item.deterministicMatch ? item.sampleHash : 'LỆCH'}
+                        </span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -408,6 +600,33 @@ export function ExportTab({
               </div>
             </div>
           )}
+        </div>
+
+        {/* Kiểm tra nhanh trước khi xuất (Style · Nhịp đọc · Dữ kiện) */}
+        <div className="bg-[#151A26] border border-[#232B3D] rounded-lg p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-[#F1F5F9]">
+              Kiểm tra QA trước khi xuất (Style · Nhịp đọc · Dữ kiện)
+            </h3>
+            <span className={`text-xs font-semibold ${allPreExportPassed ? 'text-[#4ADE80]' : 'text-[#FBBF24]'}`}>
+              {allPreExportPassed
+                ? `Sẵn sàng (${preExportChecks.length}/${preExportChecks.length} đạt)`
+                : `${preExportChecks.filter((c) => !c.passed).length} mục cần lưu ý`}
+            </span>
+          </div>
+          <div className="divide-y divide-[#232B3D] border border-[#232B3D] rounded bg-[#0F131C]">
+            {preExportChecks.map((c) => (
+              <div key={c.id} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-[#E2E8F0]">{c.label}</span>
+                <div className="flex items-center gap-3 font-mono tabular-nums text-[11px]">
+                  <span className="text-[#CBD5E1]">{c.actual}</span>
+                  <span className={c.passed ? 'text-[#4ADE80] font-semibold' : 'text-[#FBBF24] font-semibold'}>
+                    {c.passed ? 'Đạt' : 'Lưu ý'}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
 
         {/* Báo cáo kiểm tra chất lượng (QA Report) */}

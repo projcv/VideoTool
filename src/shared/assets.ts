@@ -1,4 +1,4 @@
-import type { Character, Project, Script, Settings } from './schemas';
+import { DEFAULT_PROJECT_STYLE, type Character, type Project, type Script, type Settings } from './schemas';
 
 export interface BackgroundAssetMeta {
   id: string;
@@ -83,6 +83,49 @@ export const BACKGROUND_MANIFEST: readonly BackgroundAssetMeta[] = [
     label: 'Bảng giải thích nguyên lý',
     tags: ['nguyên lý', 'sơ đồ', 'khoa học', 'tài chính'],
     palette: { skyTop: '#0F172A', skyBottom: '#1E293B', wall: '#111827', floor: '#0B1120', accent: '#38BDF8' },
+  },
+  // 7 bối cảnh đời sống Việt Nam mở rộng (v3.2)
+  {
+    id: 'nha-cap-4',
+    label: 'Nhà cấp 4 mái ngói đỏ',
+    tags: ['quê nhà', 'gia đình', 'nông thôn', 'việt nam'],
+    palette: { skyTop: '#60A5FA', skyBottom: '#DBEAFE', wall: '#FEF3C7', floor: '#A8A29E', accent: '#DC2626' },
+  },
+  {
+    id: 'cho-que',
+    label: 'Chợ quê buổi sáng',
+    tags: ['chợ', 'nông thôn', 'mua bán', 'việt nam'],
+    palette: { skyTop: '#FDE68A', skyBottom: '#FEF9C3', wall: '#FFEDD5', floor: '#9CA3AF', accent: '#16A34A' },
+  },
+  {
+    id: 'tra-da-via-he',
+    label: 'Quán trà đá vỉa hè',
+    tags: ['vỉa hè', 'trà đá', 'tâm sự', 'đô thị'],
+    palette: { skyTop: '#93C5FD', skyBottom: '#E0F2FE', wall: '#E2E8F0', floor: '#64748B', accent: '#0EA5E9' },
+  },
+  {
+    id: 'cong-truong',
+    label: 'Cổng trường học Việt Nam',
+    tags: ['học sinh', 'giáo dục', 'tuổi trẻ', 'trường học'],
+    palette: { skyTop: '#38BDF8', skyBottom: '#E0F2FE', wall: '#FEF08A', floor: '#94A3B8', accent: '#EF4444' },
+  },
+  {
+    id: 'canh-dong-lua',
+    label: 'Cánh đồng lúa chín',
+    tags: ['thiên nhiên', 'lúa', 'quê hương', 'yên bình'],
+    palette: { skyTop: '#38BDF8', skyBottom: '#FEF3C7', wall: '#FACC15', floor: '#65A30D', accent: '#D97706' },
+  },
+  {
+    id: 'pho-co',
+    label: 'Phố cổ mái ngói rêu',
+    tags: ['hà nội', 'hội an', 'phố cổ', 'hoài niệm'],
+    palette: { skyTop: '#FDBA74', skyBottom: '#FFEDD5', wall: '#FDE047', floor: '#78716C', accent: '#B45309' },
+  },
+  {
+    id: 'phong-tro',
+    label: 'Phòng trọ sinh viên / công nhân',
+    tags: ['phòng trọ', 'tiết kiệm', 'sinh viên', 'đi làm'],
+    palette: { skyTop: '#CBD5E1', skyBottom: '#E2E8F0', wall: '#E0F2FE', floor: '#94A3B8', accent: '#2563EB' },
   },
 ] as const;
 
@@ -175,12 +218,46 @@ export const CAMERA_LABELS: Record<string, string> = {
   'pan-left': 'Lia sang trái',
   'pan-right': 'Lia sang phải',
   shake: 'Rung nhấn mạnh',
+  drift: 'Trôi nhẹ liên tục (Drift)',
+  'push-in': 'Đẩy cận nhấn nhịp (Push-in)',
+  'whip-pan': 'Lia nhanh chuyển góc (Whip-pan)',
 };
 
 export const TRANSITION_LABELS: Record<string, string> = {
   cut: 'Cắt trực tiếp',
   fade: 'Mờ dần (Fade)',
   slide: 'Trượt ngang (Slide)',
+  wipe: 'Quét màn (Wipe)',
+  'paper-wipe': 'Quét mép giấy (Paper Wipe)',
+  'color-flash': 'Chớp chuyển tông (Color Flash)',
+  'whip-pan': 'Lia nhanh chuyển cảnh (Whip Pan)',
+};
+
+export const SCENE_TYPE_LABELS: Record<string, string> = {
+  story: 'Kể chuyện / Hội thoại',
+  explainer: 'Giải thích nguyên lý',
+  data: 'Biểu đồ / Số liệu',
+  title: 'Mở đầu / Chuyển chương',
+  transition: 'Chuyển nhịp ngắn',
+};
+
+export const WEATHER_FX_LABELS: Record<string, string> = {
+  none: 'Không hiệu ứng thời tiết',
+  rain: 'Mưa rơi',
+  snow: 'Tuyết rơi nhẹ',
+  leaves: 'Lá bay theo gió',
+  sunbeams: 'Tia nắng ấm',
+  fireworks: 'Pháo hoa lễ hội',
+  'night-vignette': 'Bóng đêm & ánh đèn ấm',
+};
+
+export const CAPTION_STYLE_LABELS: Record<string, string> = {
+  'bold-outline': 'Chữ vàng viền đậm (chuẩn TikTok/Shorts)',
+  'classic-box': 'Hộp nền tối bo tròn',
+  'minimal-bar': 'Dải chữ tối giản',
+  karaoke: 'Karaoke từng từ nổi bật',
+  'paper-tag': 'Thẻ giấy viết tay',
+  'math-plate': 'Khung bảng số liệu tối',
 };
 
 export const PROP_MOTION_LABELS: Record<string, string> = {
@@ -657,6 +734,11 @@ export function createStarterProject(id = 'luong-10-trieu-mua-nha', name = 'Lư�
     createdAt: now,
     updatedAt: now,
     settings: { ...DEFAULT_SETTINGS },
+    style: {
+      ...DEFAULT_PROJECT_STYLE,
+      allowedLooks: [...DEFAULT_PROJECT_STYLE.allowedLooks],
+      music: { ...DEFAULT_PROJECT_STYLE.music },
+    },
     characters: STARTER_CHARACTERS.map((c) => ({ ...c, parts: { ...c.parts }, palette: { ...c.palette }, proportions: { ...c.proportions } })),
     script: JSON.parse(JSON.stringify(STARTER_SCRIPT)) as Script,
     audioMap: {},

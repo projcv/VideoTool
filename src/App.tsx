@@ -183,6 +183,7 @@ export default function App() {
       const nextCharacters = validation.characters ?? current.characters;
       const nextProject: Project = {
         ...current,
+        style: validation.style ?? current.style,
         characters: nextCharacters,
         script: validation.script,
         audioMap: {},

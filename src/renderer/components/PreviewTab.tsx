@@ -1,18 +1,39 @@
 import {
   AlertTriangle,
   Eye,
+  Palette,
   Pause,
   Play,
   RefreshCw,
   Repeat,
+  RotateCcw,
   SkipBack,
   Volume2,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DeterministicFrameRenderer } from '../../render/frameRenderer';
-import { BACKGROUND_MANIFEST } from '../../shared/assets';
-import type { Project, Timeline } from '../../shared/schemas';
+import {
+  BACKGROUND_MANIFEST,
+  CAPTION_STYLE_LABELS,
+  SCENE_TYPE_LABELS,
+  TRANSITION_LABELS,
+  WEATHER_FX_LABELS,
+} from '../../shared/assets';
+import {
+  CaptionStyleSchema,
+  DEFAULT_PROJECT_STYLE,
+  type CaptionStyle,
+  type Project,
+  type Timeline,
+} from '../../shared/schemas';
 import { formatTimecode, msToFrame, resolveStateAt } from '../../shared/timeline';
+import {
+  defaultStyleRegistry,
+  normalizeProjectStyleConfig,
+  resolveProjectStyles,
+  syncSettingsWithStyle,
+  type ResolvedShotStyle,
+} from '../../styles';
 import { buildMixedPreviewWav } from '../services/audioMixer';
 
 interface PreviewTabProps {
@@ -35,6 +56,8 @@ export function PreviewTab({
   const [mixingAudio, setMixingAudio] = useState(false);
   const [mixedAudioUrl, setMixedAudioUrl] = useState<string | null>(null);
   const [hasRealVoice, setHasRealVoice] = useState(false);
+  const [quickLookOverride, setQuickLookOverride] = useState<string | null>(null);
+  const [quickCaptionOverride, setQuickCaptionOverride] = useState<CaptionStyle | null>(null);
 
   const stageHostRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<DeterministicFrameRenderer | null>(null);
@@ -43,6 +66,30 @@ export function PreviewTab({
   const lastWallRef = useRef<number>(0);
 
   const shortWarning = timeline.warnings.find((w) => w.code === 'TOO_SHORT_UNDER_60S');
+  const registeredLooks = useMemo(() => defaultStyleRegistry.listLooks(), []);
+  const resolvedStyles = useMemo(
+    () => resolveProjectStyles(project.script, project.style ?? DEFAULT_PROJECT_STYLE),
+    [project.script, project.style],
+  );
+
+  const activeState = resolveStateAt(timeline, project.script, project.characters, currentTimeMs);
+  const currentFrame = msToFrame(currentTimeMs, timeline.fps);
+
+  const activeResolvedShot: ResolvedShotStyle | undefined = useMemo(() => {
+    const base =
+      resolvedStyles.shots.find((s) => s.shotId === activeState?.shot.id) ?? resolvedStyles.shots[0];
+    if (!base) return undefined;
+    if (!quickLookOverride) return base;
+    const overrideLook = defaultStyleRegistry.getLook(quickLookOverride);
+    if (!overrideLook) return base;
+    return {
+      ...base,
+      lookId: overrideLook.manifest.id,
+      lookAdapter: overrideLook,
+    };
+  }, [resolvedStyles.shots, activeState?.shot.id, quickLookOverride]);
+
+  const effectiveCaptionStyle: CaptionStyle = quickCaptionOverride ?? project.settings.captionStyle;
 
   // Khởi tạo sân khấu PixiJS v8 dọc 9:16 sắc nét (540×960 nội bộ)
   useEffect(() => {
@@ -62,9 +109,11 @@ export function PreviewTab({
       renderer.renderAtTime(currentTimeMs, timeline, project.script, project.characters, {
         showSafeArea,
         captionsEnabled: project.settings.captionsEnabled,
-        captionStyle: project.settings.captionStyle,
+        captionStyle: effectiveCaptionStyle,
         showShotCodeHud: project.settings.showShotCodeHud,
         seed: project.script.meta.seed,
+        frameIndex: currentFrame,
+        resolvedShotStyle: activeResolvedShot,
       });
     });
 
@@ -81,19 +130,23 @@ export function PreviewTab({
     rendererRef.current?.renderAtTime(currentTimeMs, timeline, project.script, project.characters, {
       showSafeArea,
       captionsEnabled: project.settings.captionsEnabled,
-      captionStyle: project.settings.captionStyle,
+      captionStyle: effectiveCaptionStyle,
       showShotCodeHud: project.settings.showShotCodeHud,
       seed: project.script.meta.seed,
+      frameIndex: currentFrame,
+      resolvedShotStyle: activeResolvedShot,
     });
   }, [
     currentTimeMs,
+    currentFrame,
     timeline,
     project.script,
     project.characters,
     showSafeArea,
     project.settings.captionsEnabled,
-    project.settings.captionStyle,
+    effectiveCaptionStyle,
     project.settings.showShotCodeHud,
+    activeResolvedShot,
   ]);
 
   // Dựng track âm thanh trộn đồng bộ cho phần xem trước
@@ -199,8 +252,26 @@ export function PreviewTab({
     }
   };
 
-  const activeState = resolveStateAt(timeline, project.script, project.characters, currentTimeMs);
-  const currentFrame = msToFrame(currentTimeMs, timeline.fps);
+  const handleApplyQuickPreviewToProject = () => {
+    onUpdateProject((prev) => {
+      const currStyle = normalizeProjectStyleConfig(prev.style ?? DEFAULT_PROJECT_STYLE);
+      const nextPrimary = quickLookOverride ?? currStyle.primaryLook;
+      const nextCaptionPack = quickCaptionOverride ? `caption-${quickCaptionOverride}` : currStyle.caption;
+      const nextStyle = normalizeProjectStyleConfig({
+        ...currStyle,
+        primaryLook: nextPrimary,
+        allowedLooks: Array.from(new Set([nextPrimary, ...currStyle.allowedLooks])).slice(0, currStyle.maxLooks),
+        caption: nextCaptionPack,
+      });
+      return {
+        ...prev,
+        style: nextStyle,
+        settings: syncSettingsWithStyle(prev.settings, nextStyle),
+      };
+    });
+    setQuickLookOverride(null);
+    setQuickCaptionOverride(null);
+  };
 
   return (
     <div className="space-y-5">
@@ -296,17 +367,19 @@ export function PreviewTab({
               />
               <div className="w-full overflow-x-auto pb-1">
                 <div className="flex min-w-full h-8 rounded overflow-hidden border border-[#232B3D] bg-[#0F131C]">
-                  {timeline.shots.map((s) => {
+                  {timeline.shots.map((s, idx) => {
                     const pct = (s.durationMs / Math.max(1, timeline.totalDurationMs)) * 100;
                     const isCurrent = activeState?.shot.id === s.shotId;
+                    const resShot = resolvedStyles.shots[idx];
+                    const accentHex = resShot?.lookAdapter.manifest.preview.accentHex ?? '#38BDF8';
                     return (
                       <button
                         key={s.shotId}
                         type="button"
                         onClick={() => handleScrub(s.startMs + 20)}
-                        style={{ flexBasis: `${pct}%` }}
-                        title={`${s.shotId} (${(s.durationMs / 1000).toFixed(1)}s)`}
-                        className={`flex-1 min-w-[52px] h-full text-[10px] font-mono border-r border-[#232B3D] last:border-r-0 truncate px-1.5 transition-colors ${
+                        style={{ flexBasis: `${pct}%`, borderTopColor: accentHex }}
+                        title={`${s.shotId} (${(s.durationMs / 1000).toFixed(1)}s) · Look: ${resShot?.lookAdapter.manifest.name ?? 'classic'}`}
+                        className={`flex-1 min-w-[52px] h-full text-[10px] font-mono border-t-2 border-r border-[#232B3D] last:border-r-0 truncate px-1.5 transition-colors ${
                           isCurrent
                             ? 'bg-[#3B82F6]/35 text-white font-semibold'
                             : 'text-[#94A3B8] hover:bg-[#1E293B]'
@@ -363,6 +436,96 @@ export function PreviewTab({
                 <span>Hiện mã cảnh (SH001)</span>
               </label>
             </div>
+
+            {/* Bộ chuyển nhanh Look & Kiểu phụ đề để so sánh A/B tức thì */}
+            <div className="pt-3 border-t border-[#232B3D] space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[#CBD5E1] font-medium inline-flex items-center gap-1.5">
+                  <Palette className="w-3.5 h-3.5 text-[#60A5FA]" />
+                  So sánh nhanh Look & Phụ đề
+                </span>
+                {activeResolvedShot && (
+                  <span className="text-[11px] font-mono text-[#94A3B8]">
+                    {activeResolvedShot.lookId} · {SCENE_TYPE_LABELS[activeResolvedShot.sceneType]} ·{' '}
+                    {WEATHER_FX_LABELS[activeResolvedShot.weather]}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[#0F131C] border border-[#232B3D] rounded-md">
+                  <button
+                    type="button"
+                    onClick={() => setQuickLookOverride(null)}
+                    className={`px-2.5 py-1 text-xs rounded transition-colors whitespace-nowrap ${
+                      quickLookOverride === null
+                        ? 'bg-[#1E293B] text-[#F1F5F9] font-medium'
+                        : 'text-[#94A3B8] hover:text-[#E2E8F0]'
+                    }`}
+                  >
+                    Theo kịch bản
+                  </button>
+                  {registeredLooks.map((look) => {
+                    const isSelected = quickLookOverride === look.manifest.id;
+                    return (
+                      <button
+                        key={look.manifest.id}
+                        type="button"
+                        onClick={() => setQuickLookOverride(look.manifest.id)}
+                        className={`px-2.5 py-1 text-xs rounded transition-colors whitespace-nowrap ${
+                          isSelected
+                            ? 'bg-[#3B82F6]/25 text-[#93C5FD] font-medium'
+                            : 'text-[#94A3B8] hover:text-[#E2E8F0]'
+                        }`}
+                      >
+                        {look.manifest.name}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <select
+                  value={quickCaptionOverride ?? ''}
+                  onChange={(e) =>
+                    setQuickCaptionOverride((e.target.value as CaptionStyle) || null)
+                  }
+                  className="h-8 px-2.5 bg-[#0F131C] border border-[#2B354B] rounded-md text-[#E2E8F0]"
+                >
+                  <option value="">
+                    Phụ đề: Theo dự án ({CAPTION_STYLE_LABELS[project.settings.captionStyle]})
+                  </option>
+                  {CaptionStyleSchema.options.map((cs) => (
+                    <option key={cs} value={cs}>
+                      Thử phụ đề: {CAPTION_STYLE_LABELS[cs]}
+                    </option>
+                  ))}
+                </select>
+
+                {(quickLookOverride !== null || quickCaptionOverride !== null) && (
+                  <div className="inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleApplyQuickPreviewToProject}
+                      className="h-8 px-2.5 text-xs font-medium bg-[#3B82F6] hover:bg-[#2563EB] text-white rounded-md whitespace-nowrap"
+                    >
+                      Áp dụng cho dự án
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuickLookOverride(null);
+                        setQuickCaptionOverride(null);
+                      }}
+                      title="Đặt lại về cấu hình gốc của dự án"
+                      className="h-8 px-2 text-xs text-[#94A3B8] hover:text-white inline-flex items-center gap-1 whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Đặt lại
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
 
           {/* Danh sách cảnh để nhảy nhanh & lặp từng cảnh */}
@@ -381,6 +544,7 @@ export function PreviewTab({
                 const isLooped = loopShotId === tShot.shotId;
                 const bgLabel =
                   BACKGROUND_MANIFEST.find((b) => b.id === shot?.backgroundId)?.label ?? shot?.backgroundId;
+                const resShot = resolvedStyles.shots[idx];
 
                 return (
                   <div
@@ -402,7 +566,10 @@ export function PreviewTab({
                       </div>
                       <div className="text-[11px] text-[#94A3B8] mt-0.5 font-mono tabular-nums truncate">
                         {formatTimecode(tShot.startMs)} → {formatTimecode(tShot.endMs)} · {bgLabel} ·{' '}
-                        {tShot.lines.length} câu
+                        {resShot?.lookId ?? 'classic'}
+                        {resShot?.isLookSwitch
+                          ? ` · ⇄ ${TRANSITION_LABELS[resShot.effectiveTransition]}`
+                          : ''}
                       </div>
                     </button>
 

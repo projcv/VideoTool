@@ -1,12 +1,21 @@
 import { Container, Graphics, Text, TextStyle } from 'pixi.js';
 import type { ExplainerBlock } from '../shared/schemas';
+import type { ExplainerStyleTheme } from '../styles/types';
 
 const DEFAULT_COLORS = [0x38bdf8, 0x22c55e, 0xf59e0b, 0xec4899, 0xa855f7];
 const FONT_UI = 'Be Vietnam Pro, Plus Jakarta Sans, sans-serif';
 const FONT_MONO = 'JetBrains Mono, monospace';
 
-function parseColor(hex: string | undefined, fallbackIdx: number): number {
-  if (!hex) return DEFAULT_COLORS[fallbackIdx % DEFAULT_COLORS.length]!;
+function parseColor(
+  hex: string | undefined,
+  fallbackIdx: number,
+  seriesPalette: readonly number[],
+  preferThemePalette: boolean,
+): number {
+  if (preferThemePalette && seriesPalette.length > 0) {
+    return seriesPalette[fallbackIdx % seriesPalette.length]!;
+  }
+  if (!hex) return (seriesPalette[fallbackIdx % seriesPalette.length] ?? DEFAULT_COLORS[fallbackIdx % DEFAULT_COLORS.length])!;
   return parseInt(hex.replace('#', ''), 16);
 }
 
@@ -23,15 +32,36 @@ function formatNumberVi(value: number): string {
 /**
  * Dựng khối đồ họa giải thích nguyên lý chuyển động hoàn toàn tất định bằng PixiJS v8
  * (counter, bar-chart, flow-steps, compare) — chỉ phụ thuộc vào shotLocalTimeMs và shotDurationMs.
+ * Khi theme === undefined (look classic), giữ nguyên 100% màu sắc & hình học gốc.
  */
 export function buildExplainerGraphic(params: {
   block: ExplainerBlock;
   shotLocalTimeMs: number;
   shotDurationMs: number;
   hasCharacters: boolean;
+  theme?: ExplainerStyleTheme;
 }): Container {
-  const { block, shotLocalTimeMs, shotDurationMs, hasCharacters } = params;
+  const { block, shotLocalTimeMs, shotDurationMs, hasCharacters, theme } = params;
   const container = new Container();
+
+  const cardFill = theme?.cardFill ?? 0x0f172a;
+  const cardAlpha = theme?.cardAlpha ?? 0.94;
+  const cardBorder = theme?.cardBorder ?? 0x38bdf8;
+  const cardBorderAlpha = theme?.cardBorderAlpha ?? 0.55;
+  const cardRadius = theme?.cardRadius ?? 28;
+  const shadowColor = theme?.shadowColor ?? 0x020617;
+  const shadowAlpha = theme?.shadowAlpha ?? 0.32;
+  const titleColor = theme?.titleColor ?? 0xf8fafc;
+  const labelColor = theme?.labelColor ?? 0xe2e8f0;
+  const subLabelColor = theme ? theme.labelColor : 0xcbd5e1;
+  const trackFill = theme?.trackFill ?? 0x1e293b;
+  const seriesPalette = theme?.seriesColors ?? DEFAULT_COLORS;
+  const fontUi = theme?.fontUi ?? FONT_UI;
+  const fontMono = theme?.fontMono ?? FONT_MONO;
+  const isLightCard = cardFill > 0x999999;
+  const stepBoxFill = isLightCard ? 0xf3ead3 : trackFill;
+  const stepBorderIdle = isLightCard ? 0x94a3b8 : 0x334155;
+  const stepNumFill = isLightCard ? 0xffffff : 0x0f172a;
 
   const cardW = 920;
   const cardH = hasCharacters ? 380 : 590;
@@ -42,22 +72,38 @@ export function buildExplainerGraphic(params: {
   const entryT = easeOutCubic(Math.min(1, shotLocalTimeMs / 320));
   const progress = Math.max(0, Math.min(1, shotLocalTimeMs / Math.max(1200, shotDurationMs * 0.72)));
 
-  // Khung bảng thuyết trình tối sắc nét nổi bật số liệu
+  // Khung bảng thuyết trình (classic giữ nguyên hoàn toàn tham số gốc)
   const bg = new Graphics();
-  bg.roundRect(cardX + 8, cardY + 12, cardW, cardH, 28).fill({ color: 0x020617, alpha: 0.32 });
-  bg.roundRect(cardX, cardY, cardW, cardH, 28)
-    .fill({ color: 0x0f172a, alpha: 0.94 })
-    .stroke({ width: 4, color: 0x38bdf8, alpha: 0.55 });
+  bg.roundRect(cardX + 8, cardY + 12, cardW, cardH, cardRadius).fill({ color: shadowColor, alpha: shadowAlpha });
+  bg.roundRect(cardX, cardY, cardW, cardH, cardRadius)
+    .fill({ color: cardFill, alpha: cardAlpha })
+    .stroke({ width: 4, color: cardBorder, alpha: cardBorderAlpha });
+
+  // Lưới tọa độ bên trong bảng cho phong cách diagram-math
+  if (theme?.showGrid) {
+    const gridColor = theme.gridColor ?? 0x29abca;
+    const step = 46;
+    for (let gx = cardX + step; gx < cardX + cardW - 12; gx += step) {
+      bg.moveTo(gx, cardY + 12)
+        .lineTo(gx, cardY + cardH - 12)
+        .stroke({ width: 1, color: gridColor, alpha: 0.14 });
+    }
+    for (let gy = cardY + step; gy < cardY + cardH - 12; gy += step) {
+      bg.moveTo(cardX + 12, gy)
+        .lineTo(cardX + cardW - 12, gy)
+        .stroke({ width: 1, color: gridColor, alpha: 0.14 });
+    }
+  }
   container.addChild(bg);
 
   // Tiêu đề khối nguyên lý
   const titleText = new Text({
     text: block.title,
     style: new TextStyle({
-      fontFamily: FONT_UI,
+      fontFamily: fontUi,
       fontSize: 34,
       fontWeight: '700',
-      fill: 0xf8fafc,
+      fill: titleColor,
       wordWrap: true,
       wordWrapWidth: cardW - 72,
     }),
@@ -76,7 +122,7 @@ export function buildExplainerGraphic(params: {
 
   if (block.type === 'counter') {
     const item = block.items[0]!;
-    const color = parseColor(item.color, 0);
+    const color = parseColor(item.color, 0, seriesPalette, Boolean(theme));
     const animT = easeOutCubic(progress);
     const currentVal = item.value * animT;
     const suffix = block.unit ? ` ${block.unit}` : '';
@@ -84,7 +130,7 @@ export function buildExplainerGraphic(params: {
     const bigNum = new Text({
       text: `${formatNumberVi(currentVal)}${suffix}`,
       style: new TextStyle({
-        fontFamily: FONT_MONO,
+        fontFamily: fontMono,
         fontSize: hasCharacters ? 78 : 96,
         fontWeight: '700',
         fill: color,
@@ -98,10 +144,10 @@ export function buildExplainerGraphic(params: {
     const subLabel = new Text({
       text: item.label,
       style: new TextStyle({
-        fontFamily: FONT_UI,
+        fontFamily: fontUi,
         fontSize: 30,
         fontWeight: '600',
-        fill: 0xcbd5e1,
+        fill: subLabelColor,
       }),
     });
     subLabel.anchor.set(0.5, 0);
@@ -111,7 +157,7 @@ export function buildExplainerGraphic(params: {
 
     // Thanh tiến trình chạy theo số liệu
     const barY = bodyTop + bodyH - 26;
-    g.roundRect(bodyX + 40, barY, bodyW - 80, 22, 11).fill({ color: 0x1e293b });
+    g.roundRect(bodyX + 40, barY, bodyW - 80, 22, 11).fill({ color: trackFill });
     g.roundRect(bodyX + 40, barY, Math.max(22, (bodyW - 80) * animT), 22, 11).fill({ color });
   } else if (block.type === 'bar-chart') {
     const maxVal = Math.max(1, ...block.items.map((i) => Math.abs(i.value)));
@@ -120,8 +166,7 @@ export function buildExplainerGraphic(params: {
     const barMaxW = bodyW - 24;
 
     block.items.forEach((item, idx) => {
-      const color = parseColor(item.color, idx);
-      // Các cột chạy nối tiếp nhau mượt mà theo thời gian
+      const color = parseColor(item.color, idx, seriesPalette, Boolean(theme));
       const localDelay = idx * 0.14;
       const localT = easeOutCubic((progress - localDelay) / Math.max(0.25, 1 - localDelay));
       const ratio = Math.min(1, Math.abs(item.value) / maxVal) * localT;
@@ -130,10 +175,10 @@ export function buildExplainerGraphic(params: {
       const labelNode = new Text({
         text: item.label,
         style: new TextStyle({
-          fontFamily: FONT_UI,
+          fontFamily: fontUi,
           fontSize: 26,
           fontWeight: '600',
-          fill: 0xe2e8f0,
+          fill: labelColor,
         }),
       });
       labelNode.x = bodyX;
@@ -143,7 +188,7 @@ export function buildExplainerGraphic(params: {
       const valText = new Text({
         text: `${formatNumberVi(item.value * localT)}${block.unit ? ` ${block.unit}` : ''}`,
         style: new TextStyle({
-          fontFamily: FONT_MONO,
+          fontFamily: fontMono,
           fontSize: 26,
           fontWeight: '700',
           fill: color,
@@ -155,7 +200,7 @@ export function buildExplainerGraphic(params: {
       container.addChild(valText);
 
       const trackY = y + 38;
-      g.roundRect(bodyX, trackY, barMaxW, 24, 12).fill({ color: 0x1e293b });
+      g.roundRect(bodyX, trackY, barMaxW, 24, 12).fill({ color: trackFill });
       if (ratio > 0.01) {
         g.roundRect(bodyX, trackY, Math.max(20, barMaxW * ratio), 24, 12).fill({ color });
       }
@@ -166,43 +211,40 @@ export function buildExplainerGraphic(params: {
     const stepH = Math.min(118, Math.floor((bodyH - gap * (count - 1)) / Math.max(1, count)));
 
     block.items.forEach((item, idx) => {
-      const color = parseColor(item.color, idx);
+      const color = parseColor(item.color, idx, seriesPalette, Boolean(theme));
       const stepThreshold = idx / Math.max(1, count);
       const stepT = easeOutCubic((progress - stepThreshold * 0.7) / 0.32);
       const isLit = stepT > 0.15;
       const y = bodyTop + idx * (stepH + gap);
 
-      // Mũi tên nối từ bước trước xuống bước sau
       if (idx > 0) {
         const arrowTop = y - gap + 2;
         const arrowBot = y - 4;
         const cx = bodyX + 46;
         g.moveTo(cx, arrowTop)
           .lineTo(cx, arrowBot)
-          .stroke({ width: 5, color: isLit ? color : 0x334155, alpha: isLit ? 1 : 0.5 });
+          .stroke({ width: 5, color: isLit ? color : stepBorderIdle, alpha: isLit ? 1 : 0.5 });
         g.poly([cx - 10, arrowBot - 8, cx + 10, arrowBot - 8, cx, arrowBot + 2]).fill({
-          color: isLit ? color : 0x334155,
+          color: isLit ? color : stepBorderIdle,
         });
       }
 
-      // Thẻ bước quy trình trượt nhẹ từ trái vào khi tới lượt
       const slideX = (1 - stepT) * 44;
       const boxAlpha = 0.28 + 0.72 * stepT;
 
-      g.roundRect(bodyX + slideX, y, bodyW, stepH, 18)
-        .fill({ color: 0x1e293b, alpha: boxAlpha })
-        .stroke({ width: 3.5, color: isLit ? color : 0x334155, alpha: boxAlpha });
+      g.roundRect(bodyX + slideX, y, bodyW, stepH, Math.min(18, cardRadius))
+        .fill({ color: stepBoxFill, alpha: boxAlpha })
+        .stroke({ width: 3.5, color: isLit ? color : stepBorderIdle, alpha: boxAlpha });
 
-      // Vòng tròn số thứ tự bước
       g.circle(bodyX + slideX + 46, y + stepH / 2, 26).fill({ color, alpha: boxAlpha });
 
       const numTxt = new Text({
         text: `0${idx + 1}`,
         style: new TextStyle({
-          fontFamily: FONT_MONO,
+          fontFamily: fontMono,
           fontSize: 24,
           fontWeight: '700',
-          fill: 0x0f172a,
+          fill: stepNumFill,
         }),
       });
       numTxt.anchor.set(0.5);
@@ -214,10 +256,10 @@ export function buildExplainerGraphic(params: {
       const stepTxt = new Text({
         text: item.label,
         style: new TextStyle({
-          fontFamily: FONT_UI,
+          fontFamily: fontUi,
           fontSize: 29,
           fontWeight: '600',
-          fill: 0xf8fafc,
+          fill: titleColor,
           wordWrap: true,
           wordWrapWidth: bodyW - 120,
         }),
@@ -235,15 +277,14 @@ export function buildExplainerGraphic(params: {
     const maxVal = Math.max(1, ...pair.map((p) => Math.abs(p.value)));
 
     pair.forEach((item, idx) => {
-      const color = parseColor(item.color, idx);
+      const color = parseColor(item.color, idx, seriesPalette, Boolean(theme));
       const localT = easeOutCubic((progress - idx * 0.2) / 0.65);
       const x = bodyX + idx * (colW + colGap);
 
-      g.roundRect(x, bodyTop, colW, bodyH, 20)
-        .fill({ color: 0x1e293b, alpha: 0.85 })
+      g.roundRect(x, bodyTop, colW, bodyH, Math.min(20, cardRadius))
+        .fill({ color: stepBoxFill, alpha: 0.85 })
         .stroke({ width: 3.5, color, alpha: 0.4 + 0.6 * localT });
 
-      // Cột trực quan bên trong mỗi vế so sánh
       const meterH = Math.max(24, (bodyH - 170) * (Math.abs(item.value) / maxVal) * localT);
       const meterBottom = bodyTop + bodyH - 86;
       g.roundRect(x + colW / 2 - 42, meterBottom - meterH, 84, meterH, 14).fill({ color, alpha: 0.9 });
@@ -251,7 +292,7 @@ export function buildExplainerGraphic(params: {
       const valNode = new Text({
         text: `${formatNumberVi(item.value * localT)}${block.unit ? ` ${block.unit}` : ''}`,
         style: new TextStyle({
-          fontFamily: FONT_MONO,
+          fontFamily: fontMono,
           fontSize: 44,
           fontWeight: '700',
           fill: color,
@@ -265,10 +306,10 @@ export function buildExplainerGraphic(params: {
       const lblNode = new Text({
         text: item.label,
         style: new TextStyle({
-          fontFamily: FONT_UI,
+          fontFamily: fontUi,
           fontSize: 24,
           fontWeight: '600',
-          fill: 0xe2e8f0,
+          fill: labelColor,
           align: 'center',
           wordWrap: true,
           wordWrapWidth: colW - 32,

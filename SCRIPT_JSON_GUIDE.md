@@ -1,20 +1,43 @@
-# Hướng dẫn tạo file Kịch bản JSON trọn gói — Cartoon Studio (v3.1)
+# Hướng dẫn tạo file Kịch bản JSON trọn gói — Cartoon Studio (v3.2)
 
-> **Nguồn chuẩn đồng bộ tự động:** Tệp này được sinh trực tiếp từ schema và thư viện tài nguyên hiện hành của ứng dụng. Chỉ cần nạp **1 file `.json` duy nhất** theo đúng cấu trúc dưới đây, hệ thống sẽ tự động tạo nhân vật (đủ **5 lứa tuổi, 6 kiểu râu ria, trang phục & dép tổ ong quen thuộc Việt Nam**), gắn giọng đọc TTS chuẩn giới tính (Nam/Nữ), dựng bối cảnh (kể cả vũ trụ đầy sao), dựng **động vật chạy / hành tinh tự quay / vật thể ghép đa hình khối**, chạy chuyển động quỹ đạo/bay/nhảy và xuất video dọc **9:16 (1080×1920, 30fps)**.
+> **Nguồn chuẩn đồng bộ tự động:** Tệp này được sinh trực tiếp từ schema, hệ Style Pack và thư viện tài nguyên hiện hành của ứng dụng. Tương thích ngược **100%** với mọi kịch bản **v3.1** cũ; các trường **v3.2** (phong cách `style`, ghi đè `look`/`sceneType`/`weather`/`sfx` theo cảnh, kiểm chứng dữ kiện `claims[]`) đều là **tùy chọn** và có mặc định an toàn (`classic`).
 
 ---
 
 ## 1. Cấu trúc tổng thể của file JSON
 
-Một file kịch bản JSON trọn gói gồm **5 khối cấp cao nhất**:
+Một file kịch bản JSON trọn gói gồm các khối cấp cao nhất sau:
 
 | Trường | Bắt buộc | Mô tả |
 | :--- | :---: | :--- |
+| `version` | Tùy chọn | `"3.2"` (hoặc `"3.1"` / bỏ trống cho kịch bản cũ — giữ nguyên 100% gói `classic`). |
 | `meta` | Có | Thông tin chủ đề (`topic`), ngôn ngữ (`"vi"`), thời lượng mục tiêu (`targetDurationMs`), `seed`. |
+| `style` | Tùy chọn (v3.2) | Cấu hình phong cách cấp dự án: `primaryLook`, `allowedLooks`, `topicPack`, `storyFormula`, `camera`, `caption`, `music: { pack, volume, seed }`, `sfx`. |
+| `claims` | Tùy chọn (v3.2) | Danh sách dữ kiện/số liệu cần kiểm chứng: `[{ text, source, verified }]`. Không tự bịa nguồn; nếu chưa xác minh thì để `verified: false`. |
 | `characters` | Khuyến nghị | Khai báo dàn nhân vật cần dùng (tự tạo mới theo lứa tuổi, râu ria, quần áo, giày dép Việt Nam + tự gắn giọng TTS theo `gender`). Nếu bỏ qua, hệ thống vẫn tự sinh nhân vật mới khi gặp ID lạ trong `shots`. |
 | `backgrounds` | Tùy chọn | Danh sách bối cảnh tùy biến theo màu sắc, phong cách (`room`, `outdoor`, `studio`, `minimal`, `tech`, `nature`, `space`) và tiêu đề bảng nền (`subtitle`). |
 | `objects` | Tùy chọn | **Bộ tạo đồ vật, động vật, hành tinh, phương tiện tùy biến không giới hạn** bằng mẫu có sẵn (`animal`, `planet`, `vehicle`) hoặc lắp ghép tự do nhiều hình khối vector (`parts[]`) có chuyển động riêng cho từng bộ phận (`partMotion`)! |
 | `shots` | Có | Mảng từ **1 đến 40 cảnh** (khuyến nghị **5–30 cảnh**), mã cảnh dạng `SH001`, `SH002`... |
+
+### 1.1. Danh sách gói Look & Style Pack đã đăng ký (`style.*`, `shots[].look`)
+| Mã `look` | Mô tả |
+| :--- | :--- |
+| `classic` | Cổ điển (Cartoon Studio) — Phong cách hoạt hình 2D vector mặc định của Cartoon Studio — giữ nguyên 100% hình ảnh, màu sắc và hiệu năng bản v3.1. |
+| `paper-cut` | Giấy cắt lớp (Paper-cut) — Chất liệu giấy thủ công cắt lớp ấm áp với hạt sợi giấy, ánh sáng mép nổi nhẹ và nhịp rung 2 khung hình tất định. |
+| `diagram-math` | Bảng sơ đồ & Toán học — Nền bảng tối sắc nét với lưới tọa độ xanh Manim (#29ABCA), lý tưởng cho cảnh giải thích nguyên lý, biểu đồ và số liệu. |
+| `riso` | In Risograph 3 bản mực — Hiệu ứng in ấn Risograph gồm 3 bản mực lệch register nhẹ, chấm lưới halftone 45° và hạt giấy mỹ thuật. |
+
+- **`topicPack`**: `"personal-finance"` (Tài chính cá nhân & Chi tiêu), `"housing-living"` (Nhà ở, thuê trọ & Không gian sống), `"career-skills"` (Việc làm, nghề nghiệp & Kỹ năng), `"relationships"` (Quan hệ gia đình, bạn bè & Giao tiếp), `"life-hacks"` (Mẹo vặt cuộc sống hàng ngày), `"bite-knowledge"` (Kiến thức ngắn (Lịch sử & Khoa học vui)), `"everyday-tech"` (Công nghệ đời thường & An toàn số), `"budget-travel"` (Du lịch tiết kiệm & Trải nghiệm Việt Nam), `"mental-wellness"` (Sức khỏe tinh thần đời sống)
+- **`storyFormula`**: `"problem-agitate-solve"` (Vấn đề → Xoáy sâu → Giải pháp), `"weird-choice-right"` (Lựa chọn ngược đời → Hóa ra đúng), `"evolution-ladder"` (Thang tiến hóa từng nấc), `"true-process-beats"` (Tiến trình thật → Biến cố → Kết nối), `"myth-vs-fact"` (Lầm tưởng phổ biến vs Sự thật)
+- **`camera`**: `"camera-static-clean"` (Máy quay tiêu chuẩn), `"camera-dynamic-basic"` (Máy quay linh hoạt), `"camera-documentary-drift"` (Trôi máy phim tài liệu), `"camera-punchy-shorts"` (Cắt nhịp mạnh (Punchy Shorts))
+- **`caption`**: `"caption-bold-outline"` (Chữ vàng viền đậm), `"caption-classic-box"` (Hộp nền tối bo tròn), `"caption-minimal-bar"` (Dải chữ tối giản), `"caption-karaoke"` (Karaoke từng từ (Tiếng Việt)), `"caption-paper-tag"` (Nhãn giấy thủ công), `"caption-math-plate"` (Bảng chữ giải thích)
+- **`music.pack`**: `"music-none"` (Không dùng nhạc nền), `"music-lofi-daily"` (Nhịp đời sống nhẹ (Lo-fi)), `"music-upbeat-story"` (Năng lượng tươi sáng), `"music-warm-ambient"` (Trầm ấm phân tích), `"music-dramatic-tension"` (Kịch tính & Bí ẩn)
+
+### 1.2. Loại cảnh (`shots[].sceneType`) & Thời tiết (`shots[].weather`) (tùy chọn v3.2)
+- **`sceneType`**: "story" (Kể chuyện / Hội thoại), "explainer" (Giải thích nguyên lý), "data" (Biểu đồ / Số liệu), "title" (Mở đầu / Chuyển chương), "transition" (Chuyển nhịp ngắn) (nếu bỏ trống, hệ thống tự suy luận từ `explainer` và số nhân vật).
+- **`weather`**: "none" (Không hiệu ứng thời tiết), "rain" (Mưa rơi), "snow" (Tuyết rơi nhẹ), "leaves" (Lá bay theo gió), "sunbeams" (Tia nắng ấm), "fireworks" (Pháo hoa lễ hội), "night-vignette" (Bóng đêm & ánh đèn ấm)
+- **`sfx[]`** *(tùy chọn, tối đa 8 cue/cảnh)*: `[{ "cue": "swoosh", "atMs": 0, "volume": 0.8 }]`.
+- **`showSpeechBubble`** *(tùy chọn)*: `true` / `false` để bật/tắt bong bóng thoại riêng từng cảnh.
 
 ---
 
@@ -212,8 +235,8 @@ Ngoài **44 vật thể dựng sẵn**, bạn có thể tự thiết kế **mọ
 ### 5.2. Tư thế (`pose`), Cảm xúc (`emotion`), Máy quay (`camera`), Chuyển cảnh (`transition`)
 - **`pose`**: "idle" (Đứng tự nhiên), "talk" (Đang nói chuyện), "point" (Chỉ tay nhấn mạnh), "shrug" (Nhún vai bất lực), "walk-1" (Bước đi trái), "walk-2" (Bước đi phải), "sit" (Ngồi thư giãn), "think" (Chống cằm suy nghĩ)
 - **`emotion`**: "neutral" (Bình thường), "happy" (Vui vẻ), "sad" (Buồn bã), "worried" (Lo lắng), "surprised" (Ngạc nhiên), "angry" (Bức xúc), "thinking" (Suy ngẫm)
-- **`camera`**: "static" (Cố định), "zoom-in" (Phóng to chậm), "zoom-out" (Thu nhỏ dần), "pan-left" (Lia sang trái), "pan-right" (Lia sang phải), "shake" (Rung nhấn mạnh)
-- **`transition`**: "cut" (Cắt trực tiếp), "fade" (Mờ dần (Fade)), "slide" (Trượt ngang (Slide))
+- **`camera`**: "static" (Cố định), "zoom-in" (Phóng to chậm), "zoom-out" (Thu nhỏ dần), "pan-left" (Lia sang trái), "pan-right" (Lia sang phải), "shake" (Rung nhấn mạnh), "drift" (Trôi nhẹ liên tục (Drift)), "push-in" (Đẩy cận nhấn nhịp (Push-in)), "whip-pan" (Lia nhanh chuyển góc (Whip-pan))
+- **`transition`**: "cut" (Cắt trực tiếp), "fade" (Mờ dần (Fade)), "slide" (Trượt ngang (Slide)), "wipe" (Quét màn (Wipe)), "paper-wipe" (Quét mép giấy (Paper Wipe)), "color-flash" (Chớp chuyển tông (Color Flash)), "whip-pan" (Lia nhanh chuyển cảnh (Whip Pan))
 
 ### 5.3. Đạo cụ, Động vật, Hành tinh & Chuyển động nâng cao (`shots[].props[]`, tối đa 16 vật thể/cảnh)
 Mỗi phần tử trong `props[]` hỗ trợ đầy đủ:

@@ -15,6 +15,7 @@ import type {
   TimelineLine,
   TimelineShot,
   TimelineWarning,
+  TimelineWord,
   TransitionType,
 } from './schemas';
 
@@ -60,6 +61,78 @@ function buildEstimatedEnvelope(durationMs: number, windowMs = 33): number[] {
   return envelope;
 }
 
+/**
+ * Ước lượng mốc thời gian từng từ tiếng Việt hoàn toàn tất định theo trọng số âm tiết/dấu câu,
+ * căn khớp với thời lượng thực của câu thoại và cửa sổ có năng lượng RMS.
+ * Lưu ý: giữ nguyên ranh giới [lineStartMs, lineStartMs + durationMs] của câu thoại.
+ */
+export function buildWordTimingsForLine(
+  text: string,
+  lineStartMs: number,
+  durationMs: number,
+  envelope: readonly number[] = [],
+  envelopeWindowMs = 33,
+): TimelineWord[] {
+  const tokens = text
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (tokens.length === 0 || durationMs <= 0) return [];
+
+  // Tìm khoảng có năng lượng thoại thực từ đường bao RMS (tránh kéo chữ vào khoảng im lặng đầu/cuối WAV)
+  let leadTrimMs = 0;
+  let trailTrimMs = 0;
+  if (envelope.length >= 6) {
+    const firstActive = envelope.findIndex((amp) => amp >= 0.08);
+    let lastActive = envelope.length - 1;
+    while (lastActive > 0 && (envelope[lastActive] ?? 0) < 0.08) {
+      lastActive -= 1;
+    }
+    if (firstActive > 0 && lastActive > firstActive) {
+      leadTrimMs = Math.min(Math.round(durationMs * 0.14), firstActive * envelopeWindowMs);
+      const silentTailBins = Math.max(0, envelope.length - 1 - lastActive);
+      trailTrimMs = Math.min(Math.round(durationMs * 0.14), silentTailBins * envelopeWindowMs);
+    }
+  }
+
+  const activeStartMs = lineStartMs + leadTrimMs;
+  const activeSpanMs = Math.max(120, durationMs - leadTrimMs - trailTrimMs);
+  const lineEndMs = lineStartMs + durationMs;
+
+  const emphasisUnitRegex = /^(?:\d+[\d.,/%]*|triệu|tỷ|tỉ|nghìn|ngàn|đồng|vnd|usd|%|không|đừng|bí|quyết|quan|trọng)$/i;
+
+  const weights = tokens.map((tok) => {
+    const clean = tok.replace(/[.,!?;:…"'()[\]]+/g, '');
+    let w = Math.max(2, clean.length);
+    if (/[,;:]$/.test(tok)) w += 1.6;
+    else if (/[.!?…]$/.test(tok)) w += 2.4;
+    return w;
+  });
+  const totalWeight = weights.reduce((a, b) => a + b, 0) || 1;
+
+  const words: TimelineWord[] = [];
+  let cursor = activeStartMs;
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i]!;
+    const clean = token.replace(/[.,!?;:…"'()[\]]+/g, '');
+    const sliceMs = (weights[i]! / totalWeight) * activeSpanMs;
+    const wStart = i === 0 ? lineStartMs : Math.round(cursor);
+    const wEnd = i === tokens.length - 1 ? lineEndMs : Math.min(lineEndMs, Math.round(cursor + sliceMs));
+    const isAllCaps = clean.length >= 2 && clean === clean.toUpperCase() && /[A-ZÀ-Ỹ]/.test(clean);
+    const emphasis = emphasisUnitRegex.test(clean) || /\d/.test(clean) || isAllCaps;
+
+    words.push({
+      text: token,
+      startMs: wStart,
+      endMs: Math.max(wStart + 20, wEnd),
+      emphasis,
+    });
+    cursor += sliceMs;
+  }
+
+  return words;
+}
+
 /** Xây dựng Timeline thuần khiết từ Script + bản thu WAV thực + Settings */
 export function buildTimeline(
   script: Script,
@@ -93,6 +166,8 @@ export function buildTimeline(
 
       const speakerPlacement = shot.characters.find((c) => c.characterId === line.speaker);
       const resolvedPose: Pose = line.pose ?? speakerPlacement?.initialPose ?? 'talk';
+      const envelope = audio ? audio.envelope : buildEstimatedEnvelope(durationMs, 33);
+      const envelopeWindowMs = audio ? audio.envelopeWindowMs : 33;
 
       shotLines.push({
         key,
@@ -108,8 +183,9 @@ export function buildTimeline(
         endFrame: msToFrame(lineEndMs, fps),
         durationMs,
         isEstimated,
-        envelope: audio ? audio.envelope : buildEstimatedEnvelope(durationMs, 33),
-        envelopeWindowMs: audio ? audio.envelopeWindowMs : 33,
+        envelope,
+        envelopeWindowMs,
+        words: buildWordTimingsForLine(line.text, lineStartMs, durationMs, envelope, envelopeWindowMs),
       });
 
       lineCursorMs = lineEndMs + (lineIndex < shot.lines.length - 1 ? lineGapMs : 0);

@@ -1,6 +1,27 @@
-import { DeterministicFrameRenderer } from '../../render/frameRenderer';
-import { QaReportSchema, type Project, type QaReport, type Timeline } from '../../shared/schemas';
-import { buildSrt } from '../../shared/timeline';
+import { computeRgbaChecksum, DeterministicFrameRenderer } from '../../render/frameRenderer';
+import { DEFAULT_SETTINGS } from '../../shared/assets';
+import {
+  compareRgbaFramesWithTolerance,
+  createClassicGoldenFixtures,
+  downsampleRgbaThumbnail,
+  type GoldenWebGlBaseline,
+  type GoldenWebGlFrameRecord,
+} from '../../shared/goldenFixtures';
+import {
+  DEFAULT_PROJECT_STYLE,
+  QaReportSchema,
+  type CaptionStyle,
+  type Project,
+  type QaReport,
+  type Timeline,
+} from '../../shared/schemas';
+import { buildSrt, buildTimeline } from '../../shared/timeline';
+import {
+  buildExtendedQaChecks,
+  defaultStyleRegistry,
+  resolveProjectStyles,
+  type ResolvedShotStyle,
+} from '../../styles';
 import { studioApi } from './apiClient';
 import { buildMixedPreviewWav } from './audioMixer';
 
@@ -47,12 +68,18 @@ export async function exportProjectVideo(params: {
     totalFrames: Math.max(1, Math.round((timeline.totalDurationMs * fps) / 1000)),
   };
 
+  const resolvedStyles = resolveProjectStyles(project.script, project.style ?? DEFAULT_PROJECT_STYLE);
+  const resolvedShotStylesById = new Map<string, ResolvedShotStyle>(
+    resolvedStyles.shots.map((s) => [s.shotId, s]),
+  );
+
   const renderOptions = {
     showSafeArea: false,
     captionsEnabled: project.settings.captionsEnabled,
     captionStyle: project.settings.captionStyle,
     showShotCodeHud: project.settings.showShotCodeHud,
     seed: project.script.meta.seed,
+    resolvedShotStylesById,
   };
 
   onProgress({
@@ -108,9 +135,10 @@ async function runFfmpegPipeExport(params: {
   renderOptions: {
     showSafeArea: boolean;
     captionsEnabled: boolean;
-    captionStyle: 'classic-box' | 'bold-outline' | 'minimal-bar';
+    captionStyle: CaptionStyle;
     showShotCodeHud: boolean;
     seed: number;
+    resolvedShotStylesById: ReadonlyMap<string, ResolvedShotStyle>;
   };
   onProgress: (p: ExportProgress) => void;
   signal: AbortSignal;
@@ -203,9 +231,10 @@ async function runBrowserFallbackExport(params: {
   renderOptions: {
     showSafeArea: boolean;
     captionsEnabled: boolean;
-    captionStyle: 'classic-box' | 'bold-outline' | 'minimal-bar';
+    captionStyle: CaptionStyle;
     showShotCodeHud: boolean;
     seed: number;
+    resolvedShotStylesById: ReadonlyMap<string, ResolvedShotStyle>;
   };
   onProgress: (p: ExportProgress) => void;
   signal: AbortSignal;
@@ -344,9 +373,18 @@ async function runBrowserFallbackExport(params: {
     {
       id: 'audio',
       label: 'Luồng âm thanh đã được ghép',
-      passed: mixed.hasVoice || project.settings.musicId !== 'none',
-      actual: mixed.hasVoice ? 'Có giọng đọc + nhạc' : 'Chỉ có nhạc nền',
-      expected: 'Có luồng âm thanh',
+      passed: mixed.hasVoice || mixed.hasMusic || mixed.sfxCount > 0,
+      actual: mixed.hasVoice
+        ? `Giọng đọc + nhạc (${mixed.sampleRate / 1000}kHz${mixed.sfxCount > 0 ? ` · ${mixed.sfxCount} SFX` : ''})`
+        : 'Nhạc nền / SFX 48kHz',
+      expected: 'Có luồng âm thanh 48kHz',
+    },
+    {
+      id: 'audio-ducking',
+      label: 'Tự giảm nhạc nền khi thoại (auto-ducking)',
+      passed: mixed.duckingMetrics.duckingPassed,
+      actual: `${mixed.duckingMetrics.duckingDeltaDb} dB`,
+      expected: '≤ -6.0 dB khi có lời thoại',
     },
     {
       id: 'overflow',
@@ -355,6 +393,11 @@ async function runBrowserFallbackExport(params: {
       actual: `${overflowWarnings} lỗi tràn`,
       expected: '0 lỗi tràn',
     },
+    ...buildExtendedQaChecks(
+      project.script,
+      timeline,
+      resolveProjectStyles(project.script, project.style ?? DEFAULT_PROJECT_STYLE),
+    ),
   ];
 
   const qaReport = QaReportSchema.parse({
@@ -431,6 +474,279 @@ export async function verifyDeterminismOnProject(
     return {
       passed: samples.every((s) => s.match),
       samples,
+    };
+  } finally {
+    renderer.destroy();
+  }
+}
+
+export interface GoldenFrameCheckItem {
+  fixtureId: string;
+  timeMs: number;
+  hash: string;
+  expectedHash?: string;
+  status: 'baseline-saved' | 'exact-hash' | 'pixel-tolerance' | 'failed';
+  maxChannelDiff: number;
+  meanAbsError: number;
+}
+
+export interface ClassicGoldenRunReport {
+  passed: boolean;
+  gpuLabel: string;
+  baselineGpuLabel?: string;
+  gpuChanged: boolean;
+  baseline: GoldenWebGlBaseline;
+  items: GoldenFrameCheckItem[];
+}
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]!);
+  }
+  return btoa(binary);
+}
+
+function base64ToUint8(b64: string): Uint8Array {
+  const binary = atob(b64);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+/**
+ * Lớp phụ Golden Frames (Phương án A+B): render 3 kịch bản v3.1 mẫu ở 360×640 trên WebGL,
+ * lưu kèm tên GPU/driver; nếu hash lệch so với mốc đã lưu sẽ so pixel với ngưỡng sai số nhỏ trước khi báo lỗi.
+ */
+export async function runClassicGoldenFramesInBrowser(
+  storedBaseline?: GoldenWebGlBaseline | null,
+): Promise<ClassicGoldenRunReport> {
+  const renderWidth = 360;
+  const renderHeight = 640;
+  const thumbW = 36;
+  const thumbH = 64;
+
+  const renderer = new DeterministicFrameRenderer();
+  await renderer.init({ width: renderWidth, height: renderHeight });
+
+  try {
+    const gpuInfo = renderer.getWebGlRendererInfo();
+    const fixtures = createClassicGoldenFixtures();
+    const frames: GoldenWebGlFrameRecord[] = [];
+    const items: GoldenFrameCheckItem[] = [];
+
+    for (const fixture of fixtures) {
+      const tl = buildTimeline(fixture.script, {}, DEFAULT_SETTINGS);
+      for (const rawTimeMs of fixture.sampleTimesMs) {
+        const timeMs = Math.min(rawTimeMs, Math.max(0, tl.totalDurationMs - 1));
+        renderer.renderAtTime(timeMs, tl, fixture.script, fixture.characters, {
+          showSafeArea: false,
+          captionsEnabled: true,
+          captionStyle: DEFAULT_SETTINGS.captionStyle,
+          showShotCodeHud: true,
+          seed: fixture.script.meta.seed,
+        });
+        const rgba = renderer.extractRgba();
+        const hash = computeRgbaChecksum(rgba);
+        const thumb = downsampleRgbaThumbnail(rgba, renderWidth, renderHeight, thumbW, thumbH);
+        const thumbBase64 = uint8ToBase64(thumb);
+
+        frames.push({
+          fixtureId: fixture.id,
+          timeMs,
+          hash,
+          thumbWidth: thumbW,
+          thumbHeight: thumbH,
+          thumbBase64,
+        });
+
+        const prev = storedBaseline?.frames.find(
+          (f) => f.fixtureId === fixture.id && f.timeMs === timeMs,
+        );
+
+        if (!prev) {
+          items.push({
+            fixtureId: fixture.id,
+            timeMs,
+            hash,
+            status: 'baseline-saved',
+            maxChannelDiff: 0,
+            meanAbsError: 0,
+          });
+        } else if (prev.hash === hash) {
+          items.push({
+            fixtureId: fixture.id,
+            timeMs,
+            hash,
+            expectedHash: prev.hash,
+            status: 'exact-hash',
+            maxChannelDiff: 0,
+            meanAbsError: 0,
+          });
+        } else {
+          const prevThumb = base64ToUint8(prev.thumbBase64);
+          const diff = compareRgbaFramesWithTolerance(thumb, prevThumb, {
+            maxChannelDiff: 6,
+            maxMeanAbsError: 1.5,
+          });
+          items.push({
+            fixtureId: fixture.id,
+            timeMs,
+            hash,
+            expectedHash: prev.hash,
+            status: diff.passed ? 'pixel-tolerance' : 'failed',
+            maxChannelDiff: diff.maxChannelDiff,
+            meanAbsError: diff.meanAbsError,
+          });
+        }
+      }
+    }
+
+    const baseline: GoldenWebGlBaseline = {
+      version: 'classic-golden-v1',
+      createdAt: new Date().toISOString(),
+      gpuVendor: gpuInfo.vendor,
+      gpuRenderer: gpuInfo.renderer,
+      gpuLabel: gpuInfo.label,
+      renderWidth,
+      renderHeight,
+      frames,
+    };
+
+    const gpuChanged = Boolean(storedBaseline && storedBaseline.gpuLabel !== gpuInfo.label);
+
+    return {
+      passed: items.every((it) => it.status !== 'failed'),
+      gpuLabel: gpuInfo.label,
+      baselineGpuLabel: storedBaseline?.gpuLabel,
+      gpuChanged,
+      baseline,
+      items,
+    };
+  } finally {
+    renderer.destroy();
+  }
+}
+
+export interface LookBenchmarkItem {
+  lookId: string;
+  lookName: string;
+  tier: 0 | 1 | 2 | 3;
+  avgMsPerFrame: number;
+  previewFps: number;
+  ratioVsClassic: number;
+  withinBudget: boolean;
+  deterministicMatch: boolean;
+  sampleHash: string;
+}
+
+export interface LookBenchmarkReport {
+  gpuLabel: string;
+  resolution: string;
+  framesTested: number;
+  allWithinBudget: boolean;
+  allDeterministic: boolean;
+  items: LookBenchmarkItem[];
+}
+
+/**
+ * Đo hiệu năng thực tế trên GPU của người dùng (540×960 — độ phân giải Preview 50%)
+ * cho toàn bộ Look đã đăng ký, so tỉ lệ chậm hơn so với đường cơ sở `classic` (ngân sách Tầng 1 <= 1.5x, >= 24fps)
+ * và xác minh tính tất định từng Look.
+ */
+export async function runLookPerformanceBenchmark(
+  project: Project,
+  timeline: Timeline,
+  framesPerLook = 36,
+): Promise<LookBenchmarkReport> {
+  const width = 540;
+  const height = 960;
+  const renderer = new DeterministicFrameRenderer();
+  await renderer.init({ width, height });
+
+  try {
+    const gpuInfo = renderer.getWebGlRendererInfo();
+    const looks = defaultStyleRegistry.listLooks();
+    const rawMetrics: Array<{
+      lookId: string;
+      lookName: string;
+      tier: 0 | 1 | 2 | 3;
+      avgMsPerFrame: number;
+      previewFps: number;
+      deterministicMatch: boolean;
+      sampleHash: string;
+    }> = [];
+
+    const totalFrames = Math.max(1, timeline.totalFrames);
+    const step = Math.max(1, Math.floor(totalFrames / Math.max(1, framesPerLook)));
+
+    for (const look of looks) {
+      const resolved = resolveProjectStyles(project.script, {
+        ...(project.style ?? DEFAULT_PROJECT_STYLE),
+        primaryLook: look.manifest.id,
+        allowedLooks: [look.manifest.id],
+      });
+      const resolvedMap = new Map(resolved.shots.map((s) => [s.shotId, s]));
+      const opts = {
+        showSafeArea: false,
+        captionsEnabled: project.settings.captionsEnabled,
+        captionStyle: look.defaultCaptionStyle,
+        showShotCodeHud: false,
+        seed: project.script.meta.seed,
+        resolvedShotStylesById: resolvedMap,
+      };
+
+      // Warm-up 2 frame để compile GLSL program và điền StyleResourceCache
+      renderer.renderFrame(0, timeline, project.script, project.characters, opts);
+      renderer.renderFrame(Math.min(1, totalFrames - 1), timeline, project.script, project.characters, opts);
+
+      const t0 = performance.now();
+      for (let i = 0; i < framesPerLook; i += 1) {
+        const frameIdx = (i * step) % totalFrames;
+        renderer.renderFrame(frameIdx, timeline, project.script, project.characters, opts);
+      }
+      const elapsedMs = Math.max(0.1, performance.now() - t0);
+      const avgMsPerFrame = elapsedMs / framesPerLook;
+      const previewFps = 1000 / Math.max(0.05, avgMsPerFrame);
+
+      // Xác minh tính tất định (2 lần vẽ cùng frame 12 phải ra đúng cùng FNV-1a hash)
+      const checkFrame = Math.min(12, totalFrames - 1);
+      renderer.renderFrame(checkFrame, timeline, project.script, project.characters, opts);
+      const hashA = renderer.computeFrameChecksum();
+      renderer.renderFrame(checkFrame, timeline, project.script, project.characters, opts);
+      const hashB = renderer.computeFrameChecksum();
+
+      rawMetrics.push({
+        lookId: look.manifest.id,
+        lookName: look.manifest.name,
+        tier: look.tier,
+        avgMsPerFrame,
+        previewFps,
+        deterministicMatch: hashA === hashB,
+        sampleHash: hashA,
+      });
+    }
+
+    const classicAvg = rawMetrics.find((m) => m.lookId === 'classic')?.avgMsPerFrame ?? rawMetrics[0]?.avgMsPerFrame ?? 1;
+    const items: LookBenchmarkItem[] = rawMetrics.map((m) => {
+      const ratio = m.avgMsPerFrame / Math.max(0.05, classicAvg);
+      const maxRatio = m.tier === 0 ? 1.1 : m.tier <= 2 ? 1.5 : 2.5;
+      return {
+        ...m,
+        ratioVsClassic: ratio,
+        withinBudget: m.previewFps >= 24 && ratio <= maxRatio,
+      };
+    });
+
+    return {
+      gpuLabel: gpuInfo.label,
+      resolution: `${width}×${height}`,
+      framesTested: framesPerLook,
+      allWithinBudget: items.every((i) => i.withinBudget),
+      allDeterministic: items.every((i) => i.deterministicMatch),
+      items,
     };
   } finally {
     renderer.destroy();

@@ -11,7 +11,7 @@ import {
   Upload,
   Volume2,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   BACKGROUND_MANIFEST,
   CAMERA_LABELS,
@@ -20,27 +20,42 @@ import {
   POSE_LABELS,
   PROP_MANIFEST,
   PROP_MOTION_LABELS,
+  SCENE_TYPE_LABELS,
   TRANSITION_LABELS,
+  WEATHER_FX_LABELS,
 } from '../../shared/assets';
 import {
   CameraMoveSchema,
+  DEFAULT_PROJECT_STYLE,
   EmotionSchema,
   ExplainerTypeSchema,
   PoseSchema,
   PropMotionSchema,
+  SceneTypeSchema,
   TransitionSchema,
+  WeatherFxSchema,
   type Emotion,
   type ExplainerBlock,
   type ExplainerType,
   type Pose,
   type Project,
   type PropMotion,
+  type SceneType,
   type Shot,
   type Timeline,
+  type WeatherFx,
 } from '../../shared/schemas';
-import { buildScriptPromptSpec } from '../../shared/scriptSpec';
+import { buildScriptPromptSpec, SCRIPT_GUIDE_VERSION } from '../../shared/scriptSpec';
 import { formatTimecode, makeLineKey } from '../../shared/timeline';
 import { normalizeVietnameseForTts } from '../../shared/viNormalizer';
+import {
+  defaultStyleRegistry,
+  inferSceneType,
+  normalizeProjectStyleConfig,
+  resolveProjectStyles,
+  SAMPLE_SCRIPTS_V32,
+  syncSettingsWithStyle,
+} from '../../styles';
 import { studioApi } from '../services/apiClient';
 import { GEMINI_FALLBACK_VOICES, synthesizeSingleLine, type TtsVoiceOption } from '../services/ttsClient';
 
@@ -85,6 +100,14 @@ export function ScriptTab({
     ...GEMINI_FALLBACK_VOICES,
   ];
   const shortWarning = timeline.warnings.find((w) => w.code === 'TOO_SHORT_UNDER_60S');
+  const projectStyle = useMemo(
+    () => normalizeProjectStyleConfig(project.style ?? DEFAULT_PROJECT_STYLE),
+    [project.style],
+  );
+  const resolvedStyles = useMemo(
+    () => resolveProjectStyles(project.script, projectStyle),
+    [project.script, projectStyle],
+  );
 
   const playLineAudio = (fileName: string) => {
     const url = studioApi.audioUrl(project.id, fileName);
@@ -249,7 +272,12 @@ export function ScriptTab({
                   'kich-ban-tron-goi.json',
                   JSON.stringify(
                     {
+                      version: SCRIPT_GUIDE_VERSION,
                       meta: project.script.meta,
+                      style: projectStyle,
+                      ...(project.script.claims && project.script.claims.length > 0
+                        ? { claims: project.script.claims }
+                        : {}),
                       characters: project.characters,
                       backgrounds: project.script.customBackgrounds ?? [],
                       objects: project.script.customObjects ?? [],
@@ -423,6 +451,191 @@ export function ScriptTab({
             </div>
           </div>
         )}
+        {(resolvedStyles.usedLookIds.length > 1 ||
+          resolvedStyles.errors.length > 0 ||
+          resolvedStyles.warnings.some(
+            (w) =>
+              w.code === 'LOOK_SWITCH_MID_SENTENCE' ||
+              w.code === 'EXCESSIVE_LOOK_SWITCHES' ||
+              w.code === 'PACK_CONFLICT',
+          )) && (
+          <div className="p-3 bg-[#0F131C] border border-[#232B3D] rounded-md flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-[#CBD5E1]">
+              <span className="font-semibold text-[#F1F5F9]">Đa Look theo cảnh:</span>
+              <span className="font-mono text-[#93C5FD]">{resolvedStyles.usedLookIds.join(' · ')}</span>
+              <span className="text-[#64748B]">|</span>
+              <span className="font-mono text-[#94A3B8]">
+                {resolvedStyles.lookSwitchCount}/{resolvedStyles.maxRecommendedSwitches} lần đổi Look
+              </span>
+            </div>
+            {resolvedStyles.errors.length > 0 ? (
+              <span className="text-[#FCA5A5] font-medium">
+                {resolvedStyles.errors.length} lỗi Look cần sửa
+              </span>
+            ) : resolvedStyles.warnings.some((w) => w.code === 'LOOK_SWITCH_MID_SENTENCE' || w.code === 'EXCESSIVE_LOOK_SWITCHES') ? (
+              <span className="text-[#FDE68A]">Có cảnh báo chuyển Look</span>
+            ) : (
+              <span className="text-[#4ADE80]">Nhất quán đa Look đạt chuẩn</span>
+            )}
+          </div>
+        )}
+        {/* Nạp nhanh 3 kịch bản mẫu v3.2 (>=60s) theo 3 Combo & Chủ đề khác nhau */}
+        <div className="pt-3 border-t border-[#232B3D] space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-[#F1F5F9]">Kịch bản mẫu v3.2 (≥ 60s · Đa Look)</span>
+            <span className="text-[11px] text-[#94A3B8]">
+              Bấm để nạp thử ngay kèm Combo phong cách & danh sách dữ kiện cần kiểm chứng
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+            {SAMPLE_SCRIPTS_V32.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => {
+                  const nextStyle = normalizeProjectStyleConfig(preset.script.style ?? DEFAULT_PROJECT_STYLE);
+                  onUpdateProject((prev) => ({
+                    ...prev,
+                    style: nextStyle,
+                    settings: syncSettingsWithStyle(prev.settings, nextStyle),
+                    script: preset.script,
+                  }));
+                }}
+                className="text-left p-2.5 rounded-md bg-[#0F131C] hover:bg-[#1B2232] border border-[#232B3D] hover:border-[#3B82F6] transition-colors space-y-0.5"
+              >
+                <div className="text-xs font-semibold text-[#F1F5F9] truncate">{preset.title}</div>
+                <div className="text-[11px] text-[#94A3B8] line-clamp-2">{preset.subtitle}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Danh sách dữ kiện / số liệu cần kiểm chứng (claims[]) */}
+        <div className="pt-3 border-t border-[#232B3D] space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-[#F1F5F9]">Kiểm duyệt dữ kiện & số liệu (claims[])</span>
+              {(() => {
+                const claims = project.script.claims ?? [];
+                const unverified = claims.filter((c) => !c.verified).length;
+                if (claims.length === 0) {
+                  return <span className="text-[11px] text-[#64748B]">Chưa có dữ kiện</span>;
+                }
+                return unverified > 0 ? (
+                  <span className="text-[11px] text-[#FDE68A]">
+                    Còn {unverified}/{claims.length} mục chưa xác minh
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-[#4ADE80]">
+                    Đã xác minh {claims.length}/{claims.length}
+                  </span>
+                );
+              })()}
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateProject((prev) => ({
+                  ...prev,
+                  script: {
+                    ...prev.script,
+                    claims: [
+                      ...(prev.script.claims ?? []),
+                      { text: 'Nhập dữ kiện/số liệu cần đối chiếu nguồn...', source: '', verified: false },
+                    ],
+                  },
+                }))
+              }
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-[#0F131C] hover:bg-[#1E293B] text-[#93C5FD] border border-[#2B354B] rounded"
+            >
+              <Plus className="w-3 h-3" />
+              Thêm dữ kiện
+            </button>
+          </div>
+
+          {(project.script.claims ?? []).length > 0 && (
+            <div className="space-y-2">
+              {(project.script.claims ?? []).map((claim, cIdx) => (
+                <div
+                  key={cIdx}
+                  className="p-2.5 bg-[#0F131C] border border-[#232B3D] rounded-md grid grid-cols-1 md:grid-cols-12 gap-2 items-center text-xs"
+                >
+                  <label className="md:col-span-2 inline-flex items-center gap-1.5 cursor-pointer text-[11px] text-[#CBD5E1]">
+                    <input
+                      type="checkbox"
+                      checked={claim.verified}
+                      onChange={(e) =>
+                        onUpdateProject((prev) => ({
+                          ...prev,
+                          script: {
+                            ...prev.script,
+                            claims: (prev.script.claims ?? []).map((c, idx) =>
+                              idx === cIdx ? { ...c, verified: e.target.checked } : c,
+                            ),
+                          },
+                        }))
+                      }
+                      className="accent-[#22C55E]"
+                    />
+                    <span className={claim.verified ? 'text-[#4ADE80]' : 'text-[#FDE68A]'}>
+                      {claim.verified ? 'Đã kiểm' : 'Chưa kiểm'}
+                    </span>
+                  </label>
+                  <input
+                    value={claim.text}
+                    onChange={(e) =>
+                      onUpdateProject((prev) => ({
+                        ...prev,
+                        script: {
+                          ...prev.script,
+                          claims: (prev.script.claims ?? []).map((c, idx) =>
+                            idx === cIdx ? { ...c, text: e.target.value } : c,
+                          ),
+                        },
+                      }))
+                    }
+                    placeholder="Nội dung khẳng định / số liệu..."
+                    className="md:col-span-5 h-8 px-2.5 bg-[#151A26] border border-[#2B354B] rounded text-[#F1F5F9]"
+                  />
+                  <input
+                    value={claim.source}
+                    onChange={(e) =>
+                      onUpdateProject((prev) => ({
+                        ...prev,
+                        script: {
+                          ...prev.script,
+                          claims: (prev.script.claims ?? []).map((c, idx) =>
+                            idx === cIdx ? { ...c, source: e.target.value } : c,
+                          ),
+                        },
+                      }))
+                    }
+                    placeholder="Nguồn đối chiếu (không tự bịa nguồn)..."
+                    className="md:col-span-4 h-8 px-2.5 bg-[#151A26] border border-[#2B354B] rounded text-[#CBD5E1]"
+                  />
+                  <div className="md:col-span-1 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateProject((prev) => ({
+                          ...prev,
+                          script: {
+                            ...prev.script,
+                            claims: (prev.script.claims ?? []).filter((_, idx) => idx !== cIdx),
+                          },
+                        }))
+                      }
+                      title="Xóa dữ kiện"
+                      className="p-1.5 text-[#64748B] hover:text-[#F87171]"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Danh sách từng cảnh SH001..SH030 */}
@@ -500,6 +713,137 @@ export function ScriptTab({
                     ))}
                   </select>
                 </div>
+
+                {/* Hàng ghi đè phong cách theo cảnh (v3.2): Look / Loại cảnh / Thời tiết / Bong bóng thoại */}
+                {(() => {
+                  const inferredType = inferSceneType({ ...shot, sceneType: undefined });
+                  const shotIssues = [...resolvedStyles.errors, ...resolvedStyles.warnings].filter(
+                    (w) => w.shotId === shot.id,
+                  );
+                  const primaryLookName =
+                    defaultStyleRegistry.getManifest(projectStyle.primaryLook)?.name ?? projectStyle.primaryLook;
+                  const lookOutOfBounds =
+                    Boolean(shot.look) && !projectStyle.allowedLooks.includes(shot.look!);
+
+                  return (
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+                        <select
+                          value={shot.look ?? ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            updateShot(sIdx, (s) => {
+                              if (!val) {
+                                const { look: _removed, ...rest } = s;
+                                return rest;
+                              }
+                              return { ...s, look: val };
+                            });
+                          }}
+                          className="w-full min-w-0 h-9 px-2.5 bg-[#0F131C] border border-[#2B354B] rounded text-[#E2E8F0]"
+                        >
+                          <option value="">Look: Theo dự án ({primaryLookName})</option>
+                          {projectStyle.allowedLooks.map((lookId) => {
+                            const manifest = defaultStyleRegistry.getManifest(lookId);
+                            return (
+                              <option key={lookId} value={lookId}>
+                                Look: {manifest?.name ?? lookId}
+                              </option>
+                            );
+                          })}
+                          {lookOutOfBounds && shot.look && (
+                            <option value={shot.look}>Look: {shot.look} (ngoài danh sách cho phép)</option>
+                          )}
+                        </select>
+
+                        <select
+                          value={shot.sceneType ?? ''}
+                          onChange={(e) => {
+                            const val = e.target.value as SceneType | '';
+                            updateShot(sIdx, (s) => {
+                              if (!val) {
+                                const { sceneType: _removed, ...rest } = s;
+                                return rest;
+                              }
+                              return { ...s, sceneType: val };
+                            });
+                          }}
+                          className="w-full min-w-0 h-9 px-2.5 bg-[#0F131C] border border-[#2B354B] rounded text-[#E2E8F0]"
+                        >
+                          <option value="">Loại cảnh: Tự động ({SCENE_TYPE_LABELS[inferredType]})</option>
+                          {SceneTypeSchema.options.map((st) => (
+                            <option key={st} value={st}>
+                              Loại cảnh: {SCENE_TYPE_LABELS[st]}
+                            </option>
+                          ))}
+                        </select>
+
+                        <select
+                          value={shot.weather ?? 'none'}
+                          onChange={(e) => {
+                            const val = e.target.value as WeatherFx;
+                            updateShot(sIdx, (s) => ({
+                              ...s,
+                              weather: val === 'none' ? undefined : val,
+                            }));
+                          }}
+                          className="w-full min-w-0 h-9 px-2.5 bg-[#0F131C] border border-[#2B354B] rounded text-[#E2E8F0]"
+                        >
+                          {WeatherFxSchema.options.map((wf) => (
+                            <option key={wf} value={wf}>
+                              Thời tiết: {WEATHER_FX_LABELS[wf]}
+                            </option>
+                          ))}
+                        </select>
+
+                        <select
+                          value={shot.showSpeechBubble === false ? 'hide' : 'show'}
+                          onChange={(e) => {
+                            const hide = e.target.value === 'hide';
+                            updateShot(sIdx, (s) => ({
+                              ...s,
+                              showSpeechBubble: hide ? false : true,
+                            }));
+                          }}
+                          className="w-full min-w-0 h-9 px-2.5 bg-[#0F131C] border border-[#2B354B] rounded text-[#E2E8F0]"
+                        >
+                          <option value="show">Bong bóng thoại: Hiển thị</option>
+                          <option value="hide">Bong bóng thoại: Ẩn (ưu tiên phụ đề)</option>
+                        </select>
+                      </div>
+
+                      {(() => {
+                        const resolvedShot = resolvedStyles.shots[sIdx];
+                        if (!resolvedShot?.isLookSwitch) return null;
+                        const prevName =
+                          defaultStyleRegistry.getManifest(resolvedShot.prevLookId ?? '')?.name ??
+                          resolvedShot.prevLookId;
+                        const currName = resolvedShot.lookAdapter.manifest.name;
+                        const autoUpgraded = shot.transition === 'cut' && resolvedShot.effectiveTransition !== 'cut';
+                        return (
+                          <div className="px-3 py-1.5 bg-[#0F131C] border border-[#2B354B] rounded text-[11px] text-[#CBD5E1] flex flex-wrap items-center justify-between gap-2">
+                            <span>
+                              Chuyển Look: <strong className="text-[#94A3B8]">{prevName}</strong> →{' '}
+                              <strong className="text-[#93C5FD]">{currName}</strong>
+                            </span>
+                            <span className="font-mono text-[#94A3B8]">
+                              Chuyển cảnh: {TRANSITION_LABELS[resolvedShot.effectiveTransition]}
+                              {autoUpgraded ? ' (tự nâng từ Cắt thẳng)' : ''}
+                            </span>
+                          </div>
+                        );
+                      })()}
+
+                      {shotIssues.length > 0 && (
+                        <div className="px-3 py-2 bg-[#291D0B] border border-[#854D0E] rounded text-[11px] text-[#FDE68A] space-y-0.5">
+                          {shotIssues.map((iss, i) => (
+                            <div key={`${iss.code}-${i}`}>{iss.message}</div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Chế độ nhân vật & Chọn đồ họa giải thích nguyên lý chia 2 cột đều */}

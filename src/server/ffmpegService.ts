@@ -3,15 +3,21 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { createPrng, hashStringToSeed } from '../shared/prng';
 import {
+  mixProjectAudioPcm48k,
+  SHARED_AUDIO_SAMPLE_RATE,
+  type DuckingQaMetrics,
+  type VoiceClipInput,
+} from '../shared/audio';
+import {
+  DEFAULT_PROJECT_STYLE,
   QaReportSchema,
   type Project,
   type QaReport,
   type Timeline,
 } from '../shared/schemas';
 import { buildSrt } from '../shared/timeline';
-import { encodePcm16ToWav } from '../shared/wav';
+import { buildExtendedQaChecks, resolveProjectStyles } from '../styles';
 import { ensureProjectDirs, resolveInside, writeFileAtomic } from './projectStore';
 
 const execFileAsync = promisify(execFile);
@@ -63,64 +69,6 @@ export async function detectCapabilities(): Promise<SystemCapabilities> {
     serverLocalTtsConfigured: Boolean(process.env.VIENEU_TTS_URL?.trim()),
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
   };
-}
-
-/** Tạo nhạc nền không bản quyền bằng tổng hợp sóng âm tất định (48kHz PCM WAV) */
-function buildProceduralMusicWav(musicId: string, durationMs: number, seed: number): Buffer {
-  const sampleRate = 48000;
-  const totalSamples = Math.max(sampleRate, Math.round((durationMs / 1000) * sampleRate));
-  const samples = new Int16Array(totalSamples);
-  const rng = createPrng(hashStringToSeed(`${musicId}:${seed}`));
-
-  const progressions: Record<string, number[][]> = {
-    'lofi-daily': [
-      [261.63, 329.63, 392.0],
-      [220.0, 261.63, 329.63],
-      [174.61, 220.0, 261.63],
-      [196.0, 246.94, 293.66],
-    ],
-    'upbeat-story': [
-      [293.66, 369.99, 440.0],
-      [246.94, 293.66, 369.99],
-      [196.0, 246.94, 293.66],
-      [220.0, 277.18, 329.63],
-    ],
-    'calm-finance': [
-      [220.0, 261.63, 329.63],
-      [174.61, 220.0, 261.63],
-      [261.63, 329.63, 392.0],
-      [196.0, 246.94, 293.66],
-    ],
-  };
-
-  const chords = progressions[musicId] ?? progressions['lofi-daily']!;
-  const bpm = musicId === 'upbeat-story' ? 112 : musicId === 'calm-finance' ? 78 : 88;
-  const barSec = (60 / bpm) * 4;
-  const fadeSamples = Math.min(totalSamples / 4, sampleRate * 1.2);
-  const jitter = rng.range(0.998, 1.002);
-
-  for (let i = 0; i < totalSamples; i += 1) {
-    const t = i / sampleRate;
-    const chord = chords[Math.floor(t / barSec) % chords.length]!;
-    const beatPhase = (t % (60 / bpm)) / (60 / bpm);
-    const env = Math.exp(-beatPhase * 2.2) * 0.6 + 0.4;
-    let val = 0;
-    for (const freq of chord) {
-      val += Math.sin(2 * Math.PI * freq * jitter * t) * 0.14;
-    }
-    // Âm bass ấm nhẹ
-    val += Math.sin(2 * Math.PI * (chord[0]! / 2) * t) * 0.18 * env;
-
-    // Fade in / fade out mượt
-    let fade = 1;
-    if (i < fadeSamples) fade = i / fadeSamples;
-    else if (i > totalSamples - fadeSamples) fade = Math.max(0, (totalSamples - i) / fadeSamples);
-
-    const clamped = Math.max(-0.85, Math.min(0.85, val * fade));
-    samples[i] = Math.round(clamped * 28000);
-  }
-
-  return Buffer.from(encodePcm16ToWav(samples, sampleRate));
 }
 
 interface ActiveExportSession {
@@ -265,80 +213,61 @@ export async function finishFfmpegExportSession(params: {
     }
 
     const { audioDir, outDir } = ensureProjectDirs(params.project.id);
+    const rawMixPath = resolveInside(outDir, `.tmp-${session.jobId}-raw-mix.wav`);
     const mixedAudioPath = resolveInside(outDir, `.tmp-${session.jobId}-mix.wav`);
-    const musicPath = resolveInside(outDir, `.tmp-${session.jobId}-music.wav`);
 
     // 1. Ghi phụ đề .srt khớp Timeline
     const srtContent = buildSrt(params.timeline, params.project.characters);
     writeFileAtomic(session.srtPath, srtContent);
 
-    // 2. Gom các tệp WAV thoại có sẵn đặt đúng mốc startMs ở 48kHz
-    const voiceClips: Array<{ filePath: string; startMs: number }> = [];
+    // 2. Gom toàn bộ tệp WAV thoại và trộn bằng bộ trộn dùng chung 48kHz (Voice + Nhạc auto-ducking + SFX)
+    const voiceClips: VoiceClipInput[] = [];
     for (const shot of params.timeline.shots) {
       for (const line of shot.lines) {
         const meta = params.project.audioMap[line.key];
         if (!meta) continue;
         const p = resolveInside(audioDir, meta.fileName);
         if (fs.existsSync(p)) {
-          voiceClips.push({ filePath: p, startMs: line.startMs });
+          voiceClips.push({ startMs: line.startMs, wavBytes: new Uint8Array(fs.readFileSync(p)) });
         }
       }
     }
+
+    const projectStyle = params.project.style ?? DEFAULT_PROJECT_STYLE;
+    const resolvedStyles = resolveProjectStyles(params.project.script, projectStyle);
+    const musicPackId =
+      params.project.settings.musicId === 'none'
+        ? 'none'
+        : (projectStyle.music?.pack ?? params.project.settings.musicId);
+
+    const mixed = mixProjectAudioPcm48k({
+      script: params.project.script,
+      timeline: params.timeline,
+      voiceClips,
+      musicPackId,
+      musicVolume: params.project.settings.musicVolume,
+      musicSeed: projectStyle.music?.seed ?? params.project.script.meta.seed,
+      sfxEnabled: Boolean(projectStyle.sfx),
+      resolvedShots: resolvedStyles.shots,
+      sampleRate: SHARED_AUDIO_SAMPLE_RATE,
+    });
 
     const totalSec = (params.timeline.totalDurationMs / 1000).toFixed(3);
-    const hasMusic = params.project.settings.musicId !== 'none' && params.project.settings.musicVolume > 0.01;
-    if (hasMusic) {
-      const musicWav = buildProceduralMusicWav(
-        params.project.settings.musicId,
-        params.timeline.totalDurationMs,
-        params.project.script.meta.seed,
-      );
-      writeFileAtomic(musicPath, musicWav);
-    }
-
-    let hasFinalAudio = false;
-    if (voiceClips.length > 0 || hasMusic) {
-      const ffArgs: string[] = ['-y', '-f', 'lavfi', '-i', `anullsrc=r=48000:cl=stereo:d=${totalSec}`];
-      const filterParts: string[] = ['[0:a]atrim=duration=' + totalSec + '[base]'];
-      const voiceLabels: string[] = ['[base]'];
-
-      voiceClips.forEach((clip, idx) => {
-        ffArgs.push('-i', clip.filePath);
-        const inputIdx = idx + 1;
-        const delayMs = Math.max(0, Math.round(clip.startMs));
-        filterParts.push(
-          `[${inputIdx}:a]aresample=48000,aformat=channel_layouts=stereo,adelay=${delayMs}|${delayMs}[v${idx}]`,
-        );
-        voiceLabels.push(`[v${idx}]`);
-      });
-
+    const hasFinalAudio = mixed.hasVoice || mixed.hasMusic || mixed.sfxEvents.length > 0;
+    if (hasFinalAudio) {
+      writeFileAtomic(rawMixPath, Buffer.from(mixed.wavBytes));
       const targetLufs = params.project.settings.loudnessTargetLufs;
-      if (hasMusic) {
-        const musicIdx = voiceClips.length + 1;
-        ffArgs.push('-i', musicPath);
-        const vol = params.project.settings.musicVolume.toFixed(2);
-        if (voiceClips.length > 0) {
-          filterParts.push(
-            `${voiceLabels.join('')}amix=inputs=${voiceLabels.length}:normalize=0:duration=first[voice]`,
-            `[voice]asplit=2[vmain][vsc]`,
-            `[${musicIdx}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${vol},atrim=duration=${totalSec}[mus]`,
-            `[mus][vsc]sidechaincompress=threshold=0.03:ratio=5:attack=40:release=320[musduck]`,
-            `[vmain][musduck]amix=inputs=2:normalize=0:duration=first,loudnorm=I=${targetLufs}:TP=-1.5:LRA=11[outa]`,
-          );
-        } else {
-          filterParts.push(
-            `[${musicIdx}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${vol},atrim=duration=${totalSec},loudnorm=I=${targetLufs}:TP=-1.5:LRA=11[outa]`,
-          );
-        }
-      } else {
-        filterParts.push(
-          `${voiceLabels.join('')}amix=inputs=${voiceLabels.length}:normalize=0:duration=first,loudnorm=I=${targetLufs}:TP=-1.5:LRA=11[outa]`,
-        );
-      }
-
-      ffArgs.push('-filter_complex', filterParts.join(';'), '-map', '[outa]', '-t', totalSec, mixedAudioPath);
-      await execFileAsync(getFfmpegBin(), ffArgs, { timeout: 120000 });
-      hasFinalAudio = true;
+      await execFileAsync(
+        getFfmpegBin(),
+        [
+          '-y',
+          '-i', rawMixPath,
+          '-af', `aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=${targetLufs}:TP=-1.5:LRA=11`,
+          '-t', totalSec,
+          mixedAudioPath,
+        ],
+        { timeout: 120000 },
+      );
     }
 
     // 3. Mux video + audio thành MP4 hoàn chỉnh
@@ -362,13 +291,14 @@ export async function finishFfmpegExportSession(params: {
     }
 
     // Dọn tệp tạm
-    [session.tempVideoPath, mixedAudioPath, musicPath].forEach((f) => {
+    [session.tempVideoPath, rawMixPath, mixedAudioPath].forEach((f) => {
       if (fs.existsSync(f)) fs.rmSync(f, { force: true });
     });
 
     // 4. Chạy ffprobe kiểm tra thực tế chất lượng xuất bản (QA Report)
     const qaReport = await runQaProbe({
-      projectId: params.project.id,
+      project: params.project,
+      timeline: params.timeline,
       videoPath: session.finalVideoPath,
       srtFileName: path.basename(session.srtPath),
       expectedWidth: session.width,
@@ -377,6 +307,7 @@ export async function finishFfmpegExportSession(params: {
       expectedDurationMs: params.timeline.totalDurationMs,
       overflowWarnings: params.overflowWarnings,
       hasAudioFallback: hasFinalAudio,
+      duckingMetrics: mixed.duckingMetrics,
     });
 
     const qaPath = resolveInside(outDir, `${path.basename(session.finalVideoPath, '.mp4')}-qa.json`);
@@ -393,7 +324,8 @@ export async function finishFfmpegExportSession(params: {
 }
 
 async function runQaProbe(params: {
-  projectId: string;
+  project: Project;
+  timeline: Timeline;
   videoPath: string;
   srtFileName: string;
   expectedWidth: number;
@@ -402,6 +334,7 @@ async function runQaProbe(params: {
   expectedDurationMs: number;
   overflowWarnings: number;
   hasAudioFallback: boolean;
+  duckingMetrics: DuckingQaMetrics;
 }): Promise<QaReport> {
   const stat = fs.statSync(params.videoPath);
   let width = params.expectedWidth;
@@ -467,17 +400,29 @@ async function runQaProbe(params: {
       expected: 'Có âm thanh AAC 48kHz',
     },
     {
+      id: 'audio-ducking',
+      label: 'Tự giảm nhạc nền khi thoại (auto-ducking)',
+      passed: params.duckingMetrics.duckingPassed,
+      actual: `${params.duckingMetrics.duckingDeltaDb} dB`,
+      expected: '≤ -6.0 dB khi có lời thoại',
+    },
+    {
       id: 'overflow',
       label: 'Cảnh báo tràn khung chữ',
       passed: params.overflowWarnings === 0,
       actual: `${params.overflowWarnings} lỗi tràn`,
       expected: '0 lỗi tràn',
     },
+    ...buildExtendedQaChecks(
+      params.project.script,
+      params.timeline,
+      resolveProjectStyles(params.project.script, params.project.style ?? DEFAULT_PROJECT_STYLE),
+    ),
   ];
 
   return QaReportSchema.parse({
     generatedAt: new Date().toISOString(),
-    projectId: params.projectId,
+    projectId: params.project.id,
     passed: checks.every((c) => c.passed),
     outputFile: path.basename(params.videoPath),
     srtFile: params.srtFileName,

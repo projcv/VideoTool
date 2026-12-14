@@ -7,7 +7,14 @@ import type { z } from 'zod';
 import { buildBackgroundLayer } from './backgrounds';
 import { buildExplainerGraphic } from './explainer';
 import { buildPropView } from './props';
-import type { Pose, ShotCharacterPlacement, ShotPropPlacement } from '../shared/schemas';
+import type { Pose, ShotCharacterPlacement, ShotPropPlacement, TimelineWord } from '../shared/schemas';
+import type { StyleResourceCache } from '../styles/cache';
+import { computeCameraTransform } from '../styles/cameras';
+import { buildKaraokeCaptionContainer } from '../styles/captions';
+import { buildWeatherFxLayer } from '../styles/fx/weather';
+import { buildPaintedDepthStageLayers } from '../styles/looks/paintedDepth';
+import { applyTransitionEffect } from '../styles/transitions';
+import type { ResolvedShotStyle } from '../styles/types';
 
 export const STAGE_W = 1080;
 export const STAGE_H = 1920;
@@ -29,6 +36,12 @@ export interface ComposeSceneOptions {
   captionStyle: z.infer<typeof CaptionStyleSchema>;
   showShotCodeHud: boolean;
   seed: number;
+  frameIndex?: number;
+  viewportWidth?: number;
+  viewportHeight?: number;
+  styleCache?: StyleResourceCache;
+  resolvedShotStyle?: ResolvedShotStyle;
+  resolvedShotStylesById?: ReadonlyMap<string, ResolvedShotStyle>;
 }
 
 export interface ComposeResult {
@@ -411,11 +424,24 @@ function buildSpeechBubble(params: {
   return { container, overflow };
 }
 
-/** Vẽ phụ đề tiếng Việt nằm chắc chắn bên trên vùng an toàn 20% đáy */
+/** Vẽ phụ đề tiếng Việt nằm chắc chắn bên trên vùng an toàn 20% đáy (hỗ trợ karaoke từng từ) */
 function buildCaptionLayer(
   text: string,
   stylePreset: z.infer<typeof CaptionStyleSchema>,
+  words?: readonly TimelineWord[],
+  timeMs = 0,
 ): { container: Container; overflow: boolean } {
+  if (stylePreset === 'karaoke' && words && words.length > 0) {
+    return buildKaraokeCaptionContainer({
+      text,
+      words,
+      timeMs,
+      stylePreset,
+      stageWidth: STAGE_W,
+      safeBottom: SAFE_BOTTOM,
+    });
+  }
+
   const container = new Container();
   const maxW = 920;
 
@@ -423,13 +449,31 @@ function buildCaptionLayer(
   let capText: Text | null = null;
   let overflow = false;
 
+  const isPaperTag = stylePreset === 'paper-tag';
+  const isMathPlate = stylePreset === 'math-plate';
+  const isKaraoke = stylePreset === 'karaoke';
+
   while (fontSize >= 28) {
     const textStyle = new TextStyle({
-      fontFamily: 'Be Vietnam Pro, Plus Jakarta Sans, sans-serif',
+      fontFamily: isMathPlate
+        ? 'Noto Serif, Georgia, Be Vietnam Pro, serif'
+        : 'Be Vietnam Pro, Plus Jakarta Sans, sans-serif',
       fontSize,
       fontWeight: '800',
-      fill: stylePreset === 'bold-outline' ? 0xfef08a : 0xffffff,
-      stroke: stylePreset === 'bold-outline' ? { color: 0x0f172a, width: 9, join: 'round' } : undefined,
+      fill:
+        stylePreset === 'bold-outline'
+          ? 0xfef08a
+          : isPaperTag
+            ? 0x1e293b
+            : isKaraoke
+              ? 0xfde047
+              : 0xffffff,
+      stroke:
+        stylePreset === 'bold-outline'
+          ? { color: 0x0f172a, width: 9, join: 'round' }
+          : isKaraoke
+            ? { color: 0x0b0e14, width: 10, join: 'round' }
+            : undefined,
       wordWrap: true,
       wordWrapWidth: maxW - 48,
       align: 'center',
@@ -450,12 +494,29 @@ function buildCaptionLayer(
   const centerX = STAGE_W / 2;
   const boxY = SAFE_BOTTOM - boxH - 18;
 
-  if (stylePreset !== 'bold-outline') {
+  if (stylePreset === 'classic-box' || stylePreset === 'minimal-bar') {
     const bg = new Graphics();
     bg.roundRect(centerX - boxW / 2, boxY, boxW, boxH, stylePreset === 'classic-box' ? 18 : 8).fill({
       color: 0x0b0e14,
       alpha: stylePreset === 'classic-box' ? 0.84 : 0.68,
     });
+    container.addChild(bg);
+  } else if (isPaperTag) {
+    const bg = new Graphics();
+    bg.roundRect(centerX - boxW / 2 + 6, boxY + 8, boxW, boxH, 10).fill({ color: 0x0f172a, alpha: 0.28 });
+    bg.roundRect(centerX - boxW / 2, boxY, boxW, boxH, 10)
+      .fill({ color: 0xfaf3e0, alpha: 0.96 })
+      .stroke({ width: 4, color: 0x334155 });
+    container.addChild(bg);
+  } else if (isMathPlate) {
+    const bg = new Graphics();
+    bg.roundRect(centerX - boxW / 2, boxY, boxW, boxH, 10)
+      .fill({ color: 0x0e0e10, alpha: 0.9 })
+      .stroke({ width: 3, color: 0x29abca, alpha: 0.9 });
+    container.addChild(bg);
+  } else if (isKaraoke) {
+    const bg = new Graphics();
+    bg.roundRect(centerX - boxW / 2, boxY, boxW, boxH, 20).fill({ color: 0x0b0e14, alpha: 0.62 });
     container.addChild(bg);
   }
 
@@ -473,6 +534,10 @@ export function composeSceneOnStage(
   state: ResolvedSceneState,
   options: ComposeSceneOptions,
 ): ComposeResult {
+  // Gỡ an toàn filter tái sử dụng khỏi cây hiển thị trước khi destroy để bảo toàn StyleResourceCache
+  if (options.styleCache) {
+    options.styleCache.detachFiltersFromTree(stage);
+  }
   // Dọn sạch cây hiển thị cũ trước khi dựng khung mới (không tích lũy trạng thái theo tick)
   const oldChildren = stage.removeChildren();
   for (const child of oldChildren) {
@@ -556,54 +621,117 @@ export function composeSceneOnStage(
   // Lớp 4: Foreground Props
   world.addChild(fgPropsLayer);
 
-  // Tính toán Camera thuần theo shotProgress + seeded PRNG cho shake
-  const p = state.shotProgress;
-  let camScale = 1;
-  let camX = 0;
-  let camY = 0;
+  // Giải mã thông tin phong cách cảnh trước để dùng đồng bộ cho Camera, Look & Chuyển cảnh liên-look
+  const resolvedShot =
+    options.resolvedShotStyle ?? options.resolvedShotStylesById?.get(state.shot.id);
+  const activeLook = resolvedShot?.lookAdapter;
 
-  switch (state.camera) {
-    case 'zoom-in':
-      camScale = 1 + 0.08 * p;
-      break;
-    case 'zoom-out':
-      camScale = 1.08 - 0.08 * p;
-      break;
-    case 'pan-left':
-      camScale = 1.06;
-      camX = 28 - 56 * p;
-      break;
-    case 'pan-right':
-      camScale = 1.06;
-      camX = -28 + 56 * p;
-      break;
-    case 'shake': {
-      camScale = 1.04;
-      const bucket = Math.floor(state.shotLocalTimeMs / 45);
-      const shakeRng = createPrng(hashStringToSeed(`${options.seed}:${state.shot.id}:${bucket}`));
-      const damp = Math.max(0.25, 1 - p * 0.7);
-      camX = shakeRng.range(-10, 10) * damp;
-      camY = shakeRng.range(-8, 8) * damp;
-      break;
-    }
-    default:
-      break;
-  }
+  // Tính toán Camera thuần theo shotProgress + gói camera + seeded PRNG (classic giữ nguyên 100% v3.1)
+  const { camX, camY, camScale, camRotation } = computeCameraTransform({
+    camera: state.camera,
+    cameraPackId: resolvedShot?.cameraPackId,
+    shotProgress: state.shotProgress,
+    shotLocalTimeMs: state.shotLocalTimeMs,
+    seed: options.seed,
+    shotId: state.shot.id,
+  });
 
   world.pivot.set(STAGE_W / 2, STAGE_H / 2);
   world.position.set(STAGE_W / 2 + camX, STAGE_H / 2 + camY);
   world.scale.set(camScale);
+  if (camRotation !== 0) {
+    world.rotation = camRotation;
+  }
 
-  // Chuyển cảnh (Transition) nằm ở 350ms đầu cảnh
-  let alpha = 1;
-  const tr = easeOutCubic(state.transitionProgress);
-  if (state.transition === 'fade') {
-    alpha = tr;
-    world.alpha = alpha;
-  } else if (state.transition === 'slide') {
-    world.x += (1 - tr) * 180;
-    alpha = 0.35 + 0.65 * tr;
-    world.alpha = alpha;
+  const effectiveTransition = resolvedShot?.effectiveTransition ?? state.transition;
+  const frameIndex = options.frameIndex ?? Math.round((state.timeMs * 30) / 1000);
+  const frameStyleCtx = activeLook
+    ? {
+        lookId: activeLook.manifest.id,
+        sceneType: resolvedShot!.sceneType,
+        frameIndex,
+        boilStep: Math.floor(frameIndex / 2),
+        timeMs: state.timeMs,
+        shotLocalTimeMs: state.shotLocalTimeMs,
+        shotDurationMs: state.timelineShot.durationMs,
+        seed: options.seed,
+        stageWidth: options.viewportWidth ?? STAGE_W,
+        stageHeight: options.viewportHeight ?? STAGE_H,
+        cache: options.styleCache,
+      }
+    : undefined;
+
+  const drawStyleCtx = frameStyleCtx ? activeLook?.getDrawContext?.(frameStyleCtx) : undefined;
+  if (drawStyleCtx?.dropShadow) {
+    // Bóng đổ cắt giấy tinh tế đặt ngay dưới chân nhân vật cho phong cách paper-cut (classic bỏ qua 100%)
+    const paperShadows = new Graphics();
+    for (const chState of state.characters) {
+      const trChar = computeCharacterTransform(
+        chState.placement,
+        chState.pose,
+        state.shotLocalTimeMs,
+        state.timelineShot.durationMs,
+      );
+      paperShadows
+        .ellipse(
+          trChar.x + drawStyleCtx.dropShadow.offsetX,
+          trChar.y + drawStyleCtx.dropShadow.offsetY,
+          84 * trChar.scale,
+          20 * trChar.scale,
+        )
+        .fill({ color: drawStyleCtx.dropShadow.color, alpha: drawStyleCtx.dropShadow.alpha });
+    }
+    world.addChildAt(paperShadows, Math.min(2, world.children.length));
+  }
+
+  if (drawStyleCtx?.paperRimWidth && drawStyleCtx.paperRimColor !== undefined) {
+    // Khung giấy cắt mảnh bao viền toàn cảnh tạo chiều sâu hộp giấy thủ công
+    const paperFrame = new Graphics();
+    const rim = drawStyleCtx.paperRimWidth;
+    paperFrame
+      .rect(rim / 2, rim / 2, STAGE_W - rim, STAGE_H - rim)
+      .stroke({ width: rim, color: drawStyleCtx.paperRimColor, alpha: 0.72 });
+    world.addChild(paperFrame);
+  }
+
+  if (activeLook?.manifest.id === 'painted-depth') {
+    // Tầng 3 (2.5D): Tách parallax nhiều lớp theo chuyển động máy quay + sàn phối cảnh + bụi sáng đèn ấm
+    bgLayer.x = -camX * 0.45;
+    bgLayer.y = -camY * 0.35;
+    midPropsLayer.x = -camX * 0.18;
+    fgPropsLayer.x = camX * 0.22;
+    fgPropsLayer.y = camY * 0.15;
+
+    const { floorAndHaze, lightMotes } = buildPaintedDepthStageLayers({
+      stageWidth: STAGE_W,
+      stageHeight: STAGE_H,
+      timeMs: state.timeMs,
+      seed: options.seed,
+      shotId: state.shot.id,
+    });
+    floorAndHaze.x = -camX * 0.25;
+    world.addChildAt(floorAndHaze, Math.min(1, world.children.length));
+    world.addChild(lightMotes);
+  }
+
+  // Lớp 4.2: Hiệu ứng thời tiết & môi trường tất định theo cảnh (mặc định 'none' -> bỏ qua 100%)
+  const activeWeather = resolvedShot?.weather ?? state.shot.weather ?? 'none';
+  if (activeWeather !== 'none') {
+    const weatherLayer = buildWeatherFxLayer({
+      weather: activeWeather,
+      stageWidth: STAGE_W,
+      stageHeight: STAGE_H,
+      timeMs: state.timeMs,
+      seed: options.seed,
+      shotId: state.shot.id,
+    });
+    if (weatherLayer) {
+      world.addChild(weatherLayer);
+    }
+  }
+
+  if (activeLook?.applyWorldPostProcess && frameStyleCtx) {
+    activeLook.applyWorldPostProcess(world, frameStyleCtx);
   }
 
   // Lớp 4.5: Đồ họa giải thích nguyên lý (biểu đồ, sơ đồ luồng, bộ đếm, so sánh) trong vùng an toàn
@@ -615,12 +743,17 @@ export function composeSceneOnStage(
       shotLocalTimeMs: state.shotLocalTimeMs,
       shotDurationMs: state.timelineShot.durationMs,
       hasCharacters,
+      theme: activeLook?.explainerTheme,
     });
     stage.addChild(explainerNode);
   }
 
-  // Lớp 5: Speech Bubbles (cố định trong khung nhìn an toàn)
-  if (state.activeLine) {
+  // Lớp 5: Speech Bubbles (cố định trong khung nhìn an toàn; tôn trọng cờ showSpeechBubble theo cảnh)
+  const shouldShowBubble =
+    resolvedShot !== undefined
+      ? resolvedShot.showSpeechBubble
+      : (state.shot.showSpeechBubble ?? true);
+  if (state.activeLine && shouldShowBubble) {
     const bubble = buildSpeechBubble({
       speakerName: activeSpeakerName || state.activeLine.speaker,
       text: state.activeLine.text,
@@ -634,12 +767,31 @@ export function composeSceneOnStage(
     stage.addChild(bubble.container);
   }
 
-  // Lớp 6: Captions (Phụ đề nhúng tiếng Việt)
+  // Lớp 6: Captions (Phụ đề nhúng tiếng Việt + Karaoke từng từ)
   if (options.captionsEnabled && state.activeLine) {
-    const cap = buildCaptionLayer(state.activeLine.text, options.captionStyle);
+    const cap = buildCaptionLayer(
+      state.activeLine.text,
+      options.captionStyle,
+      state.activeLine.words,
+      state.timeMs,
+    );
     if (cap.overflow) overflowCount += 1;
     stage.addChild(cap.container);
   }
+
+  // Lớp 6.5: Chuyển cảnh (bao gồm 3 chuyển cảnh liên-look: paper-wipe, color-flash, whip-pan + wipe; cut/fade/slide giữ nguyên v3.1)
+  const transitionResult = applyTransitionEffect(stage, world, {
+    transition: effectiveTransition,
+    shotIndex: state.timelineShot.index,
+    shotLocalTimeMs: state.shotLocalTimeMs,
+    legacyTransitionProgress: state.transitionProgress,
+    stageWidth: STAGE_W,
+    stageHeight: STAGE_H,
+    seed: options.seed,
+    shotId: state.shot.id,
+    accentHex: resolvedShot?.transitionAccentHex,
+  });
+  const alpha = transitionResult.alpha;
 
   // Lớp 7: HUD mã cảnh (SH001...) + lưới vùng an toàn nếu bật
   if (options.showShotCodeHud) {

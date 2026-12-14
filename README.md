@@ -1,62 +1,33 @@
 # Cartoon Studio (RenderVideoTool)
 
-Công cụ sản xuất tự động video hoạt hình & giải thích nguyên lý dạng dọc **9:16 (1080×1920, 30 fps)** bằng tiếng Việt. Ứng dụng kết hợp **Gemini AI** (viết kịch bản có kiểm duyệt schema), **VieNeu-TTS Local** (tự động dự phòng Gemini TTS), engine dựng cảnh 2D tất định **PixiJS v8** (khẩu hình RMS, chuyển động nhân vật, đạo cụ động, bảng biểu giải thích nguyên lý) và xuất video **MP4 / WebM** kèm báo cáo QA & phụ đề `.srt`.
+Công cụ sản xuất video hoạt hình & giải thích nguyên lý dạng dọc **9:16 (1080×1920, 30 fps)** bằng tiếng Việt hoàn toàn **tất định (deterministic)**. Phiên bản **v3.2** tích hợp hệ sinh thái **Style Pack đa Look** (6 phong cách hình ảnh từ Tầng 0 đến Tầng 3), **âm thanh 48kHz dùng chung có auto-ducking & SFX**, **phụ đề Karaoke tiếng Việt từng từ**, **16 bối cảnh (gồm 7 bối cảnh Việt Nam chuyên biệt)**, **6 hiệu ứng thời tiết** và **hệ thống QA mở rộng**.
 
 ---
 
-## Tính năng chính
+## Tính năng chính (v3.2)
 
-1. **Tab Dự án & Pipeline 1 chạm**
-   - Quản lý nhiều dự án, hỗ trợ hàng đợi sản xuất hàng loạt (Batch Queue).
-   - Thiết lập số cảnh mục tiêu từ **5 đến 30 cảnh** mỗi video.
-   - Chạy tự động chuỗi bước: *Viết kịch bản → Tạo nhân vật → Tổng hợp giọng đọc TTS → Dựng timeline & đồng bộ khẩu hình → Sẵn sàng xuất video*.
-   - Cấu hình trực tiếp địa chỉ **VieNeu-TTS FastAPI Local**, chọn model Gemini và bật/tắt dự phòng Gemini TTS.
+1. **Tab Tạo video & Studio Phong cách (`StyleStudioPanel`)**
+   - Chọn nhanh **4 Combo phong cách 1-chạm** hoặc tự phối **6 Look** (`classic`, `paper-cut`, `diagram-math`, `riso`, `painted-depth`, `crosshatch`), **9 chủ đề nội dung**, **5 công thức kể chuyện**, **4 gói Camera**, **6 kiểu phụ đề**, **5 sắc thái nhạc nền** và **SFX tự động**.
+   - Xem trước ảnh thu nhỏ render bằng chính engine PixiJS v8 và cảnh báo xung đột gói tức thì.
+   - Xuất tệp yêu cầu `.txt` chuẩn v3.2 và chạy pipeline 1-chạm từ JSON tới video hoàn chỉnh.
 
-2. **Tab Kịch bản (hỗ trợ tối đa 30 cảnh)**
-   - Tạo kịch bản tự động bằng Gemini theo chủ đề và số cảnh mục tiêu, có kiểm tra cấu trúc bằng **Zod** và tự sửa lỗi JSON.
-   - Chỉnh sửa chi tiết từng cảnh: bối cảnh dựng sẵn (`studio-board`, văn phòng, quán cà phê, phòng ngủ, đường phố, nhà bếp, công viên...), góc máy, hiệu ứng chuyển cảnh.
-   - Hỗ trợ **cảnh giải thích nguyên lý (0 nhân vật — chỉ thuyết minh)**, các **đồ họa giải thích động** (`counter`, `bar-chart`, `flow-steps`, `compare`) và **đạo cụ chuyển động** (`float`, `spin`, `bounce`, `pulse`, `move-to`).
-   - Tổng hợp giọng đọc cho từng câu thoại hoặc toàn bộ kịch bản ngay trên giao diện.
+2. **Tab Kịch bản (v3.2 · tối đa 30 cảnh)**
+   - Nạp nhanh **3 kịch bản mẫu v3.2 ≥ 60 giây** (đa Look, có sẵn `claims[]`, chuyển cảnh liên-look và SFX).
+   - Chỉnh chi tiết từng cảnh: **16 bối cảnh dựng sẵn** (gồm 7 bối cảnh Việt Nam: nhà cấp 4, chợ quê, trà đá vỉa hè, công trường, cánh đồng lúa, phố cổ, phòng trọ) + bối cảnh tùy biến, chọn Look riêng theo cảnh, thời tiết (`rain`, `snow`, `leaves`, `sunbeams`, `fireworks`, `night-vignette`), chuyển cảnh liên-look (`paper-wipe`, `color-flash`, `whip-pan`), sơ đồ nguyên lý và đạo cụ chuyển động.
+   - **Bảng kiểm duyệt dữ kiện & số liệu (`claims[]`)**: thêm, sửa nguồn và đánh dấu xác minh trước khi xuất video.
 
-3. **Tab Nhân vật**
-   - Tạo và tùy biến nhân vật 2D vector từ seed tất định: tỷ lệ cơ thể, kiểu tóc, trang phục, phụ kiện, bảng màu da/tóc/áo/quần.
-   - Xem trước biểu cảm & tư thế trực tiếp trên canvas PixiJS và xuất ảnh PNG nhân vật.
+3. **Tab Nhân vật (Rig 2D chuẩn đời sống Việt Nam)**
+   - 5 lứa tuổi, 6 kiểu râu ria, 10 kiểu tóc, 7 kiểu áo (gồm áo ba lỗ, áo bà ba, áo dài, áo khoác), 5 kiểu quần/váy, 6 kiểu giày/dép (gồm dép tổ ong, dép tông), 10 phụ kiện (nón lá, khăn quàng đỏ...) và 5 mẫu nhanh 1-chạm.
+   - Tự động gắn giọng đọc VieNeu-TTS Local / Gemini TTS khớp giới tính Nam/Nữ.
 
-4. **Tab Xem trước (Preview)**
-   - Phát thử video thời gian thực chuẩn 9:16 với âm thanh ghép nối, phụ đề tự động và đồng bộ khẩu hình theo biên độ âm thanh (RMS).
-   - Thanh timeline hỗ trợ cuộn ngang mượt mà cho kịch bản dài tới **30 cảnh**, bấm nhảy trực tiếp tới từng cảnh hoặc từng khung hình.
+4. **Tab Xem trước (Preview 9:16)**
+   - Phát thử thời gian thực đồng bộ âm thanh 48kHz (Voice + nhạc nền tự giảm âm + SFX), khẩu hình RMS và **phụ đề Karaoke từng từ tiếng Việt**.
+   - **Nút so sánh nhanh A/B (`Classic` ↔ `Phong cách đang chọn`)** ngay trên khung Preview.
 
-5. **Tab Xuất video & Kiểm định QA**
-   - Xuất video định dạng **MP4 (H.264 + AAC qua FFmpeg phía server)** hoặc **WebM**, kèm tệp phụ đề `.srt` và gói dữ liệu dự án.
-   - Kiểm tra tính tất định (determinism hash) và báo cáo QA tự động (độ phân giải, FPS, thời lượng, đồng bộ âm thanh).
-
----
-
-## Kiến trúc & Cấu trúc thư mục
-
-```text
-├── server.ts                  # Máy chủ Express + gắn Vite dev middleware & các route /api/*
-├── src/
-│   ├── App.tsx                # Khung ứng dụng 5 tab responsive & điều phối pipeline
-│   ├── character/             # Bộ dựng nhân vật 2D tất định (PixiJS) & biến thể tạo hình
-│   ├── scene/                 # Bộ dựng bối cảnh, đạo cụ động & đồ họa ExplainerBlock
-│   ├── render/                # Pipeline render khung hình tất định, timeline & khẩu hình RMS
-│   ├── renderer/components/   # 5 màn hình chính (Project, Script, Characters, Preview, Export)
-│   ├── server/                # Dịch vụ Gemini, cầu nối TTS, lưu trữ dự án & FFmpeg muxer
-│   └── shared/                # Schema Zod, kiểu dữ liệu chung, PRNG tất định & bộ test Vitest
-├── services/tts/              # Cầu nối mẫu FastAPI cho VieNeu-TTS local
-├── projects/                  # Thư mục lưu dữ liệu dự án JSON (file media/cache đã được gitignore)
-└── .env.example               # Mẫu biến môi trường
-```
-
----
-
-## Yêu cầu môi trường
-
-- **Node.js** `>= 20.x` và `npm`
-- **Gemini API Key** (để sinh kịch bản AI và làm nguồn TTS dự phòng)
-- **FFmpeg** (tùy chọn — cần thiết nếu muốn ghép và xuất định dạng `.mp4` phía máy chủ)
-- **Python 3.10+** (tùy chọn — chỉ cần nếu chạy dịch vụ cầu nối `services/tts/app.py` cho VieNeu-TTS local)
+5. **Tab Xuất video, QA & Đo hiệu năng**
+   - Xuất **MP4 (H.264 + AAC 48kHz + loudnorm -14 LUFS qua FFmpeg)** hoặc **WebM trên trình duyệt**, kèm `.srt` và `qa-report.json`.
+   - **Bảng kiểm tra QA trước khi xuất** (thời lượng ≥ 60s, nhất quán đa Look, nhịp đọc tiếng Việt WPM, dữ kiện `claims[]` chưa xác minh).
+   - **Công cụ kiểm chứng tích hợp**: Kiểm chứng tất định RGBA, Golden Frames WebGL (lưu GPU/driver + ngưỡng sai số pixel) và Đo hiệu năng 6 Look ở `540×960` (tối ưu GPU 4GB VRAM).
 
 ---
 
@@ -68,55 +39,10 @@ npm install
 
 # 2. Tạo tệp cấu hình môi trường
 cp .env.example .env
-```
 
-Mở tệp `.env` và điền các biến cần thiết:
-
-```env
-GEMINI_API_KEY="YOUR_GEMINI_API_KEY"
-APP_URL="http://localhost:3000"
-VIENEU_TTS_URL="http://127.0.0.1:8000"
-FFMPEG_PATH=""
-```
-
-Khởi chạy ứng dụng ở chế độ phát triển:
-
-```bash
+# 3. Khởi chạy chế độ phát triển (http://localhost:3000)
 npm run dev
 ```
-
-Truy cập giao diện tại: `http://localhost:3000`
-
----
-
-## Kết nối dịch vụ VieNeu-TTS Local
-
-Trong tab **Dự án → Kết nối VieNeu-TTS Local**, nhập URL dịch vụ FastAPI local (mặc định `http://127.0.0.1:8000`). Dịch vụ cần đáp ứng 3 endpoint sau:
-
-| Phương thức | Endpoint | Mô tả |
-| :--- | :--- | :--- |
-| `GET` | `/health` | Trả về `{ "status": "ok" }` để kiểm tra kết nối |
-| `GET` | `/voices` | Trả về danh sách giọng đọc khả dụng |
-| `POST` | `/synthesize` | Nhận `{ "text", "voice", "speed" }`, trả về `audio/wav` hoặc JSON chứa `audio_base64` |
-
-Nếu cần chạy cầu nối mẫu đi kèm trong kho mã nguồn:
-
-```bash
-pip install -r services/tts/requirements.txt
-uvicorn services.tts.app:app --host 127.0.0.1 --port 8000
-```
-
-> Khi máy chủ local ngoại tuyến, ứng dụng có thể tự động chuyển sang **Gemini TTS** nếu tùy chọn dự phòng được bật.
-
----
-
-## Quy trình xử lý & tạo 1 video chuẩn
-
-1. **Khởi tạo dự án** ở tab **Dự án**: nhập chủ đề, chọn số cảnh mục tiêu (5–30 cảnh), kiểm tra kết nối VieNeu-TTS.
-2. **Sinh hoặc biên tập kịch bản** ở tab **Kịch bản**: chọn bối cảnh, thêm nhân vật hoặc bật chế độ *Chỉ thuyết minh* kèm *Đồ họa giải thích* / *Đạo cụ chuyển động*, sau đó bấm tổng hợp giọng đọc cho toàn bộ cảnh.
-3. **Tinh chỉnh nhân vật** ở tab **Nhân vật**: đổi màu sắc, kiểu tóc, tỷ lệ cơ thể nếu cần.
-4. **Duyệt hình ảnh & nhịp thoại** ở tab **Xem trước**: kiểm tra chuyển cảnh, đồ họa, phụ đề và khẩu hình trên timeline.
-5. **Xuất thành phẩm** ở tab **Xuất video**: chọn MP4/WebM, kiểm tra bảng QA và tải video cùng tệp phụ đề `.srt`.
 
 ---
 
@@ -124,8 +50,18 @@ uvicorn services.tts.app:app --host 127.0.0.1 --port 8000
 
 ```bash
 npm run dev      # Chạy server Express + Vite dev middleware tại cổng 3000
-npm test         # Chạy bộ kiểm thử Vitest (schema, PRNG, kiểm tra tất định, WAV, timeline)
+npm test         # Chạy toàn bộ bộ kiểm thử Vitest (Lõi + Style Packs Giai đoạn 2→10)
 npm run lint     # Kiểm tra kiểu TypeScript nghiêm ngặt (tsc --noEmit)
 npm run build    # Đóng gói bản sản xuất vào thư mục dist/
 npm start        # Chạy máy chủ Express với bản build sản xuất
 ```
+
+---
+
+## Tài liệu tham khảo trong dự án
+
+- `SCRIPT_JSON_GUIDE.md` — Đặc tả JSON kịch bản trọn gói v3.2 (tự đồng bộ từ code).
+- `PROJECT_ARCHITECTURE.md` — Sơ đồ kiến trúc và danh mục chức năng đầy đủ.
+- `docs/STYLE_PACK_DESIGN.md` — Thiết kế kiến trúc Style Pack.
+- `docs/WRITING_STYLE_PACKS.md` — Hướng dẫn lập trình viên mở rộng Look, Camera, Weather, SFX mới.
+- `THIRD_PARTY_NOTICES.md` — Thông tin bản quyền MIT / OFL / Apache-2.0.

@@ -17,11 +17,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { MUSIC_MANIFEST } from '../../shared/assets';
 import type { PipelineStageStatus, Project, QaReport, Timeline } from '../../shared/schemas';
-import { buildScriptPromptSpec } from '../../shared/scriptSpec';
+import { buildScriptPromptSpec, SCRIPT_GUIDE_VERSION } from '../../shared/scriptSpec';
 import { formatTimecode } from '../../shared/timeline';
 import type { SystemCapabilities } from '../services/apiClient';
+import { StyleStudioPanel } from './StyleStudioPanel';
 import {
   GEMINI_FALLBACK_VOICES,
   resolveVoiceForCharacter,
@@ -138,9 +138,13 @@ export function ProjectTab({
 
   const handleDownloadCurrentBundleJson = () => {
     const bundle = {
+      version: SCRIPT_GUIDE_VERSION,
       meta: project.script.meta,
+      style: project.style,
+      ...(project.script.claims && project.script.claims.length > 0 ? { claims: project.script.claims } : {}),
       characters: project.characters,
       backgrounds: project.script.customBackgrounds ?? [],
+      objects: project.script.customObjects ?? [],
       shots: project.script.shots,
     };
     triggerTextDownload(
@@ -408,26 +412,6 @@ export function ProjectTab({
             </div>
 
             <div className="md:col-span-6">
-              <label className="block text-xs text-[#94A3B8] mb-1.5">Nhạc nền tích hợp</label>
-              <select
-                value={project.settings.musicId}
-                onChange={(e) =>
-                  onUpdateProject((p) => ({
-                    ...p,
-                    settings: { ...p.settings, musicId: e.target.value },
-                  }))
-                }
-                className="w-full h-[42px] px-3 text-sm bg-[#0F131C] border border-[#2B354B] rounded-md text-[#F1F5F9]"
-              >
-                {MUSIC_MANIFEST.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="md:col-span-6">
               <label className="block text-xs text-[#94A3B8] mb-1.5">Chất lượng xuất video</label>
               <select
                 value={project.settings.exportPreset}
@@ -447,19 +431,21 @@ export function ProjectTab({
               </select>
             </div>
 
-            <div className="md:col-span-12">
+            <div className="md:col-span-6">
               <label className="block text-xs text-[#94A3B8] mb-1.5">
-                Ghi chú nhân vật, bối cảnh hoặc phong cách mong muốn (tùy chọn)
+                Ghi chú bổ sung cho kịch bản (tùy chọn)
               </label>
-              <textarea
-                rows={2}
+              <input
                 value={extraSpecNotes}
                 onChange={(e) => setExtraSpecNotes(e.target.value)}
-                placeholder="Ví dụ: Tạo 2 nhân vật (1 chuyên gia nam, 1 khách hàng nữ), dùng bối cảnh phòng khám hiện đại và 3 cảnh biểu đồ giải thích..."
-                className="w-full px-3.5 py-2 text-sm bg-[#0F131C] border border-[#2B354B] rounded-md text-[#F1F5F9] focus:outline-none focus:border-[#3B82F6]"
+                placeholder="Ví dụ: 2 nhân vật (chuyên gia nam, khách hàng nữ), 3 cảnh biểu đồ..."
+                className="w-full h-[42px] px-3.5 text-sm bg-[#0F131C] border border-[#2B354B] rounded-md text-[#F1F5F9] focus:outline-none focus:border-[#3B82F6]"
               />
             </div>
           </div>
+
+          {/* Khu vực Phong cách & Chủ đề (Style Pack v3.2) */}
+          <StyleStudioPanel project={project} onUpdateProject={onUpdateProject} />
 
           <div className="flex flex-wrap items-center justify-between gap-2.5 pt-4 border-t border-[#232B3D]">
             <button

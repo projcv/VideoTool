@@ -100,9 +100,122 @@ export const AgeGroupSchema = z.enum(['kid', 'young', 'adult', 'middle-aged', 's
 
 export const GenderSchema = z.enum(['male', 'female']);
 
-export const CameraMoveSchema = z.enum(['static', 'zoom-in', 'zoom-out', 'pan-left', 'pan-right', 'shake']);
+export const CameraMoveSchema = z.enum([
+  'static',
+  'zoom-in',
+  'zoom-out',
+  'pan-left',
+  'pan-right',
+  'shake',
+  'drift',
+  'push-in',
+  'whip-pan',
+]);
 
-export const TransitionSchema = z.enum(['cut', 'fade', 'slide']);
+export const TransitionSchema = z.enum([
+  'cut',
+  'fade',
+  'slide',
+  'wipe',
+  'paper-wipe',
+  'color-flash',
+  'whip-pan',
+]);
+
+export const StylePackKindSchema = z.enum([
+  'look',
+  'environment',
+  'camera',
+  'transition',
+  'caption',
+  'music',
+  'sfx',
+  'fx',
+  'topic',
+  'storyFormula',
+]);
+
+export const StylePackSlotSchema = z.enum(['exclusive', 'additive']);
+
+export const SceneTypeSchema = z.enum(['story', 'explainer', 'data', 'title', 'transition']);
+
+export const WeatherFxSchema = z.enum([
+  'none',
+  'rain',
+  'snow',
+  'leaves',
+  'sunbeams',
+  'fireworks',
+  'night-vignette',
+]);
+
+export const ScriptVersionSchema = z.enum(['3.1', '3.2']);
+
+export const StylePackLicenseSchema = z.object({
+  spdx: z.string().min(1),
+  attribution: z.string().default(''),
+  sourceUrl: z.string().optional(),
+});
+
+export const StylePackManifestSchema = z.object({
+  id: KebabIdSchema,
+  kind: StylePackKindSchema,
+  name: z.string().min(1).max(80),
+  description: z.string().min(1).max(280),
+  slot: StylePackSlotSchema,
+  sceneTypes: z
+    .array(SceneTypeSchema)
+    .default(['story', 'explainer', 'data', 'title', 'transition']),
+  conflictsWith: z.array(KebabIdSchema).default([]),
+  pairsWellWith: z.array(KebabIdSchema).default([]),
+  requires: z.array(KebabIdSchema).default([]),
+  limitations: z.array(z.string()).default([]),
+  params: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])).default({}),
+  preview: z.object({
+    accentHex: z.string().regex(HEX_COLOR_REGEX).default('#38BDF8'),
+    sampleBackgroundId: KebabIdSchema.optional(),
+    badge: z.string().max(40).optional(),
+  }),
+  license: StylePackLicenseSchema,
+});
+
+export const ProjectMusicStyleSchema = z.object({
+  pack: KebabIdSchema.default('music-lofi-daily'),
+  volume: z.number().min(0).max(1).default(0.18),
+  seed: z.number().int().min(1).default(1024),
+});
+
+export const ProjectStyleConfigSchema = z.object({
+  primaryLook: KebabIdSchema.default('classic'),
+  allowedLooks: z.array(KebabIdSchema).min(1).max(6).default(['classic']),
+  maxLooks: z.number().int().min(1).max(6).default(3),
+  topicPack: KebabIdSchema.default('personal-finance'),
+  storyFormula: KebabIdSchema.default('problem-agitate-solve'),
+  camera: KebabIdSchema.default('camera-static-clean'),
+  caption: KebabIdSchema.default('caption-bold-outline'),
+  music: ProjectMusicStyleSchema.default({
+    pack: 'music-lofi-daily',
+    volume: 0.18,
+    seed: 1024,
+  }),
+  sfx: z.boolean().default(false),
+  paletteHarmony: z.enum(['inherit-primary', 'per-look']).default('inherit-primary'),
+});
+
+export const DEFAULT_PROJECT_STYLE: z.infer<typeof ProjectStyleConfigSchema> =
+  ProjectStyleConfigSchema.parse({});
+
+export const ClaimSchema = z.object({
+  text: z.string().min(1).max(320),
+  source: z.string().max(400).default(''),
+  verified: z.boolean().default(false),
+});
+
+export const ShotSfxCueSchema = z.object({
+  cue: KebabIdSchema,
+  atMs: z.number().int().min(0).max(60000).default(0),
+  volume: z.number().min(0).max(1).default(0.8),
+});
 
 export const CharacterSlotSchema = z.enum(['left', 'center', 'right']);
 
@@ -331,21 +444,37 @@ export const ShotSchema = z.object({
   camera: CameraMoveSchema.default('static'),
   transition: TransitionSchema.default('cut'),
   durationHintMs: z.number().int().min(1500).max(60000).optional(),
+  // Trường mở rộng tùy chọn Spec v3.2 (giữ tương thích ngược 100% với v3.1)
+  look: KebabIdSchema.optional(),
+  sceneType: SceneTypeSchema.optional(),
+  weather: WeatherFxSchema.optional(),
+  sfx: z.array(ShotSfxCueSchema).max(8).optional(),
+  showSpeechBubble: z.boolean().optional(),
 });
 
 export const ScriptSchema = z.object({
+  version: ScriptVersionSchema.optional(),
   meta: z.object({
     topic: z.string().min(1).max(240),
     language: z.literal('vi').default('vi'),
     targetDurationMs: z.number().int().min(15000).max(300000).default(62000),
     seed: z.number().int().min(1).default(1024),
   }),
+  style: ProjectStyleConfigSchema.optional(),
+  claims: z.array(ClaimSchema).max(60).optional(),
   customBackgrounds: z.array(CustomBackgroundSchema.extend({ id: KebabIdSchema })).max(30).default([]),
   customObjects: z.array(CustomObjectSchema.extend({ id: KebabIdSchema })).max(40).default([]),
   shots: z.array(ShotSchema).min(1).max(40),
 });
 
-export const CaptionStyleSchema = z.enum(['classic-box', 'bold-outline', 'minimal-bar']);
+export const CaptionStyleSchema = z.enum([
+  'classic-box',
+  'bold-outline',
+  'minimal-bar',
+  'karaoke',
+  'paper-tag',
+  'math-plate',
+]);
 
 export const SettingsSchema = z.object({
   width: z.number().int().min(360).max(2160).default(1080),
@@ -395,9 +524,17 @@ export const ProjectSchema = z.object({
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
   settings: SettingsSchema,
+  style: ProjectStyleConfigSchema.default(DEFAULT_PROJECT_STYLE),
   characters: z.array(CharacterSchema).min(1),
   script: ScriptSchema,
   audioMap: z.record(z.string(), AudioLineMetaSchema).default({}),
+});
+
+export const TimelineWordSchema = z.object({
+  text: z.string(),
+  startMs: z.number().int().min(0),
+  endMs: z.number().int().min(0),
+  emphasis: z.boolean().default(false),
 });
 
 export const TimelineLineSchema = z.object({
@@ -416,6 +553,7 @@ export const TimelineLineSchema = z.object({
   isEstimated: z.boolean(),
   envelope: z.array(z.number()),
   envelopeWindowMs: z.number().int().min(10),
+  words: z.array(TimelineWordSchema).default([]),
 });
 
 export const TimelineShotSchema = z.object({
@@ -504,9 +642,22 @@ export type CustomObject = z.infer<typeof CustomObjectSchema>;
 export type ShotPropPlacement = z.infer<typeof ShotPropPlacementSchema>;
 export type ExplainerType = z.infer<typeof ExplainerTypeSchema>;
 export type ExplainerBlock = z.infer<typeof ExplainerBlockSchema>;
+export type TimelineWord = z.infer<typeof TimelineWordSchema>;
 export type TimelineLine = z.infer<typeof TimelineLineSchema>;
 export type TimelineShot = z.infer<typeof TimelineShotSchema>;
 export type TimelineWarning = z.infer<typeof TimelineWarningSchema>;
 export type Timeline = z.infer<typeof TimelineSchema>;
 export type QaReport = z.infer<typeof QaReportSchema>;
 export type PipelineStageStatus = z.infer<typeof PipelineStageStatusSchema>;
+export type StylePackKind = z.infer<typeof StylePackKindSchema>;
+export type StylePackSlot = z.infer<typeof StylePackSlotSchema>;
+export type SceneType = z.infer<typeof SceneTypeSchema>;
+export type WeatherFx = z.infer<typeof WeatherFxSchema>;
+export type ScriptVersion = z.infer<typeof ScriptVersionSchema>;
+export type StylePackLicense = z.infer<typeof StylePackLicenseSchema>;
+export type StylePackManifest = z.infer<typeof StylePackManifestSchema>;
+export type ProjectMusicStyle = z.infer<typeof ProjectMusicStyleSchema>;
+export type ProjectStyleConfig = z.infer<typeof ProjectStyleConfigSchema>;
+export type Claim = z.infer<typeof ClaimSchema>;
+export type ShotSfxCue = z.infer<typeof ShotSfxCueSchema>;
+export type CaptionStyle = z.infer<typeof CaptionStyleSchema>;

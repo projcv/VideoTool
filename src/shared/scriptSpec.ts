@@ -19,8 +19,10 @@ import {
   POSE_LABELS,
   PROP_MANIFEST,
   PROP_MOTION_LABELS,
+  SCENE_TYPE_LABELS,
   TOP_STYLE_LABELS,
   TRANSITION_LABELS,
+  WEATHER_FX_LABELS,
 } from './assets';
 import { hashStringToSeed } from './prng';
 import {
@@ -31,6 +33,7 @@ import {
   CustomBackgroundSchema,
   CustomObjectSchema,
   CustomObjectShapeSchema,
+  DEFAULT_PROJECT_STYLE,
   FacialHairSchema,
   FootwearStyleSchema,
   GenderSchema,
@@ -43,10 +46,17 @@ import {
   type Character,
   type Gender,
   type Project,
+  type ProjectStyleConfig,
   type Script,
 } from './schemas';
+import {
+  defaultStyleRegistry,
+  normalizeProjectStyleConfig,
+  normalizeStylePackId,
+  resolveProjectStyles,
+} from '../styles';
 
-export const SCRIPT_GUIDE_VERSION = '3.1';
+export const SCRIPT_GUIDE_VERSION = '3.2';
 
 /**
  * Schema rút gọn/tùy biến linh hoạt cho mỗi nhân vật khai báo trực tiếp trong file JSON kịch bản.
@@ -406,24 +416,53 @@ export function buildScriptGuideMarkdown(): string {
 
   const bgRows = BACKGROUND_MANIFEST.map((b) => `| \`${b.id}\` | ${b.label} |`).join('\n');
   const propRows = PROP_MANIFEST.map((p) => `| \`${p.id}\` | ${p.label} |`).join('\n');
+  const lookRows = defaultStyleRegistry
+    .listLooks()
+    .map((l) => `| \`${l.manifest.id}\` | ${l.manifest.name} — ${l.manifest.description} |`)
+    .join('\n');
+  const formatPackInline = (kind: 'topic' | 'storyFormula' | 'camera' | 'caption' | 'music') =>
+    defaultStyleRegistry
+      .listByKind(kind)
+      .map((m) => `\`"${m.id}"\` (${m.name})`)
+      .join(', ');
 
   return `# Hướng dẫn tạo file Kịch bản JSON trọn gói — Cartoon Studio (v${SCRIPT_GUIDE_VERSION})
 
-> **Nguồn chuẩn đồng bộ tự động:** Tệp này được sinh trực tiếp từ schema và thư viện tài nguyên hiện hành của ứng dụng. Chỉ cần nạp **1 file \`.json\` duy nhất** theo đúng cấu trúc dưới đây, hệ thống sẽ tự động tạo nhân vật (đủ **5 lứa tuổi, 6 kiểu râu ria, trang phục & dép tổ ong quen thuộc Việt Nam**), gắn giọng đọc TTS chuẩn giới tính (Nam/Nữ), dựng bối cảnh (kể cả vũ trụ đầy sao), dựng **động vật chạy / hành tinh tự quay / vật thể ghép đa hình khối**, chạy chuyển động quỹ đạo/bay/nhảy và xuất video dọc **9:16 (1080×1920, 30fps)**.
+> **Nguồn chuẩn đồng bộ tự động:** Tệp này được sinh trực tiếp từ schema, hệ Style Pack và thư viện tài nguyên hiện hành của ứng dụng. Tương thích ngược **100%** với mọi kịch bản **v3.1** cũ; các trường **v3.2** (phong cách \`style\`, ghi đè \`look\`/\`sceneType\`/\`weather\`/\`sfx\` theo cảnh, kiểm chứng dữ kiện \`claims[]\`) đều là **tùy chọn** và có mặc định an toàn (\`classic\`).
 
 ---
 
 ## 1. Cấu trúc tổng thể của file JSON
 
-Một file kịch bản JSON trọn gói gồm **5 khối cấp cao nhất**:
+Một file kịch bản JSON trọn gói gồm các khối cấp cao nhất sau:
 
 | Trường | Bắt buộc | Mô tả |
 | :--- | :---: | :--- |
+| \`version\` | Tùy chọn | \`"3.2"\` (hoặc \`"3.1"\` / bỏ trống cho kịch bản cũ — giữ nguyên 100% gói \`classic\`). |
 | \`meta\` | Có | Thông tin chủ đề (\`topic\`), ngôn ngữ (\`"vi"\`), thời lượng mục tiêu (\`targetDurationMs\`), \`seed\`. |
+| \`style\` | Tùy chọn (v3.2) | Cấu hình phong cách cấp dự án: \`primaryLook\`, \`allowedLooks\`, \`topicPack\`, \`storyFormula\`, \`camera\`, \`caption\`, \`music: { pack, volume, seed }\`, \`sfx\`. |
+| \`claims\` | Tùy chọn (v3.2) | Danh sách dữ kiện/số liệu cần kiểm chứng: \`[{ text, source, verified }]\`. Không tự bịa nguồn; nếu chưa xác minh thì để \`verified: false\`. |
 | \`characters\` | Khuyến nghị | Khai báo dàn nhân vật cần dùng (tự tạo mới theo lứa tuổi, râu ria, quần áo, giày dép Việt Nam + tự gắn giọng TTS theo \`gender\`). Nếu bỏ qua, hệ thống vẫn tự sinh nhân vật mới khi gặp ID lạ trong \`shots\`. |
 | \`backgrounds\` | Tùy chọn | Danh sách bối cảnh tùy biến theo màu sắc, phong cách (\`room\`, \`outdoor\`, \`studio\`, \`minimal\`, \`tech\`, \`nature\`, \`space\`) và tiêu đề bảng nền (\`subtitle\`). |
 | \`objects\` | Tùy chọn | **Bộ tạo đồ vật, động vật, hành tinh, phương tiện tùy biến không giới hạn** bằng mẫu có sẵn (\`animal\`, \`planet\`, \`vehicle\`) hoặc lắp ghép tự do nhiều hình khối vector (\`parts[]\`) có chuyển động riêng cho từng bộ phận (\`partMotion\`)! |
 | \`shots\` | Có | Mảng từ **1 đến 40 cảnh** (khuyến nghị **5–30 cảnh**), mã cảnh dạng \`SH001\`, \`SH002\`... |
+
+### 1.1. Danh sách gói Look & Style Pack đã đăng ký (\`style.*\`, \`shots[].look\`)
+| Mã \`look\` | Mô tả |
+| :--- | :--- |
+${lookRows}
+
+- **\`topicPack\`**: ${formatPackInline('topic')}
+- **\`storyFormula\`**: ${formatPackInline('storyFormula')}
+- **\`camera\`**: ${formatPackInline('camera')}
+- **\`caption\`**: ${formatPackInline('caption')}
+- **\`music.pack\`**: ${formatPackInline('music')}
+
+### 1.2. Loại cảnh (\`shots[].sceneType\`) & Thời tiết (\`shots[].weather\`) (tùy chọn v3.2)
+- **\`sceneType\`**: ${formatEnumInline(SCENE_TYPE_LABELS)} (nếu bỏ trống, hệ thống tự suy luận từ \`explainer\` và số nhân vật).
+- **\`weather\`**: ${formatEnumInline(WEATHER_FX_LABELS)}
+- **\`sfx[]\`** *(tùy chọn, tối đa 8 cue/cảnh)*: \`[{ "cue": "swoosh", "atMs": 0, "volume": 0.8 }]\`.
+- **\`showSpeechBubble\`** *(tùy chọn)*: \`true\` / \`false\` để bật/tắt bong bóng thoại riêng từng cảnh.
 
 ---
 
@@ -623,17 +662,38 @@ export function buildScriptPromptSpec(project: Project, options: ScriptSpecOptio
     ? `\n[YÊU CẦU BỔ SUNG TỪ NGƯỜI DÙNG]\n${options.extraNotes.trim()}\n`
     : '';
 
+  const styleCfg = normalizeProjectStyleConfig(project.style ?? DEFAULT_PROJECT_STYLE);
+  const allowedLooksList = styleCfg.allowedLooks.map((id) => `"${id}"`).join(', ');
+  const topicManifest = defaultStyleRegistry.getManifest(styleCfg.topicPack);
+  const formulaManifest = defaultStyleRegistry.getManifest(styleCfg.storyFormula);
+  const topicDisclaimer =
+    typeof topicManifest?.params.disclaimerNote === 'string' && topicManifest.params.disclaimerNote.trim()
+      ? `\n  * Lưu ý chuyên môn bắt buộc cho chủ đề "${topicManifest.name}": ${topicManifest.params.disclaimerNote}`
+      : '';
+
   return `====================================================================
 YÊU CẦU TẠO FILE KỊCH BẢN JSON TRỌN GÓI (script.json) — CARTOON STUDIO v${SCRIPT_GUIDE_VERSION}
 ====================================================================
 
-[1. THÔNG TIN DỰ ÁN CẦN TẠO]
+[1. THÔNG TIN DỰ ÁN & CẤU HÌNH PHONG CÁCH (v${SCRIPT_GUIDE_VERSION})]
 - Chủ đề video: ${project.script.meta.topic}
 - Ngôn ngữ: Tiếng Việt ("vi")
 - Khổ khung hình: ${project.settings.width}x${project.settings.height} (dọc 9:16), ${project.settings.fps} fps
 - Số cảnh mục tiêu: ${shotCount} cảnh (SH001 đến SH${String(shotCount).padStart(3, '0')})
 - Thời lượng mục tiêu: khoảng ${targetSeconds} giây (${targetDurationMs} ms, nên đạt >= 60 giây)
 - Seed tất định: ${project.script.meta.seed}
+- Phong cách dự án (style):
+  * primaryLook: "${styleCfg.primaryLook}" | allowedLooks: [${allowedLooksList}]
+  * topicPack: "${styleCfg.topicPack}"${topicManifest ? ` (${topicManifest.name} — ${topicManifest.description})` : ''}
+  * storyFormula: "${styleCfg.storyFormula}"${formulaManifest ? ` (${formulaManifest.name} — ${formulaManifest.description})` : ''}
+  * camera: "${styleCfg.camera}" | caption: "${styleCfg.caption}"
+  * music: { pack: "${styleCfg.music.pack}", volume: ${styleCfg.music.volume}, seed: ${styleCfg.music.seed} } | sfx: ${styleCfg.sfx}${topicDisclaimer}
+- Trường mở rộng tùy chọn theo cảnh (v3.2):
+  * look: chỉ được chọn trong [${allowedLooksList}] (nếu bỏ trống sẽ dùng primaryLook)
+  * sceneType: ${formatEnumInline(SCENE_TYPE_LABELS)}
+  * weather: ${formatEnumInline(WEATHER_FX_LABELS)}
+  * sfx: [{ "cue": "swoosh" | "pop" | "ding" | "paper-flip", "atMs": 0, "volume": 0.8 }]
+  * claims[] ở cấp gốc: nếu kịch bản có số liệu/năm/dẫn chứng, liệt kê [{ "text": "...", "source": "...", "verified": false }] (KHÔNG tự bịa nguồn).
 ${extraSection}
 [2. NHÂN VẬT — TỰ DO TẠO MỚI (5 LỨA TUỔI, RÂU RIA, TRANG PHỤC & DÉP TỔ ONG VIỆT NAM, GIỌNG CHUẨN GIỚI TÍNH)]
 - Bạn có thể tạo dàn nhân vật hoàn toàn mới trong mảng "characters" (hoặc dùng lại nhân vật gợi ý bên dưới).
@@ -676,7 +736,7 @@ ${existingCharacters}
 [6. QUY TẮC BẮT BUỘC]
 1. Chỉ trả về DUY NHẤT 1 đối tượng JSON hợp lệ (UTF-8), không viết chữ giải thích thừa.
 2. Mảng "shots" có đúng ${shotCount} cảnh, mã cảnh tăng dần "SH001" .. "SH${String(shotCount).padStart(3, '0')}".
-3. Mọi mã id (nhân vật, bối cảnh, vật thể) là chữ thường không dấu kebab-case.
+3. Mọi mã id (nhân vật, bối cảnh, vật thể, gói phong cách) là chữ thường không dấu kebab-case.
 4. Mỗi cảnh có 1–10 câu thoại tiếng Việt tự nhiên (<= 400 ký tự/câu). Cảnh vũ trụ / động vật / nguyên lý có thể để "characters": [].
 
 [7. MẪU JSON TRỌN GÓI HỢP LỆ]
@@ -687,12 +747,63 @@ ${JSON.stringify(sampleBundle, null, 2)}
 export interface ScriptImportValidationResult {
   ok: boolean;
   script?: Script;
+  style?: ProjectStyleConfig;
   characters?: Character[];
   createdCharacterIds: string[];
   customBackgroundCount: number;
   customObjectCount: number;
   errors: string[];
   warnings: string[];
+}
+
+/**
+ * Chuẩn hóa mềm các ID gói phong cách dạng có dấu chấm (vd: "camera.dynamic-basic" -> "camera-dynamic-basic")
+ * trước khi kiểm duyệt Zod để thân thiện với AI bên ngoài soạn JSON v3.2.
+ */
+function preprocessIncomingStyleAliases(scriptSourceObj: Record<string, unknown>): void {
+  if (scriptSourceObj.style && typeof scriptSourceObj.style === 'object' && !Array.isArray(scriptSourceObj.style)) {
+    const rawStyle = { ...(scriptSourceObj.style as Record<string, unknown>) };
+    const stringFields = ['primaryLook', 'topicPack', 'storyFormula', 'camera', 'caption'] as const;
+    for (const key of stringFields) {
+      if (typeof rawStyle[key] === 'string') {
+        rawStyle[key] = normalizeStylePackId(rawStyle[key]);
+      }
+    }
+    if (Array.isArray(rawStyle.allowedLooks)) {
+      rawStyle.allowedLooks = rawStyle.allowedLooks.map((v) =>
+        typeof v === 'string' ? normalizeStylePackId(v) : v,
+      );
+    }
+    if (rawStyle.music && typeof rawStyle.music === 'object' && !Array.isArray(rawStyle.music)) {
+      const rawMusic = { ...(rawStyle.music as Record<string, unknown>) };
+      if (typeof rawMusic.pack === 'string') {
+        rawMusic.pack = normalizeStylePackId(rawMusic.pack);
+      }
+      rawStyle.music = rawMusic;
+    }
+    scriptSourceObj.style = rawStyle;
+  }
+
+  if (Array.isArray(scriptSourceObj.shots)) {
+    scriptSourceObj.shots = scriptSourceObj.shots.map((rawShot) => {
+      if (!rawShot || typeof rawShot !== 'object' || Array.isArray(rawShot)) return rawShot;
+      const copy = { ...(rawShot as Record<string, unknown>) };
+      if (typeof copy.look === 'string') {
+        copy.look = normalizeStylePackId(copy.look);
+      }
+      if (Array.isArray(copy.sfx)) {
+        copy.sfx = copy.sfx.map((cueItem) => {
+          if (!cueItem || typeof cueItem !== 'object' || Array.isArray(cueItem)) return cueItem;
+          const cueCopy = { ...(cueItem as Record<string, unknown>) };
+          if (typeof cueCopy.cue === 'string') {
+            cueCopy.cue = normalizeStylePackId(cueCopy.cue);
+          }
+          return cueCopy;
+        });
+      }
+      return copy;
+    });
+  }
 }
 
 /**
@@ -762,6 +873,17 @@ export function parseAndValidateScriptJson(rawText: string, project: Project): S
   if (Array.isArray(rootObj.objects) && !Array.isArray(scriptSourceObj.customObjects)) {
     scriptSourceObj.customObjects = rootObj.objects;
   }
+
+  // Hỗ trợ đọc trường "style" & "claims" ở cấp gốc khi nạp project.json hoặc bundle v3.2
+  if (rootObj.style && !scriptSourceObj.style) {
+    scriptSourceObj.style = rootObj.style;
+  }
+  if (Array.isArray(rootObj.claims) && !scriptSourceObj.claims) {
+    scriptSourceObj.claims = rootObj.claims;
+  }
+
+  // Chuẩn hóa alias có dấu chấm (vd: "camera.dynamic-basic" -> "camera-dynamic-basic")
+  preprocessIncomingStyleAliases(scriptSourceObj);
 
   // Kiểm duyệt customBackgrounds nếu có
   if (Array.isArray(scriptSourceObj.customBackgrounds)) {
@@ -847,6 +969,16 @@ export function parseAndValidateScriptJson(rawText: string, project: Project): S
     seenShotIds.add(shot.id);
   });
 
+  // Kiểm duyệt tính hợp lệ & nhất quán của Style Pack (chặn look không nằm trong allowedLooks, cảnh báo tổ hợp kém tương thích)
+  const effectiveStyle = normalizeProjectStyleConfig(script.style ?? project.style ?? DEFAULT_PROJECT_STYLE);
+  const styleResolution = resolveProjectStyles(script, effectiveStyle);
+  for (const styleErr of styleResolution.errors) {
+    errors.push(styleErr.message);
+  }
+  for (const styleWarn of styleResolution.warnings) {
+    warnings.push(styleWarn.message);
+  }
+
   if (errors.length > 0) {
     return {
       ok: false,
@@ -919,6 +1051,7 @@ export function parseAndValidateScriptJson(rawText: string, project: Project): S
   return {
     ok: true,
     script,
+    style: styleResolution.config,
     characters: Array.from(finalCharMap.values()),
     createdCharacterIds,
     customBackgroundCount,

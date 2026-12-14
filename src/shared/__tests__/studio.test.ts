@@ -43,21 +43,29 @@ describe('Bước 1 — Zod schemas & Seeded PRNG & Quy tắc tất định', ()
     expect(seqA).toEqual(seqB);
   });
 
-  it('cấm tuyệt đối Math.random, Date.now, performance.now trong src/render, src/scene, src/character', () => {
-    const forbiddenDirs = ['src/render', 'src/scene', 'src/character'];
+  it('cấm tuyệt đối Math.random, Date.now, performance.now trong src/render, src/scene, src/character, src/styles, src/shared/audio', () => {
+    const forbiddenDirs = ['src/render', 'src/scene', 'src/character', 'src/styles', 'src/shared/audio'];
     const forbiddenRegex = /\b(Math\.random|Date\.now|performance\.now)\b/;
     const violations: string[] = [];
 
-    for (const relDir of forbiddenDirs) {
-      const absDir = path.resolve(process.cwd(), relDir);
-      if (!fs.existsSync(absDir)) continue;
-      for (const file of fs.readdirSync(absDir)) {
-        if (!file.endsWith('.ts') && !file.endsWith('.tsx')) continue;
-        const content = fs.readFileSync(path.join(absDir, file), 'utf8');
+    const walk = (absDir: string, relPrefix: string) => {
+      if (!fs.existsSync(absDir)) return;
+      for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
+        if (entry.isDirectory()) {
+          if (entry.name === '__tests__') continue;
+          walk(path.join(absDir, entry.name), `${relPrefix}/${entry.name}`);
+          continue;
+        }
+        if (!entry.name.endsWith('.ts') && !entry.name.endsWith('.tsx')) continue;
+        const content = fs.readFileSync(path.join(absDir, entry.name), 'utf8');
         if (forbiddenRegex.test(content)) {
-          violations.push(`${relDir}/${file}`);
+          violations.push(`${relPrefix}/${entry.name}`);
         }
       }
+    };
+
+    for (const relDir of forbiddenDirs) {
+      walk(path.resolve(process.cwd(), relDir), relDir);
     }
 
     expect(violations).toEqual([]);

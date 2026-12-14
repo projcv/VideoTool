@@ -364,6 +364,143 @@ export function buildBackgroundLayer(backgroundId: string, customBg?: CustomBack
       g.moveTo(0, 1340).lineTo(1080, 1340).stroke({ width: 3, color: 0x334155, alpha: 0.65 });
       break;
     }
+
+    case 'nha-cap-4': {
+      // Bầu trời xanh quê & hàng tre xanh phía sau
+      g.rect(0, 0, 1080, 1320).fill({ color: 0x93c5fd });
+      g.circle(860, 260, 74).fill({ color: 0xfef08a });
+      for (const tx of [90, 155, 920, 990]) {
+        g.rect(tx - 6, 480, 12, 840).fill({ color: 0x15803d });
+        g.circle(tx, 500, 68).fill({ color: 0x22c55e }).stroke({ width: 4, color: OUTLINE });
+      }
+      // Mái ngói đỏ đặc trưng nhà cấp 4 Việt Nam
+      g.poly([120, 660, 540, 440, 960, 660]).fill({ color: 0xdc2626 }).stroke({ width: 6, color: OUTLINE });
+      g.rect(170, 660, 740, 660).fill({ color: 0xfef3c7 }).stroke({ width: 6, color: OUTLINE });
+      // Cửa gỗ 2 cánh + 2 cửa sổ chớp xanh lá
+      g.roundRect(450, 860, 180, 460, 8).fill({ color: 0x92400e }).stroke({ width: 5, color: OUTLINE });
+      g.roundRect(230, 860, 140, 190, 8).fill({ color: 0x15803d }).stroke({ width: 5, color: OUTLINE });
+      g.roundRect(710, 860, 140, 190, 8).fill({ color: 0x15803d }).stroke({ width: 5, color: OUTLINE });
+      // Sân gạch tàu đỏ ấm áp
+      g.rect(0, 1320, 1080, 600).fill({ color: 0xb45309, alpha: 0.32 });
+      break;
+    }
+
+    case 'cho-que': {
+      // Nắng sớm chợ quê & hàng mái lá/bạt xanh đỏ
+      g.rect(0, 0, 1080, 1320).fill({ color: 0xfef3c7 });
+      g.poly([0, 320, 540, 240, 540, 440, 0, 470]).fill({ color: 0x16a34a }).stroke({ width: 5, color: OUTLINE });
+      g.poly([540, 240, 1080, 320, 1080, 470, 540, 440]).fill({ color: 0xef4444 }).stroke({ width: 5, color: OUTLINE });
+      // Cột tre chống mái & thúng mủng rau quả
+      for (const cx of [140, 540, 940]) {
+        g.rect(cx - 12, 430, 24, 890).fill({ color: 0xa16207 }).stroke({ width: 4, color: OUTLINE });
+      }
+      for (let bx = 110; bx < 980; bx += 220) {
+        g.ellipse(bx + 70, 1210, 88, 36).fill({ color: 0xd97706 }).stroke({ width: 4, color: OUTLINE });
+        g.circle(bx + 45, 1185, 22).fill({ color: 0x22c55e }).stroke({ width: 3, color: OUTLINE });
+        g.circle(bx + 92, 1185, 22).fill({ color: 0xf97316 }).stroke({ width: 3, color: OUTLINE });
+      }
+      break;
+    }
+
+    case 'tra-da-via-he': {
+      // Cây xanh bóng mát + tường phố cũ & ghế nhựa xanh đỏ
+      g.rect(0, 0, 1080, 1320).fill({ color: 0xe0f2fe });
+      g.rect(0, 460, 1080, 860).fill({ color: 0xf1f5f9 }).stroke({ width: 5, color: OUTLINE });
+      // Tán cây bàng xanh rủ xuống góc trên
+      g.circle(160, 260, 180).fill({ color: 0x16a34a }).stroke({ width: 5, color: OUTLINE });
+      g.circle(340, 210, 140).fill({ color: 0x22c55e }).stroke({ width: 5, color: OUTLINE });
+      // Biển "TRÀ ĐÁ" chữ nhật nền vàng viền đỏ
+      g.roundRect(620, 560, 340, 130, 14).fill({ color: 0xfef08a }).stroke({ width: 6, color: 0xdc2626 });
+      g.rect(660, 610, 260, 28).fill({ color: 0xdc2626, alpha: 0.78 });
+      // Ghế nhựa thấp xanh dương đặc trưng trà đá vỉa hè
+      for (const gx of [220, 780]) {
+        g.roundRect(gx, 1220, 110, 24, 6).fill({ color: 0x2563eb }).stroke({ width: 4, color: OUTLINE });
+        g.rect(gx + 14, 1244, 16, 76).fill({ color: 0x1d4ed8 }).stroke({ width: 3, color: OUTLINE });
+        g.rect(gx + 80, 1244, 16, 76).fill({ color: 0x1d4ed8 }).stroke({ width: 3, color: OUTLINE });
+      }
+      // Gạch vỉa hè xám ô vuông
+      for (let vx = 0; vx < 1080; vx += 135) {
+        g.moveTo(vx, 1320).lineTo(vx, 1920).stroke({ width: 2, color: 0x475569, alpha: 0.45 });
+      }
+      break;
+    }
+
+    case 'cong-truong': {
+      // Trời xanh nắng đẹp + hàng phượng vĩ đỏ
+      g.rect(0, 0, 1080, 1320).fill({ color: 0x7dd3fc });
+      g.circle(150, 420, 140).fill({ color: 0xef4444 }).stroke({ width: 5, color: OUTLINE });
+      g.circle(930, 420, 140).fill({ color: 0x22c55e }).stroke({ width: 5, color: OUTLINE });
+      // Tòa nhà lớp học tường vàng phía sau
+      g.rect(140, 580, 800, 740).fill({ color: 0xfef08a }).stroke({ width: 5, color: OUTLINE });
+      g.rect(120, 520, 840, 64).fill({ color: 0xdc2626 }).stroke({ width: 5, color: OUTLINE });
+      // Hai trụ cổng trường + biển vòm đỏ
+      g.rect(170, 340, 120, 980).fill({ color: 0xfef9c3 }).stroke({ width: 6, color: OUTLINE });
+      g.rect(790, 340, 120, 980).fill({ color: 0xfef9c3 }).stroke({ width: 6, color: OUTLINE });
+      g.roundRect(170, 290, 740, 110, 14).fill({ color: 0x1d4ed8 }).stroke({ width: 6, color: OUTLINE });
+      g.roundRect(260, 326, 560, 36, 8).fill({ color: 0xfef08a, alpha: 0.92 });
+      break;
+    }
+
+    case 'canh-dong-lua': {
+      // Bầu trời rộng + dãy núi xa + mặt trời ấm
+      g.rect(0, 0, 1080, 920).fill({ color: 0x7dd3fc });
+      g.circle(540, 420, 92).fill({ color: 0xfef08a });
+      g.poly([0, 920, 280, 640, 580, 920]).fill({ color: 0x60a5fa, alpha: 0.65 });
+      g.poly([460, 920, 800, 610, 1080, 920]).fill({ color: 0x3b82f6, alpha: 0.55 });
+      // Cánh đồng lúa chín vàng ươm trải rộng + bờ đê xanh
+      g.rect(0, 920, 1080, 400).fill({ color: 0xfacc15 }).stroke({ width: 4, color: OUTLINE });
+      for (let ry = 970; ry < 1310; ry += 48) {
+        g.moveTo(0, ry).lineTo(1080, ry).stroke({ width: 3, color: 0xca8a04, alpha: 0.45 });
+      }
+      g.rect(0, 1320, 1080, 600).fill({ color: 0x65a30d });
+      break;
+    }
+
+    case 'pho-co': {
+      // Hoàng hôn phố cổ + tường vàng nghệ + mái ngói rêu + đèn lồng đỏ
+      g.rect(0, 0, 1080, 1320).fill({ color: 0xfdba74 });
+      const facades = [
+        { x: 0, y: 460, w: 340, color: 0xfde047 },
+        { x: 340, y: 400, w: 400, color: 0xfacc15 },
+        { x: 740, y: 480, w: 340, color: 0xfef08a },
+      ];
+      for (const f of facades) {
+        g.rect(f.x, f.y, f.w, 1320 - f.y).fill({ color: f.color }).stroke({ width: 5, color: OUTLINE });
+        g.poly([f.x - 10, f.y, f.x + f.w / 2, f.y - 90, f.x + f.w + 10, f.y])
+          .fill({ color: 0x92400e })
+          .stroke({ width: 5, color: OUTLINE });
+        g.roundRect(f.x + 60, f.y + 120, f.w - 120, 210, 10)
+          .fill({ color: 0x78350f })
+          .stroke({ width: 4, color: OUTLINE });
+      }
+      // Dây đèn lồng đỏ treo ngang phố cổ
+      g.moveTo(0, 560).lineTo(1080, 560).stroke({ width: 4, color: OUTLINE });
+      for (const lx of [190, 410, 650, 880]) {
+        g.ellipse(lx, 610, 34, 46).fill({ color: 0xdc2626 }).stroke({ width: 4, color: OUTLINE });
+        g.rect(lx - 14, 560, 28, 12).fill({ color: 0xfacc15 });
+      }
+      break;
+    }
+
+    case 'phong-tro': {
+      // Tường sơn xanh nhạt phòng trọ + gác xép + quạt treo tường + bàn học gọn
+      g.rect(0, 0, 1080, 1320).fill({ color: 0xe0f2fe });
+      // Gác xép gỗ phía trên bên trái
+      g.rect(0, 340, 560, 42).fill({ color: 0x92400e }).stroke({ width: 5, color: OUTLINE });
+      g.rect(480, 382, 24, 938).fill({ color: 0x78350f }).stroke({ width: 4, color: OUTLINE });
+      // Cửa sổ song sắt bên phải
+      g.roundRect(650, 420, 310, 320, 10).fill({ color: 0xbae6fd }).stroke({ width: 6, color: OUTLINE });
+      for (let bx = 710; bx <= 900; bx += 60) {
+        g.moveTo(bx, 420).lineTo(bx, 740).stroke({ width: 4, color: OUTLINE });
+      }
+      // Bàn học nhỏ + lịch treo tường
+      g.roundRect(120, 980, 420, 34, 8).fill({ color: 0xd97706 }).stroke({ width: 4, color: OUTLINE });
+      g.rect(150, 1014, 24, 306).fill({ color: 0x92400e }).stroke({ width: 4, color: OUTLINE });
+      g.rect(486, 1014, 24, 306).fill({ color: 0x92400e }).stroke({ width: 4, color: OUTLINE });
+      g.roundRect(680, 830, 130, 170, 8).fill({ color: 0xffffff }).stroke({ width: 4, color: OUTLINE });
+      g.rect(680, 830, 130, 44).fill({ color: 0xef4444 });
+      break;
+    }
   }
 
   container.addChild(g);
