@@ -1,13 +1,18 @@
+import { hashStringToSeed } from '../../shared/prng';
 import type { AudioLineMeta, Character, Gender, Project } from '../../shared/schemas';
 import { makeLineKey } from '../../shared/timeline';
 import { normalizeVietnameseForTts } from '../../shared/viNormalizer';
 import { studioApi } from './apiClient';
+
+export type VoiceRegion = 'Bắc' | 'Nam' | 'Trung';
 
 export interface TtsVoiceOption {
   id: string;
   label: string;
   source: 'vieneu-local' | 'gemini-tts';
   gender?: Gender;
+  region?: VoiceRegion | string;
+  featured?: number | null;
 }
 
 export interface LocalTtsHealth {
@@ -53,6 +58,88 @@ export function inferVoiceGender(voice: { id: string; label?: string; gender?: s
   return null;
 }
 
+export function inferVoiceRegion(voice: { id?: string; label?: string; region?: string }): VoiceRegion | null {
+  const rawRegion = (voice.region ?? '').trim().toLowerCase();
+  if (rawRegion === 'bắc' || rawRegion === 'bac' || rawRegion === 'north') return 'Bắc';
+  if (rawRegion === 'nam' || rawRegion === 'south') return 'Nam';
+  if (rawRegion === 'trung' || rawRegion === 'central') return 'Trung';
+
+  const normalized = `${voice.id ?? ''} ${voice.label ?? ''}`
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  if (/\bmien\s+bac\b|·\s*bac\b|\(bac\)/.test(normalized)) return 'Bắc';
+  if (/\bmien\s+nam\b|·\s*nam\b|\(nam\)/.test(normalized)) return 'Nam';
+  if (/\bmien\s+trung\b|·\s*trung\b|\(trung\)/.test(normalized)) return 'Trung';
+  return null;
+}
+
+function getVoicePriorityTuple(voice: TtsVoiceOption): [number, number, number] {
+  const isFeatured = voice.featured !== undefined && voice.featured !== null ? 0 : 1;
+  const region = inferVoiceRegion(voice);
+  const regionRank = region === 'Bắc' ? 0 : region === 'Nam' ? 1 : region === 'Trung' ? 2 : 3;
+  const featRank =
+    typeof voice.featured === 'number' && Number.isFinite(voice.featured) ? voice.featured : 9999;
+  return [isFeatured, regionRank, featRank];
+}
+
+/**
+ * Sắp xếp danh sách giọng theo thứ tự ưu tiên:
+ * 1) Có dấu sao (featured) trước
+ * 2) Miền Bắc -> Miền Nam -> Miền Trung
+ * 3) Thứ hạng dấu sao từ cao tới thấp
+ */
+export function rankVoicesByPriority(
+  voices: readonly TtsVoiceOption[],
+  gender?: Gender,
+): TtsVoiceOption[] {
+  const realVoices = voices.filter((v) => v.id !== 'default' && v.id !== 'auto');
+  const genderMatched = gender
+    ? realVoices.filter((v) => inferVoiceGender(v) === gender)
+    : realVoices;
+  const pool = genderMatched.length > 0 ? genderMatched : realVoices;
+
+  return [...pool].sort((a, b) => {
+    const pa = getVoicePriorityTuple(a);
+    const pb = getVoicePriorityTuple(b);
+    if (pa[0] !== pb[0]) return pa[0] - pb[0];
+    if (pa[1] !== pb[1]) return pa[1] - pb[1];
+    if (pa[2] !== pb[2]) return pa[2] - pb[2];
+    return 0;
+  });
+}
+
+/**
+ * Chọn giọng đọc ưu tiên (có thể random theo seed nhân vật hoặc ngẫu nhiên hoàn toàn)
+ * trong nhóm ưu tiên cao nhất: Có dấu sao -> Miền Bắc -> Miền Nam -> Miền Trung.
+ */
+export function pickPrioritizedVoice(params: {
+  gender: Gender;
+  localVoices: readonly TtsVoiceOption[];
+  seedKey?: string;
+  random?: boolean;
+}): string | null {
+  const ranked = rankVoicesByPriority(params.localVoices, params.gender);
+  if (ranked.length === 0) return null;
+
+  const topTuple = getVoicePriorityTuple(ranked[0]!);
+  const topTier = ranked.filter((v) => {
+    const t = getVoicePriorityTuple(v);
+    return t[0] === topTuple[0] && t[1] === topTuple[1];
+  });
+  const candidates = topTier.length > 0 ? topTier : ranked;
+
+  if (params.random) {
+    const idx = Math.floor(Math.random() * candidates.length);
+    return candidates[idx]!.id;
+  }
+  if (params.seedKey) {
+    const idx = hashStringToSeed(params.seedKey) % candidates.length;
+    return candidates[idx]!.id;
+  }
+  return candidates[0]!.id;
+}
+
 /** Tự động chọn giọng VieNeu local & Gemini dự phòng chuẩn giới tính (Nam/Nữ) của nhân vật */
 export function resolveVoiceForCharacter(params: {
   character?: Character;
@@ -66,7 +153,7 @@ export function resolveVoiceForCharacter(params: {
     : null;
   const isExplicitGemini = Boolean(explicitVoice && GEMINI_FALLBACK_VOICES.some((v) => v.id === explicitVoice));
 
-  // 1. Giọng VieNeu-TTS local chuẩn giới tính
+  // 1. Giọng VieNeu-TTS local chuẩn giới tính (ưu tiên có dấu sao & Bắc -> Nam -> Trung)
   let localVoice = settings.ttsVoice || 'default';
   if (explicitVoice && !isExplicitGemini) {
     localVoice = explicitVoice;
@@ -75,11 +162,11 @@ export function resolveVoiceForCharacter(params: {
     if (genderDefault && genderDefault !== 'auto' && genderDefault !== 'default') {
       localVoice = genderDefault;
     } else if (localVoices.length > 0) {
-      const matched = localVoices.find((v) => inferVoiceGender(v) === gender);
-      if (matched) {
-        localVoice = matched.id;
+      const seedKey = character ? `${character.id}:${character.seed}` : undefined;
+      const picked = pickPrioritizedVoice({ gender, localVoices, seedKey });
+      if (picked) {
+        localVoice = picked;
       } else {
-        // Nếu danh sách local không gắn nhãn giới tính, tách giọng khác nhau cho Nam và Nữ
         localVoice = gender === 'female' ? (localVoices[1]?.id ?? localVoices[0]!.id) : localVoices[0]!.id;
       }
     }
@@ -155,19 +242,39 @@ export async function fetchLocalTtsVoices(baseUrl: string): Promise<TtsVoiceOpti
     const res = await fetch(`${url}/voices`, { signal: controller.signal });
     if (!res.ok) return [];
     const data = (await res.json()) as {
-      voices?: Array<string | { id?: string; name?: string; label?: string; gender?: string }>;
+      voices?: Array<
+        string | { id?: string; name?: string; label?: string; gender?: string; region?: string; featured?: number | null }
+      >;
     };
     const list = Array.isArray(data.voices) ? data.voices : Array.isArray(data) ? (data as unknown[]) : [];
     return list.map((item) => {
       if (typeof item === 'string') {
         const inferred = inferVoiceGender({ id: item }) ?? undefined;
-        return { id: item, label: `${item} (VieNeu local)`, source: 'vieneu-local' as const, gender: inferred };
+        const region = inferVoiceRegion({ id: item }) ?? undefined;
+        return { id: item, label: `${item} (VieNeu local)`, source: 'vieneu-local' as const, gender: inferred, region };
       }
-      const obj = item as { id?: string; name?: string; label?: string; gender?: string };
+      const obj = item as {
+        id?: string;
+        name?: string;
+        label?: string;
+        gender?: string;
+        region?: string;
+        featured?: number | null;
+      };
       const id = obj.id ?? obj.name ?? 'default';
-      const label = `${obj.label ?? obj.name ?? id} (VieNeu local)`;
+      const rawLabel = obj.label ?? obj.name ?? id;
+      const hasStar = obj.featured !== undefined && obj.featured !== null && !rawLabel.startsWith('⭐');
+      const label = `${hasStar ? '⭐ ' : ''}${rawLabel} (VieNeu local)`;
       const inferred = inferVoiceGender({ id, label, gender: obj.gender }) ?? undefined;
-      return { id, label, source: 'vieneu-local' as const, gender: inferred };
+      const region = inferVoiceRegion({ id, label, region: obj.region }) ?? undefined;
+      return {
+        id,
+        label,
+        source: 'vieneu-local' as const,
+        gender: inferred,
+        region,
+        featured: obj.featured ?? null,
+      };
     });
   } catch {
     return [];

@@ -9,11 +9,10 @@ import {
   Plus,
   RefreshCw,
   Trash2,
-  Volume2,
   X,
   XCircle,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   buildEpisodeMarkdown,
   buildShotPlanMarkdown,
@@ -36,11 +35,8 @@ import {
   type FriendlyIssue,
 } from '../../lib/errorMapper';
 import { formatDurationVietnamese, formatEtaVietnamese } from '../../lib/formatters';
-import { studioApi, type SystemCapabilities } from '../../services/apiClient';
+import { type SystemCapabilities } from '../../services/apiClient';
 import {
-  GEMINI_FALLBACK_VOICES,
-  inferVoiceGender,
-  synthesizeSingleLine,
   type LocalTtsHealth,
   type TtsVoiceOption,
 } from '../../services/ttsClient';
@@ -106,10 +102,8 @@ export function CreateView({
   const [replaceChars, setReplaceChars] = useState(true);
   const [confirmImportOpen, setConfirmImportOpen] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [auditioningGender, setAuditioningGender] = useState<'male' | 'female' | null>(null);
   const [newPronFrom, setNewPronFrom] = useState('');
   const [newPronTo, setNewPronTo] = useState('');
-  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const activeProfile = useMemo(
     () => resolveProductionProfile(project.settings.productionProfileId),
@@ -144,26 +138,6 @@ export function CreateView({
       estRunSec,
     };
   }, [project.script, project.audioMap, timeline.totalDurationMs]);
-
-  const maleVoiceOptions = useMemo(() => {
-    const locals = localVoices.filter((v) => inferVoiceGender(v) !== 'female');
-    const geminis = GEMINI_FALLBACK_VOICES.filter((v) => v.gender === 'male');
-    return [
-      { value: 'auto', label: 'Tự động chọn giọng Nam phù hợp nhất' },
-      ...locals.map((v) => ({ value: v.id, label: v.label })),
-      ...geminis.map((v) => ({ value: v.id, label: v.label })),
-    ];
-  }, [localVoices]);
-
-  const femaleVoiceOptions = useMemo(() => {
-    const locals = localVoices.filter((v) => inferVoiceGender(v) !== 'male');
-    const geminis = GEMINI_FALLBACK_VOICES.filter((v) => v.gender === 'female');
-    return [
-      { value: 'auto', label: 'Tự động chọn giọng Nữ phù hợp nhất' },
-      ...locals.map((v) => ({ value: v.id, label: v.label })),
-      ...geminis.map((v) => ({ value: v.id, label: v.label })),
-    ];
-  }, [localVoices]);
 
   const friendlyValidationIssues = useMemo<FriendlyIssue[]>(() => {
     if (!validation) return [];
@@ -305,41 +279,6 @@ export function CreateView({
     }
   };
 
-  const handleAuditionVoice = async (gender: 'male' | 'female') => {
-    setAuditioningGender(gender);
-    try {
-      const sampleText =
-        gender === 'female'
-          ? 'Xin chào, đây là giọng đọc nữ thử nghiệm cho video hoạt hình Cartoon Studio.'
-          : 'Xin chào, đây là giọng đọc nam thử nghiệm cho video hoạt hình Cartoon Studio.';
-      const voiceOverride = gender === 'female' ? project.settings.ttsFemaleVoice : project.settings.ttsMaleVoice;
-      const sampleChar = project.characters.find((c) => c.gender === gender);
-      const res = await synthesizeSingleLine({
-        project,
-        shotId: 'AUDITION',
-        lineIndex: gender === 'female' ? 1 : 0,
-        text: sampleText,
-        emotion: 'happy',
-        speakerId: sampleChar?.id,
-        localVoices,
-        voiceOverride,
-      });
-      const url = studioApi.audioUrl(project.id, res.meta.fileName);
-      if (audioRef.current) {
-        audioRef.current.pause();
-      }
-      const audio = new Audio(url);
-      audioRef.current = audio;
-      await audio.play();
-      onNotify('success', `Đang phát giọng ${gender === 'female' ? 'Nữ' : 'Nam'} (${res.meta.voice}).`);
-    } catch (err) {
-      const friendly = mapRuntimeErrorToFriendly(err, 'nghe thử giọng đọc');
-      onNotify('error', friendly.message);
-    } finally {
-      setAuditioningGender(null);
-    }
-  };
-
   const ttsConnected = Boolean(localTtsHealth?.reachable);
   const geminiReady = Boolean(capabilities?.geminiConfigured);
 
@@ -471,7 +410,7 @@ export function CreateView({
         <Card
           stepNumber={3}
           title="Giọng đọc tiếng Việt"
-          subtitle="Chọn giọng Nam / Nữ mặc định và bấm Nghe thử trước khi chạy hàng loạt."
+          subtitle="Hệ thống tự động chọn giọng theo từng nhân vật & giới tính (ưu tiên ⭐ · Bắc → Nam → Trung)."
           className="lg:col-span-5"
           badge={
             <StatusPill tone={ttsConnected ? 'success' : geminiReady ? 'info' : 'warning'} dot>
@@ -489,10 +428,10 @@ export function CreateView({
                 </p>
                 <p className="text-text-muted mt-0.5 truncate">
                   {ttsConnected
-                    ? `${localTtsHealth?.engine ?? 'vieneu-tts'} · ${localTtsHealth?.sampleRate ?? 24000} Hz`
+                    ? `${localTtsHealth?.engine ?? 'vieneu-tts'} · ${localTtsHealth?.sampleRate ?? 48000} Hz`
                     : geminiReady
                       ? 'Tự động chuyển sang Gemini TTS khi tạo giọng.'
-                      : 'Chạy start-tts.bat để bật giọng đọc cục bộ miễn phí.'}
+                      : 'Chạy start-local.bat để bật giọng đọc cục bộ miễn phí.'}
                 </p>
               </div>
               <Button
@@ -503,64 +442,6 @@ export function CreateView({
                 onClick={() => onRefreshTts(project.settings.ttsBaseUrl)}
               >
                 Kiểm tra
-              </Button>
-            </div>
-
-            {/* Giọng Nam + Nghe thử */}
-            <div className="flex items-end gap-2">
-              <div className="flex-1 min-w-0">
-                <FormField label="Giọng Nam mặc định">
-                  {({ id }) => (
-                    <Select
-                      id={id}
-                      value={project.settings.ttsMaleVoice}
-                      onChange={(e) =>
-                        onUpdateProject((prev) => ({
-                          ...prev,
-                          settings: { ...prev.settings, ttsMaleVoice: e.target.value },
-                        }))
-                      }
-                      options={maleVoiceOptions}
-                    />
-                  )}
-                </FormField>
-              </div>
-              <Button
-                variant="secondary"
-                loading={auditioningGender === 'male'}
-                leftIcon={<Volume2 className="w-4 h-4" />}
-                onClick={() => void handleAuditionVoice('male')}
-              >
-                {VI.app.actions.audition}
-              </Button>
-            </div>
-
-            {/* Giọng Nữ + Nghe thử */}
-            <div className="flex items-end gap-2">
-              <div className="flex-1 min-w-0">
-                <FormField label="Giọng Nữ mặc định">
-                  {({ id }) => (
-                    <Select
-                      id={id}
-                      value={project.settings.ttsFemaleVoice}
-                      onChange={(e) =>
-                        onUpdateProject((prev) => ({
-                          ...prev,
-                          settings: { ...prev.settings, ttsFemaleVoice: e.target.value },
-                        }))
-                      }
-                      options={femaleVoiceOptions}
-                    />
-                  )}
-                </FormField>
-              </div>
-              <Button
-                variant="secondary"
-                loading={auditioningGender === 'female'}
-                leftIcon={<Volume2 className="w-4 h-4" />}
-                onClick={() => void handleAuditionVoice('female')}
-              >
-                {VI.app.actions.audition}
               </Button>
             </div>
 

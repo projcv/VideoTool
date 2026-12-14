@@ -1,8 +1,8 @@
 @echo off
 cd /d "%~dp0"
-set "VIENEU_PY=D:\05. TTS Tool\VieNeu-TTS\.venv\Scripts\python.exe"
+set "VIENEU_PY=%~dp0services\tts\.venv\Scripts\python.exe"
 if not exist "%VIENEU_PY%" (
-  echo [ERROR] Khong tim thay Python venv cua VieNeu-TTS tai: %VIENEU_PY%
+  echo [ERROR] Khong tim thay Python venv noi bo tai: %VIENEU_PY%
   pause
   exit /b 1
 )

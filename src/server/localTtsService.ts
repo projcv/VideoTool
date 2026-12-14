@@ -2,7 +2,11 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const LEGACY_WIN_VIENEU_PYTHON = 'd:\\01. Code\\03. TTS Tool\\VieNeu-TTS\\.venv\\Scripts\\python.exe';
+function getEmbeddedPythonPath(): string {
+  return process.platform === 'win32'
+    ? path.resolve(process.cwd(), 'services', 'tts', '.venv', 'Scripts', 'python.exe')
+    : path.resolve(process.cwd(), 'services', 'tts', '.venv', 'bin', 'python');
+}
 
 let ttsProcess: ChildProcess | null = null;
 let startingPromise: Promise<void> | null = null;
@@ -28,20 +32,16 @@ function resolvePythonBin(): string | null {
   if (configured && fs.existsSync(configured)) {
     return configured;
   }
-
-  const repoPath = (process.env.VIENEU_REPO_PATH || process.env.VIENEU_REPO_DIR || '').trim();
-  if (repoPath) {
-    const venvCandidate =
-      process.platform === 'win32'
-        ? path.join(repoPath, '.venv', 'Scripts', 'python.exe')
-        : path.join(repoPath, '.venv', 'bin', 'python');
-    if (fs.existsSync(venvCandidate)) {
-      return venvCandidate;
-    }
+  const embedded = getEmbeddedPythonPath();
+  if (fs.existsSync(embedded)) {
+    return embedded;
   }
-
-  if (process.platform === 'win32' && fs.existsSync(LEGACY_WIN_VIENEU_PYTHON)) {
-    return LEGACY_WIN_VIENEU_PYTHON;
+  const rootVenv =
+    process.platform === 'win32'
+      ? path.resolve(process.cwd(), '.venv', 'Scripts', 'python.exe')
+      : path.resolve(process.cwd(), '.venv', 'bin', 'python');
+  if (fs.existsSync(rootVenv)) {
+    return rootVenv;
   }
   return null;
 }
@@ -107,7 +107,7 @@ export async function ensureLocalTtsStarted(): Promise<void> {
     const pythonBin = resolvePythonBin();
     if (!pythonBin) {
       console.warn(
-        '[VieNeu-TTS] Chưa cấu hình VIENEU_PYTHON_PATH hoặc VIENEU_REPO_PATH hợp lệ. Bỏ qua tự khởi chạy dịch vụ TTS local.',
+        `[VieNeu-TTS] Không tìm thấy Python venv nội bộ tại ${getEmbeddedPythonPath()}. Bỏ qua tự khởi chạy dịch vụ TTS local.`,
       );
       return;
     }

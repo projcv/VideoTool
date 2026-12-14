@@ -44,7 +44,12 @@ import {
 import { makeLineKey } from '../../../shared/timeline';
 import { VI } from '../../i18n/vi';
 import { canRedo, canUndo, createHistoryStack, pushHistory, redoHistory, undoHistory } from '../../lib/history';
-import { GEMINI_FALLBACK_VOICES, type TtsVoiceOption } from '../../services/ttsClient';
+import {
+  GEMINI_FALLBACK_VOICES,
+  pickPrioritizedVoice,
+  rankVoicesByPriority,
+  type TtsVoiceOption,
+} from '../../services/ttsClient';
 import {
   Accordion,
   BottomSheet,
@@ -482,9 +487,11 @@ export function CharactersView({
       },
       seed,
     );
-    commitCharacters([...project.characters, created]);
-    setSelectedId(created.id);
-    onNotify('success', `Đã thêm nhân vật "${created.name}".`);
+    const prioritizedVoice = pickPrioritizedVoice({ gender, localVoices, random: true });
+    const createdWithVoice = prioritizedVoice ? { ...created, voiceId: prioritizedVoice } : created;
+    commitCharacters([...project.characters, createdWithVoice]);
+    setSelectedId(createdWithVoice.id);
+    onNotify('success', `Đã thêm nhân vật "${createdWithVoice.name}".`);
   };
 
   const duplicateSelected = () => {
@@ -550,11 +557,39 @@ export function CharactersView({
     onNotify('info', 'Đã xóa nhân vật (bấm Ctrl+Z để hoàn tác nếu cần).');
   };
 
+  const rankedLocalVoices = selectedChar
+    ? [
+        ...rankVoicesByPriority(localVoices, selectedChar.gender),
+        ...localVoices.filter(
+          (v) =>
+            v.id !== 'default' &&
+            v.id !== 'auto' &&
+            !rankVoicesByPriority(localVoices, selectedChar.gender).some((r) => r.id === v.id),
+        ),
+      ]
+    : localVoices.filter((v) => v.id !== 'default' && v.id !== 'auto');
+
   const voiceOptions = [
-    { value: 'auto', label: 'Tự động theo giới tính (Khuyên dùng)' },
-    ...localVoices.map((v) => ({ value: v.id, label: v.label })),
+    { value: 'auto', label: 'Tự động theo giới tính (Ưu tiên ⭐ · Bắc → Nam → Trung)' },
+    ...rankedLocalVoices.map((v) => ({ value: v.id, label: v.label })),
     ...GEMINI_FALLBACK_VOICES.map((v) => ({ value: v.id, label: v.label })),
   ];
+
+  const randomizeVoiceForSelected = () => {
+    if (!selectedChar) return;
+    const picked = pickPrioritizedVoice({
+      gender: selectedChar.gender,
+      localVoices,
+      random: true,
+    });
+    if (!picked) {
+      updateSelected((c) => ({ ...c, voiceId: 'auto' }));
+      onNotify('info', 'Chưa có danh sách giọng VieNeu cục bộ — đã đặt Tự động.');
+      return;
+    }
+    updateSelected((c) => ({ ...c, voiceId: picked }));
+    onNotify('success', `Đã chọn ngẫu nhiên giọng ưu tiên: ${picked}`);
+  };
 
   const renderCharListItems = (onPicked?: () => void) => (
     <ul className="space-y-1.5">
@@ -1148,20 +1183,35 @@ export function CharactersView({
 
             {/* 5. Giọng đọc */}
             <Accordion title="5. Giọng đọc riêng" subtitle={`Hiện tại: ${selectedChar.voiceId}`}>
-              <FormField
-                label="Giọng đọc cho nhân vật này"
-                hint="Để Tự động sẽ dùng giọng Nam/Nữ mặc định ở bước Tạo video."
-              >
-                {({ id, describedBy }) => (
-                  <Select
-                    id={id}
-                    aria-describedby={describedBy}
-                    value={selectedChar.voiceId}
-                    onChange={(e) => updateSelected((c) => ({ ...c, voiceId: e.target.value }))}
-                    options={voiceOptions}
-                  />
-                )}
-              </FormField>
+              <div className="space-y-2.5">
+                <FormField
+                  label="Giọng đọc cho nhân vật này"
+                  hint="Để Tự động sẽ ưu tiên giọng có ⭐ và miền Bắc → Nam → Trung theo giới tính."
+                >
+                  {({ id, describedBy }) => (
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 min-w-0">
+                        <Select
+                          id={id}
+                          aria-describedby={describedBy}
+                          value={selectedChar.voiceId}
+                          onChange={(e) => updateSelected((c) => ({ ...c, voiceId: e.target.value }))}
+                          options={voiceOptions}
+                        />
+                      </div>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        leftIcon={<Dices className="w-3.5 h-3.5" />}
+                        onClick={randomizeVoiceForSelected}
+                        title="Chọn ngẫu nhiên giọng ưu tiên (⭐ · Bắc → Nam → Trung)"
+                      >
+                        Ngẫu nhiên
+                      </Button>
+                    </div>
+                  )}
+                </FormField>
+              </div>
             </Accordion>
           </div>
         )}

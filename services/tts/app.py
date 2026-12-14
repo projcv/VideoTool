@@ -6,12 +6,14 @@ Cung cấp 3 endpoint chuẩn của Cartoon Studio (RenderVidTool):
   - POST /synthesize  { text, voice, speed, return_format } -> audio/wav hoặc JSON
 
 Cấu hình qua biến môi trường:
-  - VIENEU_REPO_PATH (hoặc VIENEU_REPO_DIR): thư mục mã nguồn VieNeu-TTS
   - VIENEU_MODE: v3turbo | v3nano (mặc định v3turbo)
   - VIENEU_BACKEND: auto | ...
   - VIENEU_DEVICE: auto | cuda | cpu
   - VIENEU_MAX_QUEUE: số yêu cầu chờ tối đa trước khi trả 429 (mặc định 6)
   - VIENEU_QUEUE_TIMEOUT_SEC: thời gian chờ hàng đợi tối đa (mặc định 90)
+
+Cách chạy độc lập bằng venv nội bộ của dự án:
+  services/tts/.venv/Scripts/python.exe -m uvicorn services.tts.app:app --host 127.0.0.1 --port 8000
 """
 
 from __future__ import annotations
@@ -39,7 +41,7 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
 
-LEGACY_WIN_VIENEU_REPO = Path(r"d:\01. Code\03. TTS Tool\VieNeu-TTS")
+TTS_SERVICE_DIR = Path(__file__).resolve().parent
 LEGACY_VOICE_HINTS: dict[str, tuple[str, ...]] = {
     "nam-mien-bac": ("Thiện Minh", "Hải Đăng", "Quang Sơn"),
     "nu-mien-bac": ("Mai Anh", "Ngọc Huyền", "Trúc Ly"),
@@ -54,19 +56,6 @@ class TtsQueueFullError(RuntimeError):
 
 class TtsQueueTimeoutError(RuntimeError):
     pass
-
-
-def _resolve_vieneu_repo_dir() -> Optional[Path]:
-    configured = (
-        os.environ.get("VIENEU_REPO_PATH")
-        or os.environ.get("VIENEU_REPO_DIR")
-        or ""
-    ).strip()
-    if configured:
-        return Path(configured)
-    if os.name == "nt" and LEGACY_WIN_VIENEU_REPO.exists():
-        return LEGACY_WIN_VIENEU_REPO
-    return None
 
 
 def _read_positive_int(env_key: str, default_val: int, min_val: int, max_val: int) -> int:
@@ -109,11 +98,8 @@ class _VieNeuBridge:
         with self._load_lock:
             if self.tts is not None:
                 return self.tts
-            repo_dir = _resolve_vieneu_repo_dir()
-            if repo_dir is not None:
-                src_dir = repo_dir / "src"
-                if src_dir.exists() and str(src_dir) not in sys.path:
-                    sys.path.insert(0, str(src_dir))
+            if str(TTS_SERVICE_DIR) not in sys.path:
+                sys.path.insert(0, str(TTS_SERVICE_DIR))
 
             try:
                 from vieneu import Vieneu
@@ -174,21 +160,50 @@ class _VieNeuBridge:
 
         return getattr(tts, "_default_voice", None) or next(iter(presets))
 
-    def list_voices(self) -> list[dict[str, str]]:
+    def list_voices(self) -> list[dict[str, Any]]:
         tts = self.ensure_loaded()
         presets: dict[str, Any] = getattr(tts, "_preset_voices", {}) or {}
         default_v = getattr(tts, "_default_voice", None) or (next(iter(presets)) if presets else "")
-        items: list[dict[str, str]] = [
+        region_order = {"Bắc": 0, "Nam": 1, "Trung": 2}
+
+        def _sort_key(item: tuple[str, Any]) -> tuple[int, int, int, str]:
+            name, meta = item
+            if not isinstance(meta, dict):
+                return (1, 3, 9999, name)
+            featured = meta.get("featured")
+            is_featured = 0 if featured is not None else 1
+            region_rank = region_order.get(str(meta.get("region") or "").strip(), 3)
+            try:
+                feat_rank = int(featured) if featured is not None else 9999
+            except (TypeError, ValueError):
+                feat_rank = 9999
+            return (is_featured, region_rank, feat_rank, name)
+
+        items: list[dict[str, Any]] = [
             {
                 "id": "default",
                 "name": "default",
                 "label": f"Mặc định ({default_v})" if default_v else "Giọng mặc định",
             }
         ]
-        for name, meta in presets.items():
-            desc = meta.get("description", "") if isinstance(meta, dict) else ""
-            label = f"{name} — {desc}" if desc else name
-            items.append({"id": name, "name": name, "label": label})
+        for name, meta in sorted(presets.items(), key=_sort_key):
+            if isinstance(meta, dict):
+                desc = meta.get("description", "")
+                gender = meta.get("gender")
+                region = meta.get("region")
+                featured = meta.get("featured")
+            else:
+                desc, gender, region, featured = "", None, None, None
+            prefix = "⭐ " if featured is not None else ""
+            label = f"{prefix}{name} — {desc}" if desc else f"{prefix}{name}"
+            entry: dict[str, Any] = {"id": name, "name": name, "label": label}
+            if gender in ("male", "female"):
+                entry["gender"] = gender
+            if region:
+                entry["region"] = str(region)
+            if featured is not None:
+                entry["featured"] = featured
+            items.append(entry)
         return items
 
     def synthesize_wav_bytes(self, text: str, voice: str, speed: float) -> tuple[bytes, int, int]:
