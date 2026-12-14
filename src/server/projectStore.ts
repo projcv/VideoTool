@@ -327,7 +327,7 @@ export class ProjectStore {
   }
 
   resolveOutFile(projectId: string, fileName: string): string {
-    if (!/^[A-Za-z0-9._-]+\.(mp4|webm|srt|json)$/i.test(fileName)) {
+    if (!/^[A-Za-z0-9._-]+\.(mp4|webm|srt|json|wav)$/i.test(fileName)) {
       throw new Error('Tên tệp xuất không hợp lệ.');
     }
     const root = this.getProjectRoot(projectId);

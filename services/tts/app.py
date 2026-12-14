@@ -5,8 +5,13 @@ Cung cấp 3 endpoint chuẩn của Cartoon Studio (RenderVidTool):
   - GET  /voices
   - POST /synthesize  { text, voice, speed, return_format } -> audio/wav hoặc JSON
 
-Cách chạy trực tiếp bằng venv của VieNeu-TTS:
-  "d:\\01. Code\\03. TTS Tool\\VieNeu-TTS\\.venv\\Scripts\\python.exe" -m uvicorn services.tts.app:app --host 127.0.0.1 --port 8000
+Cấu hình qua biến môi trường:
+  - VIENEU_REPO_PATH (hoặc VIENEU_REPO_DIR): thư mục mã nguồn VieNeu-TTS
+  - VIENEU_MODE: v3turbo | v3nano (mặc định v3turbo)
+  - VIENEU_BACKEND: auto | ...
+  - VIENEU_DEVICE: auto | cuda | cpu
+  - VIENEU_MAX_QUEUE: số yêu cầu chờ tối đa trước khi trả 429 (mặc định 6)
+  - VIENEU_QUEUE_TIMEOUT_SEC: thời gian chờ hàng đợi tối đa (mặc định 90)
 """
 
 from __future__ import annotations
@@ -17,6 +22,7 @@ import logging
 import os
 import sys
 import threading
+import time
 import wave
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -33,13 +39,42 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
 
-DEFAULT_VIENEU_REPO = Path(r"d:\01. Code\03. TTS Tool\VieNeu-TTS")
+LEGACY_WIN_VIENEU_REPO = Path(r"d:\01. Code\03. TTS Tool\VieNeu-TTS")
 LEGACY_VOICE_HINTS: dict[str, tuple[str, ...]] = {
     "nam-mien-bac": ("Thiện Minh", "Hải Đăng", "Quang Sơn"),
     "nu-mien-bac": ("Mai Anh", "Ngọc Huyền", "Trúc Ly"),
     "nam-mien-nam": ("Quang Sơn", "Thiện Minh", "Hải Đăng"),
     "nu-mien-nam": ("Thùy Dung", "Ngọc Trân", "Mai Anh"),
 }
+
+
+class TtsQueueFullError(RuntimeError):
+    pass
+
+
+class TtsQueueTimeoutError(RuntimeError):
+    pass
+
+
+def _resolve_vieneu_repo_dir() -> Optional[Path]:
+    configured = (
+        os.environ.get("VIENEU_REPO_PATH")
+        or os.environ.get("VIENEU_REPO_DIR")
+        or ""
+    ).strip()
+    if configured:
+        return Path(configured)
+    if os.name == "nt" and LEGACY_WIN_VIENEU_REPO.exists():
+        return LEGACY_WIN_VIENEU_REPO
+    return None
+
+
+def _read_positive_int(env_key: str, default_val: int, min_val: int, max_val: int) -> int:
+    try:
+        parsed = int(os.environ.get(env_key, str(default_val)))
+        return max(min_val, min(max_val, parsed))
+    except ValueError:
+        return default_val
 
 
 class SynthesizeRequest(BaseModel):
@@ -56,8 +91,17 @@ class _VieNeuBridge:
         self.mode: str = os.environ.get("VIENEU_MODE", "v3turbo")
         self.sample_rate: int = 48000
         self.error: Optional[str] = None
+        self.max_queue: int = _read_positive_int("VIENEU_MAX_QUEUE", 6, 1, 32)
+        self.queue_timeout_sec: int = _read_positive_int("VIENEU_QUEUE_TIMEOUT_SEC", 90, 5, 300)
         self._infer_lock = threading.Lock()
         self._load_lock = threading.Lock()
+        self._queue_counter_lock = threading.Lock()
+        self._pending_requests: int = 0
+
+    @property
+    def pending_requests(self) -> int:
+        with self._queue_counter_lock:
+            return self._pending_requests
 
     def ensure_loaded(self) -> Any:
         if self.tts is not None:
@@ -65,10 +109,11 @@ class _VieNeuBridge:
         with self._load_lock:
             if self.tts is not None:
                 return self.tts
-            repo_dir = Path(os.environ.get("VIENEU_REPO_DIR", str(DEFAULT_VIENEU_REPO)))
-            src_dir = repo_dir / "src"
-            if src_dir.exists() and str(src_dir) not in sys.path:
-                sys.path.insert(0, str(src_dir))
+            repo_dir = _resolve_vieneu_repo_dir()
+            if repo_dir is not None:
+                src_dir = repo_dir / "src"
+                if src_dir.exists() and str(src_dir) not in sys.path:
+                    sys.path.insert(0, str(src_dir))
 
             try:
                 from vieneu import Vieneu
@@ -147,10 +192,31 @@ class _VieNeuBridge:
         return items
 
     def synthesize_wav_bytes(self, text: str, voice: str, speed: float) -> tuple[bytes, int, int]:
-        tts = self.ensure_loaded()
-        resolved_voice = self.resolve_voice(voice)
-        with self._infer_lock:
+        with self._queue_counter_lock:
+            if self._pending_requests >= self.max_queue:
+                raise TtsQueueFullError(
+                    f"Hàng đợi VieNeu-TTS đã đầy ({self._pending_requests}/{self.max_queue})."
+                )
+            self._pending_requests += 1
+
+        wait_started = time.monotonic()
+        acquired = False
+        try:
+            tts = self.ensure_loaded()
+            resolved_voice = self.resolve_voice(voice)
+            acquired = self._infer_lock.acquire(timeout=float(self.queue_timeout_sec))
+            if not acquired:
+                raise TtsQueueTimeoutError("Quá thời gian chờ hàng đợi tổng hợp giọng nói.")
+            queue_wait_ms = round((time.monotonic() - wait_started) * 1000)
+
+            infer_started = time.monotonic()
             wav = tts.infer(text, voice=resolved_voice)
+            infer_ms = round((time.monotonic() - infer_started) * 1000)
+        finally:
+            if acquired:
+                self._infer_lock.release()
+            with self._queue_counter_lock:
+                self._pending_requests = max(0, self._pending_requests - 1)
 
         audio = np.asarray(wav, dtype=np.float32).reshape(-1)
         if audio.size == 0:
@@ -174,6 +240,13 @@ class _VieNeuBridge:
 
         wav_bytes = buf.getvalue()
         duration_ms = max(100, round((len(pcm16) / max(1, self.sample_rate)) * 1000))
+        log.info(
+            "Tổng hợp hoàn tất: chars=%d duration_ms=%d queue_wait_ms=%d infer_ms=%d",
+            len(text),
+            duration_ms,
+            queue_wait_ms,
+            infer_ms,
+        )
         return wav_bytes, duration_ms, self.sample_rate
 
 
@@ -189,7 +262,7 @@ async def _lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="Cartoon Studio VieNeu-TTS Bridge",
-    version="3.0.0",
+    version="3.1.0",
     lifespan=_lifespan,
 )
 
@@ -211,6 +284,8 @@ def health():
             "engine": "vieneu-tts",
             "mode": BRIDGE.mode,
             "sample_rate": BRIDGE.sample_rate,
+            "queue_depth": BRIDGE.pending_requests,
+            "max_queue": BRIDGE.max_queue,
             "error": BRIDGE.error,
         }
     return {
@@ -219,6 +294,8 @@ def health():
         "mode": BRIDGE.mode,
         "backend": BRIDGE.backend,
         "sample_rate": BRIDGE.sample_rate,
+        "queue_depth": BRIDGE.pending_requests,
+        "max_queue": BRIDGE.max_queue,
     }
 
 
@@ -242,6 +319,10 @@ def synthesize(req: SynthesizeRequest):
             voice=req.voice,
             speed=req.speed,
         )
+    except TtsQueueFullError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except TtsQueueTimeoutError as exc:
+        raise HTTPException(status_code=504, detail=str(exc)) from exc
     except Exception as exc:
         log.exception("Lỗi tổng hợp giọng nói VieNeu-TTS")
         raise HTTPException(status_code=500, detail=f"Lỗi VieNeu-TTS: {exc}") from exc

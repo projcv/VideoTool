@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const DEFAULT_VIENEU_PYTHON = 'd:\\01. Code\\03. TTS Tool\\VieNeu-TTS\\.venv\\Scripts\\python.exe';
+const LEGACY_WIN_VIENEU_PYTHON = 'd:\\01. Code\\03. TTS Tool\\VieNeu-TTS\\.venv\\Scripts\\python.exe';
 
 let ttsProcess: ChildProcess | null = null;
 let startingPromise: Promise<void> | null = null;
@@ -28,8 +28,20 @@ function resolvePythonBin(): string | null {
   if (configured && fs.existsSync(configured)) {
     return configured;
   }
-  if (fs.existsSync(DEFAULT_VIENEU_PYTHON)) {
-    return DEFAULT_VIENEU_PYTHON;
+
+  const repoPath = (process.env.VIENEU_REPO_PATH || process.env.VIENEU_REPO_DIR || '').trim();
+  if (repoPath) {
+    const venvCandidate =
+      process.platform === 'win32'
+        ? path.join(repoPath, '.venv', 'Scripts', 'python.exe')
+        : path.join(repoPath, '.venv', 'bin', 'python');
+    if (fs.existsSync(venvCandidate)) {
+      return venvCandidate;
+    }
+  }
+
+  if (process.platform === 'win32' && fs.existsSync(LEGACY_WIN_VIENEU_PYTHON)) {
+    return LEGACY_WIN_VIENEU_PYTHON;
   }
   return null;
 }
@@ -95,7 +107,7 @@ export async function ensureLocalTtsStarted(): Promise<void> {
     const pythonBin = resolvePythonBin();
     if (!pythonBin) {
       console.warn(
-        `[VieNeu-TTS] Không tìm thấy Python venv tại ${DEFAULT_VIENEU_PYTHON}. Bỏ qua tự khởi chạy.`,
+        '[VieNeu-TTS] Chưa cấu hình VIENEU_PYTHON_PATH hoặc VIENEU_REPO_PATH hợp lệ. Bỏ qua tự khởi chạy dịch vụ TTS local.',
       );
       return;
     }
@@ -115,11 +127,18 @@ export async function ensureLocalTtsStarted(): Promise<void> {
       {
         cwd: process.cwd(),
         stdio: ['ignore', 'pipe', 'pipe'],
+        shell: false,
         windowsHide: true,
       },
     );
     ttsProcess = child;
 
+    child.on('error', (err) => {
+      if (ttsProcess === child) {
+        ttsProcess = null;
+      }
+      console.warn(`[VieNeu-TTS] Không thể khởi chạy tiến trình Python local: ${err.message}`);
+    });
     child.stdout?.on('data', (chunk: Buffer) => {
       const text = chunk.toString('utf8').trim();
       if (text) console.log(`[VieNeu-TTS] ${text}`);

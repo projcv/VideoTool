@@ -9,8 +9,11 @@ import {
   detectCapabilities,
   finishFfmpegExportSession,
   initFfmpegExportSession,
+  sweepStaleExportTempFiles,
+  writeFramesBatchToExportSession,
   writeFrameToExportSession,
 } from './src/server/ffmpegService';
+import { ExportBusyError } from './src/server/renderJobManager';
 import {
   cancelRemotionExportJob,
   getRemotionExportJobStatus,
@@ -24,29 +27,61 @@ import { ProjectSchema, StudioLibrarySchema, TimelineSchema } from './src/shared
 import { normalizeVietnameseForTts } from './src/shared/viNormalizer';
 
 const PORT = Number(process.env.PORT ?? 3000);
+// Mặc định chỉ lắng nghe localhost trên máy cá nhân; môi trường container (Cloud Run) dùng 0.0.0.0
+const HOST =
+  process.env.HOST?.trim() ||
+  (process.env.K_SERVICE || process.env.CLOUD_RUN_JOB ? '0.0.0.0' : '127.0.0.1');
+const MAX_EXPORT_FRAMES = 54000; // Tối đa 30 phút @ 30fps
+
 const store = new ProjectStore();
 const libraryStore = new StudioLibraryStore();
 
-function formatError(err: unknown): { message: string; detail: string } {
+function formatError(err: unknown): { message: string; detail?: string } {
+  const isProd = process.env.NODE_ENV === 'production';
   if (err instanceof z.ZodError) {
     const first = err.issues[0];
     return {
       message: `Dữ liệu đầu vào không hợp lệ (${first?.path.join('.') || 'body'}): ${first?.message}`,
-      detail: JSON.stringify(err.issues),
+      ...(isProd ? {} : { detail: JSON.stringify(err.issues) }),
     };
   }
   if (err instanceof Error) {
-    return { message: err.message, detail: err.stack ?? err.message };
+    return {
+      message: err.message,
+      ...(isProd ? {} : { detail: err.stack ?? err.message }),
+    };
   }
-  return { message: 'Lỗi không xác định trên máy chủ.', detail: String(err) };
+  return {
+    message: 'Lỗi không xác định trên máy chủ.',
+    ...(isProd ? {} : { detail: String(err) }),
+  };
 }
+
+const LARGE_JSON_UPLOAD_ROUTES = [
+  /^\/api\/projects\/[^/]+\/tts\/save-local$/,
+  /^\/api\/projects\/[^/]+\/backgrounds\/upload$/,
+  /^\/api\/library\/upload-asset$/,
+];
 
 async function createApp() {
   const app = express();
-  app.use(express.json({ limit: '25mb' }));
+  const defaultJsonParser = express.json({ limit: '4mb' });
+  const largeJsonParser = express.json({ limit: '18mb' });
 
-  // Khởi tạo sẵn dự án mẫu nếu thư mục projects/ còn trống
+  app.use((req, res, next) => {
+    if (LARGE_JSON_UPLOAD_ROUTES.some((rx) => rx.test(req.path))) {
+      largeJsonParser(req, res, next);
+      return;
+    }
+    defaultJsonParser(req, res, next);
+  });
+
+  // Khởi tạo sẵn dự án mẫu nếu thư mục projects/ còn trống và dọn tệp tạm cũ quá 2 giờ
   store.ensureStarterProject();
+  const sweptTempCount = sweepStaleExportTempFiles();
+  if (sweptTempCount > 0) {
+    console.log(`Đã dọn ${sweptTempCount} tệp tạm xuất video bị bỏ rơi.`);
+  }
 
   // 1. Kiểm tra năng lực hệ thống (FFmpeg, FFprobe, Gemini, TTS env)
   app.get('/api/system/capabilities', async (_req, res) => {
@@ -266,6 +301,7 @@ async function createApp() {
     try {
       const filePath = store.resolveAudioFile(req.params.id, req.params.file);
       res.setHeader('Content-Type', 'audio/wav');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cache-Control', 'no-cache');
       fs.createReadStream(filePath).pipe(res);
     } catch (err) {
@@ -352,39 +388,61 @@ async function createApp() {
   });
 
   // 6. Xuất video qua FFmpeg Raw-RGBA pipe (dùng khi môi trường có FFmpeg)
-  app.post('/api/projects/:id/export/init', (req, res) => {
+  app.post('/api/projects/:id/export/init', async (req, res) => {
     try {
       const body = z
         .object({
           width: z.number().int().min(360).max(2160),
           height: z.number().int().min(640).max(3840),
           fps: z.number().int().min(12).max(60),
-          totalFrames: z.number().int().min(1),
+          totalFrames: z.number().int().min(1).max(MAX_EXPORT_FRAMES),
           crf: z.number().int().min(14).max(32).default(18),
           encoder: z.string().default('libx264'),
         })
         .parse(req.body);
 
-      const session = initFfmpegExportSession({
+      const session = await initFfmpegExportSession({
         projectId: req.params.id,
         ...body,
       });
       res.json(session);
     } catch (err) {
+      if (err instanceof ExportBusyError) {
+        res.status(409).json(formatError(err));
+        return;
+      }
       res.status(400).json(formatError(err));
     }
   });
 
   app.post(
     '/api/projects/:id/export/:jobId/frame',
-    express.raw({ type: 'application/octet-stream', limit: '25mb' }),
+    express.raw({ type: 'application/octet-stream', limit: '20mb' }),
     async (req, res) => {
       try {
         if (!Buffer.isBuffer(req.body)) {
           res.status(400).json({ message: 'Khung hình phải gửi ở dạng nhị phân raw RGBA.' });
           return;
         }
-        const status = await writeFrameToExportSession(req.params.jobId, req.body);
+        const status = await writeFrameToExportSession(req.params.jobId, req.body, req.params.id);
+        res.json(status);
+      } catch (err) {
+        res.status(400).json(formatError(err));
+      }
+    },
+  );
+
+  // Gửi gộp nhiều khung hình RGBA trong 1 request để giảm mạnh chi phí HTTP khi xuất 1080p
+  app.post(
+    '/api/projects/:id/export/:jobId/frames',
+    express.raw({ type: 'application/octet-stream', limit: '36mb' }),
+    async (req, res) => {
+      try {
+        if (!Buffer.isBuffer(req.body)) {
+          res.status(400).json({ message: 'Gói khung hình phải gửi ở dạng nhị phân raw RGBA.' });
+          return;
+        }
+        const status = await writeFramesBatchToExportSession(req.params.jobId, req.params.id, req.body);
         res.json(status);
       } catch (err) {
         res.status(400).json(formatError(err));
@@ -414,8 +472,12 @@ async function createApp() {
   });
 
   app.post('/api/projects/:id/export/:jobId/cancel', (req, res) => {
-    cancelFfmpegExportSession(req.params.jobId);
-    res.json({ ok: true });
+    try {
+      cancelFfmpegExportSession(req.params.jobId, req.params.id);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(403).json(formatError(err));
+    }
   });
 
   // 6.5. Xuất video bằng Remotion Renderer (@remotion/bundler + @remotion/renderer, React/SVG + PixiJS + 3D)
@@ -430,6 +492,12 @@ async function createApp() {
           crf: z.number().int().min(14).max(32).default(18),
         })
         .parse(req.body);
+      if (body.timeline.totalFrames > MAX_EXPORT_FRAMES) {
+        res.status(400).json({
+          message: `Tổng số khung hình (${body.timeline.totalFrames}) vượt quá giới hạn tối đa ${MAX_EXPORT_FRAMES}.`,
+        });
+        return;
+      }
       const project = store.openProject(req.params.id);
       const started = startRemotionExportJob({
         project,
@@ -442,6 +510,10 @@ async function createApp() {
       });
       res.status(202).json(started);
     } catch (err) {
+      if (err instanceof ExportBusyError) {
+        res.status(409).json(formatError(err));
+        return;
+      }
       res.status(400).json(formatError(err));
     }
   });
@@ -456,13 +528,20 @@ async function createApp() {
   });
 
   app.post('/api/projects/:id/export/remotion/:jobId/cancel', (req, res) => {
-    cancelRemotionExportJob(req.params.jobId);
+    cancelRemotionExportJob(req.params.jobId, req.params.id);
     res.json({ ok: true });
   });
 
   app.get('/api/projects/:id/out/:file', (req, res) => {
     try {
       const filePath = store.resolveOutFile(req.params.id, req.params.file);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      if (filePath.toLowerCase().endsWith('.wav')) {
+        res.setHeader('Content-Type', 'audio/wav');
+        res.setHeader('Cache-Control', 'no-store');
+        fs.createReadStream(filePath).pipe(res);
+        return;
+      }
       res.download(filePath);
     } catch (err) {
       res.status(404).json(formatError(err));
@@ -485,8 +564,8 @@ async function createApp() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Cartoon Studio server đang chạy tại http://localhost:${PORT}`);
+  app.listen(PORT, HOST, () => {
+    console.log(`Cartoon Studio server đang chạy tại http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
     void ensureLocalTtsStarted();
   });
 }

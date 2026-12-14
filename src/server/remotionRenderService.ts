@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { CartoonVideoCompositionProps } from '../remotion/CartoonVideoComposition';
 import { CARTOON_VIDEO_COMPOSITION_ID } from '../remotion/Root';
@@ -15,8 +16,10 @@ import {
   detectCapabilities,
   detectRemotionBrowserExecutable,
   finalizeVideoWithAudioAndQa,
+  makeUniqueExportBaseName,
 } from './ffmpegService';
 import { ensureProjectDirs, resolveInside, writeFileAtomic } from './projectStore';
+import { acquireExportSlot, releaseExportSlot } from './renderJobManager';
 
 export interface RemotionExportJobStatus {
   jobId: string;
@@ -44,7 +47,66 @@ interface InternalRemotionJob extends RemotionExportJobStatus {
 
 const activeJobs = new Map<string, InternalRemotionJob>();
 let cachedBundleUrl: string | null = null;
+let cachedBundleSignature: string | null = null;
 let bundleInFlight: Promise<string> | null = null;
+
+const REMOTION_WATCH_DIRS = [
+  'src/remotion',
+  'src/scene',
+  'src/character',
+  'src/styles',
+  'src/shared',
+];
+
+function computeDevSourceSignature(): string {
+  if (process.env.NODE_ENV === 'production') {
+    return 'prod';
+  }
+  let maxMtime = 0;
+  let fileCount = 0;
+
+  const walk = (dir: string) => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || entry.name === '__tests__') continue;
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(fullPath);
+      } else if (entry.isFile()) {
+        fileCount += 1;
+        try {
+          const stat = fs.statSync(fullPath);
+          if (stat.mtimeMs > maxMtime) maxMtime = stat.mtimeMs;
+        } catch {
+          // Bỏ qua tệp bị thay đổi đồng thời
+        }
+      }
+    }
+  };
+
+  for (const rel of REMOTION_WATCH_DIRS) {
+    walk(path.resolve(process.cwd(), rel));
+  }
+  return `${fileCount}:${Math.trunc(maxMtime)}`;
+}
+
+function cleanupObsoleteBundleDir(oldDir: string | null): void {
+  if (!oldDir) return;
+  try {
+    const resolvedTmp = path.resolve(os.tmpdir());
+    const resolvedOld = path.resolve(oldDir);
+    if (resolvedOld.startsWith(resolvedTmp + path.sep) && fs.existsSync(resolvedOld)) {
+      fs.rmSync(resolvedOld, { recursive: true, force: true });
+    }
+  } catch {
+    // Bỏ qua lỗi dọn thư mục bundle tạm cũ
+  }
+}
 
 function pruneOldJobs(): void {
   const now = Date.now();
@@ -61,11 +123,17 @@ function pruneOldJobs(): void {
 async function getOrCreateRemotionBundle(
   onBundleProgress?: (pct: number) => void,
 ): Promise<string> {
-  if (cachedBundleUrl && fs.existsSync(cachedBundleUrl)) {
+  const currentSignature = computeDevSourceSignature();
+  if (
+    cachedBundleUrl &&
+    cachedBundleSignature === currentSignature &&
+    fs.existsSync(cachedBundleUrl)
+  ) {
     return cachedBundleUrl;
   }
   if (bundleInFlight) return bundleInFlight;
 
+  const previousBundleUrl = cachedBundleUrl;
   bundleInFlight = (async () => {
     const { bundle } = await import('@remotion/bundler');
     const entryPoint = path.resolve(process.cwd(), 'src/remotion/index.ts');
@@ -76,6 +144,10 @@ async function getOrCreateRemotionBundle(
       onProgress: (p) => onBundleProgress?.(Math.round(p)),
     });
     cachedBundleUrl = serveUrl;
+    cachedBundleSignature = currentSignature;
+    if (previousBundleUrl && previousBundleUrl !== serveUrl) {
+      cleanupObsoleteBundleDir(previousBundleUrl);
+    }
     return serveUrl;
   })().finally(() => {
     bundleInFlight = null;
@@ -84,20 +156,58 @@ async function getOrCreateRemotionBundle(
   return bundleInFlight;
 }
 
-/** Chuyển đường dẫn ảnh nền ngoài tương đối `/api/...` thành URL tuyệt đối để Chromium headless đọc được */
-function absolutizeExternalBgPaths(script: Script, serverBaseUrl: string): Script {
-  const hasRelative = script.shots.some((s) => s.externalBackground?.imagePath?.startsWith('/'));
-  if (!hasRelative) return script;
+function absolutizeRelativeUrl(url: string | undefined, serverBaseUrl: string): string | undefined {
+  if (!url || !url.startsWith('/')) return url;
+  return `${serverBaseUrl}${url}`;
+}
+
+/** Chuyển toàn bộ đường dẫn ảnh tài nguyên tương đối `/api/...` thành URL tuyệt đối để Chromium headless đọc được */
+export function absolutizeExternalBgPaths(script: Script, serverBaseUrl: string): Script {
+  const cleanBase = serverBaseUrl.replace(/\/+$/, '');
   return {
     ...script,
+    customBackgrounds: (script.customBackgrounds ?? []).map((bg) =>
+      bg.imagePath?.startsWith('/')
+        ? { ...bg, imagePath: absolutizeRelativeUrl(bg.imagePath, cleanBase) }
+        : bg,
+    ),
+    customObjects: (script.customObjects ?? []).map((obj) =>
+      obj.imagePath?.startsWith('/')
+        ? { ...obj, imagePath: absolutizeRelativeUrl(obj.imagePath, cleanBase) }
+        : obj,
+    ),
     shots: script.shots.map((shot) => {
-      if (!shot.externalBackground?.imagePath?.startsWith('/')) return shot;
+      const nextExtBg = shot.externalBackground?.imagePath?.startsWith('/')
+        ? {
+            ...shot.externalBackground,
+            imagePath: `${cleanBase}${shot.externalBackground.imagePath}`,
+          }
+        : shot.externalBackground;
+
+      const nextCustomBg = shot.customBackground?.imagePath?.startsWith('/')
+        ? {
+            ...shot.customBackground,
+            imagePath: absolutizeRelativeUrl(shot.customBackground.imagePath, cleanBase),
+          }
+        : shot.customBackground;
+
+      const nextProps = shot.props.map((prop) =>
+        prop.customObject?.imagePath?.startsWith('/')
+          ? {
+              ...prop,
+              customObject: {
+                ...prop.customObject,
+                imagePath: absolutizeRelativeUrl(prop.customObject.imagePath, cleanBase),
+              },
+            }
+          : prop,
+      );
+
       return {
         ...shot,
-        externalBackground: {
-          ...shot.externalBackground,
-          imagePath: `${serverBaseUrl}${shot.externalBackground.imagePath}`,
-        },
+        externalBackground: nextExtBg,
+        customBackground: nextCustomBg,
+        props: nextProps,
       };
     }),
   };
@@ -114,6 +224,10 @@ export function startRemotionExportJob(params: {
 }): { jobId: string; status: RemotionExportJobStatus } {
   pruneOldJobs();
   const jobId = `rm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+
+  // Bảo vệ giới hạn xuất đồng thời dùng chung với FFmpeg
+  acquireExportSlot({ jobId, projectId: params.project.id, kind: 'remotion' });
+
   const totalFrames = Math.max(1, params.timeline.totalFrames);
 
   const job: InternalRemotionJob = {
@@ -157,9 +271,12 @@ export function getRemotionExportJobStatus(jobId: string): RemotionExportJobStat
   return job ? toPublicStatus(job) : null;
 }
 
-export function cancelRemotionExportJob(jobId: string): boolean {
+export function cancelRemotionExportJob(jobId: string, projectId?: string): boolean {
   const job = activeJobs.get(jobId);
   if (!job) return false;
+  if (projectId && job.projectId !== projectId) {
+    return false;
+  }
   job.canceled = true;
   job.status = 'canceled';
   job.stageLabel = 'Người dùng đã hủy xuất video Remotion.';
@@ -184,7 +301,10 @@ async function runRemotionJobInBackground(
   },
 ): Promise<void> {
   const { audioDir, outDir } = ensureProjectDirs(params.project.id);
-  const baseName = `${params.project.id}-${params.width}x${params.height}-${params.fps}fps-remotion`;
+  const baseName = makeUniqueExportBaseName(params.project.id, params.width, params.height, params.fps, {
+    suffix: 'remotion',
+    jobId: job.jobId,
+  });
   const tempVideoPath = resolveInside(outDir, `.tmp-${job.jobId}-remotion.mp4`);
   const tempEmbeddedWavName = `tmp-${job.jobId}-audio.wav`;
   const tempEmbeddedWavPath = resolveInside(outDir, tempEmbeddedWavName);
@@ -358,8 +478,9 @@ async function runRemotionJobInBackground(
     if (fs.existsSync(tempEmbeddedWavPath)) {
       fs.rmSync(tempEmbeddedWavPath, { force: true });
     }
-    if (job.canceled && fs.existsSync(tempVideoPath)) {
+    if (job.status !== 'done' && fs.existsSync(tempVideoPath)) {
       fs.rmSync(tempVideoPath, { force: true });
     }
+    releaseExportSlot(job.jobId);
   }
 }

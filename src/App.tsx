@@ -134,6 +134,17 @@ export default function App() {
   const [exportResult, setExportResult] = useState<ExportResult | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
 
+  useEffect(() => {
+    return () => {
+      if (exportResult?.videoUrl?.startsWith('blob:')) {
+        URL.revokeObjectURL(exportResult.videoUrl);
+      }
+      if (exportResult?.srtUrl?.startsWith('blob:')) {
+        URL.revokeObjectURL(exportResult.srtUrl);
+      }
+    };
+  }, [exportResult]);
+
   const [pipelineRunning, setPipelineRunning] = useState(false);
   const [pipelineStages, setPipelineStages] = useState<StepperItem[]>(createInitialStages);
   const [pipelineError, setPipelineError] = useState<{

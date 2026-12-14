@@ -117,9 +117,8 @@ export async function exportProjectVideo(params: {
   });
 
   const renderer = new DeterministicFrameRenderer();
-  await renderer.init({ width, height });
-
   try {
+    await renderer.init({ width, height });
     if (preferFfmpeg) {
       return await runFfmpegPipeExport({
         renderer,
@@ -146,6 +145,17 @@ export async function exportProjectVideo(params: {
     });
   } finally {
     renderer.destroy();
+    destroyLoadedTextures(externalBgTexturesByPath);
+  }
+}
+
+function destroyLoadedTextures(textures: ReadonlyMap<string, Texture>): void {
+  for (const texture of textures.values()) {
+    try {
+      texture.destroy(true);
+    } catch {
+      // Bỏ qua nếu texture đã được giải phóng trước đó
+    }
   }
 }
 
@@ -275,6 +285,11 @@ async function runFfmpegPipeExport(params: {
 
   const startedAt = Date.now();
   let overflowWarnings = 0;
+  const frameBytes = width * height * 4;
+  // Gộp 2 khung hình ở 1080p (~16.6MB) hoặc 4 khung hình ở 540p (~8.3MB) để giảm mạnh chi phí HTTP
+  const batchSize = width >= 1080 ? 2 : 4;
+  const batchBuffer = new Uint8Array(frameBytes * batchSize);
+  let bufferedFrames = 0;
 
   try {
     for (let f = 0; f < timeline.totalFrames; f += 1) {
@@ -286,9 +301,19 @@ async function runFfmpegPipeExport(params: {
       const res = renderer.renderFrame(f, timeline, project.script, project.characters, renderOptions);
       if (res) overflowWarnings += res.overflowCount;
       const rgba = renderer.extractRgba();
-      await studioApi.pushExportFrame(project.id, jobId, rgba, signal);
+      batchBuffer.set(rgba, bufferedFrames * frameBytes);
+      bufferedFrames += 1;
 
-      if (f % 3 === 0 || f === timeline.totalFrames - 1) {
+      const isLastFrame = f === timeline.totalFrames - 1;
+      if (bufferedFrames >= batchSize || isLastFrame) {
+        if (signal.aborted) {
+          await studioApi.cancelFfmpegExport(project.id, jobId);
+          throw new Error('Người dùng đã hủy xuất video. Tệp tạm đã được dọn sạch.');
+        }
+        const chunk = batchBuffer.subarray(0, bufferedFrames * frameBytes);
+        await studioApi.pushExportFramesBatch(project.id, jobId, chunk, signal);
+        bufferedFrames = 0;
+
         const elapsedSec = Math.max(0.1, (Date.now() - startedAt) / 1000);
         const fpsSpeed = (f + 1) / elapsedSec;
         const remainFrames = timeline.totalFrames - (f + 1);
@@ -623,6 +648,7 @@ export async function verifyDeterminismOnProject(
     };
   } finally {
     renderer.destroy();
+    destroyLoadedTextures(externalBgTexturesByPath);
   }
 }
 

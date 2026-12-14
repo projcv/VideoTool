@@ -226,16 +226,42 @@ export const studioApi = {
   },
 
   async pushExportFrame(projectId: string, jobId: string, rgba: Uint8Array, signal?: AbortSignal): Promise<void> {
+    const body =
+      rgba.byteOffset === 0 && rgba.byteLength === rgba.buffer.byteLength
+        ? (rgba.buffer as ArrayBuffer)
+        : (rgba.slice().buffer as ArrayBuffer);
     const res = await fetch(
       `/api/projects/${encodeURIComponent(projectId)}/export/${encodeURIComponent(jobId)}/frame`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/octet-stream' },
-        body: rgba.buffer as ArrayBuffer,
+        body,
         signal,
       },
     );
     await parseJsonResponse(res);
+  },
+
+  async pushExportFramesBatch(
+    projectId: string,
+    jobId: string,
+    batchRgba: Uint8Array,
+    signal?: AbortSignal,
+  ): Promise<{ receivedFrames: number; framesInBatch: number }> {
+    const body =
+      batchRgba.byteOffset === 0 && batchRgba.byteLength === batchRgba.buffer.byteLength
+        ? (batchRgba.buffer as ArrayBuffer)
+        : (batchRgba.slice().buffer as ArrayBuffer);
+    const res = await fetch(
+      `/api/projects/${encodeURIComponent(projectId)}/export/${encodeURIComponent(jobId)}/frames`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body,
+        signal,
+      },
+    );
+    return parseJsonResponse(res);
   },
 
   async finishFfmpegExport(
