@@ -2,7 +2,7 @@
   "id": "luong-10-trieu-mua-nha",
   "name": "Lương 10 triệu mua nhà",
   "createdAt": "2026-12-14T04:17:29.578Z",
-  "updatedAt": "2026-12-14T07:49:52.823Z",
+  "updatedAt": "2026-12-14T09:50:44.379Z",
   "settings": {
     "width": 1080,
     "height": 1920,
@@ -28,6 +28,7 @@
     "exportPreset": "final-1080p",
     "crf": 18,
     "encoder": "libx264",
+    "exportEngine": "ffmpeg-direct",
     "productionProfileId": "general-shorts",
     "ttsPronunciationMap": {
       "Boong": "Bong"
@@ -58,7 +59,7 @@
     {
       "id": "anh-khoa",
       "name": "Anh Khoa",
-      "seed": 29266,
+      "seed": 56352,
       "rigStyle": "stick-sticker",
       "stickerOutline": true,
       "gender": "male",
@@ -67,23 +68,23 @@
       "parts": {
         "hairStyle": "spiky",
         "facialHair": "none",
-        "accessory": "goggles",
-        "topStyle": "lab-coat",
-        "bottomStyle": "long-pants",
+        "accessory": "glasses",
+        "topStyle": "polo",
+        "bottomStyle": "shorts",
         "footwearStyle": "sneakers"
       },
       "palette": {
-        "skin": "#F5CBA7",
-        "hair": "#1E293B",
-        "shirt": "#F8FAFC",
-        "pants": "#334155",
-        "shoes": "#0F172A",
-        "accent": "#38BDF8"
+        "skin": "#F3C6A5",
+        "hair": "#3B2314",
+        "shirt": "#0284C7",
+        "pants": "#3F3F46",
+        "shoes": "#E2E8F0",
+        "accent": "#34D399"
       },
       "proportions": {
-        "heightScale": 1.01,
-        "headScale": 1.04,
-        "shoulderScale": 0.95
+        "heightScale": 0.98,
+        "headScale": 0.97,
+        "shoulderScale": 1
       }
     },
     {
