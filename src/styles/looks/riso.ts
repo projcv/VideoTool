@@ -7,7 +7,7 @@ in vec2 vTextureCoord;
 out vec4 finalColor;
 
 uniform sampler2D uTexture;
-uniform vec4 uInputSize;
+uniform vec4 uInputPixel;
 uniform float uSeed;
 uniform float uBoilStep;
 uniform vec2 uViewportSize;
@@ -22,9 +22,9 @@ void main() {
   vec2 uv = vTextureCoord;
   vec2 px = gl_FragCoord.xy;
   vec2 normPos = clamp(px / max(uViewportSize, vec2(1.0)), 0.0, 1.0);
-  vec2 texel = uInputSize.zw;
+  vec2 texel = uInputPixel.zw;
 
-  // Lệch bản mực Risograph nhẹ (~2.2px ở 1080p, tự tỉ lệ theo kích thước khung hình)
+  // Subtle Risograph ink misregistration scaled to viewport width
   float scalePx = max(1.0, uViewportSize.x / 460.0);
   float jitter = (hash21(vec2(uBoilStep, uSeed * 0.19)) - 0.5) * 0.35;
   vec2 offR = vec2(1.35 + jitter, -0.9) * scalePx * texel;
@@ -42,7 +42,7 @@ void main() {
   float b = texture(uTexture, uv + offB).b;
   vec3 rgb = vec3(r, g, b) / max(cCenter.a, 0.001);
 
-  // Chấm lưới halftone xoay 45 độ đặc trưng của máy in Risograph
+  // 45-degree rotated halftone dot screen
   float dotFreq = max(4.0, uViewportSize.x / 170.0);
   mat2 rot45 = mat2(0.7071, -0.7071, 0.7071, 0.7071);
   vec2 gridUv = fract((rot45 * px) / dotFreq) - 0.5;
@@ -51,7 +51,7 @@ void main() {
   float dotRadius = mix(0.46, 0.12, clamp(luma, 0.0, 1.0));
   float halftone = smoothstep(dotRadius - 0.10, dotRadius + 0.10, dotDist);
 
-  // Pha màu 3 bản mực đậu nành (Teal #00A99D, Hồng huỳnh quang #FF4D6D, Vàng nghệ #F4B942) trên giấy kem
+  // 3 soy-ink plates (teal, fluorescent pink, yellow) over uncoated cream stock
   vec3 paperCream = vec3(0.968, 0.945, 0.890);
   vec3 inkTeal = vec3(0.0, 0.663, 0.616);
   vec3 inkPink = vec3(1.0, 0.302, 0.427);
@@ -61,21 +61,21 @@ void main() {
   float mInk = clamp(1.0 - rgb.g, 0.0, 1.0);
   float yInk = clamp(1.0 - rgb.b, 0.0, 1.0);
 
-  // Trộn trừ mực trên nền giấy không tráng phủ (giữ 58% màu gốc để nhận diện nhân vật rõ ràng)
+  // Subtractive ink overprint blend preserving character readability
   vec3 risoSub = paperCream;
   risoSub *= mix(vec3(1.0), inkTeal, cInk * 0.78);
   risoSub *= mix(vec3(1.0), inkPink, mInk * 0.74);
   risoSub *= mix(vec3(1.0), inkYellow, yInk * 0.68);
   rgb = mix(rgb, risoSub, 0.48);
 
-  // Áp nhẹ chấm halftone vào vùng trung gian và hạt giấy in
+  // Midtone halftone screen and paper grain
   float midWeight = 1.0 - abs(luma - 0.5) * 1.4;
   rgb *= 1.0 - (1.0 - halftone) * clamp(midWeight, 0.15, 0.85) * 0.13;
 
   float grain = (hash21(floor(px * 0.9) + vec2(uBoilStep * 3.1, uSeed * 0.23)) - 0.5) * 0.065;
   rgb += vec3(grain);
 
-  // Viền mờ nhẹ đặc trưng bản in
+  // Soft print vignette
   vec2 centered = normPos - 0.5;
   float vig = 1.0 - smoothstep(0.20, 0.58, dot(centered, centered)) * 0.18;
   rgb = clamp(rgb * vig, 0.0, 1.0);

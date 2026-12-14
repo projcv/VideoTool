@@ -123,10 +123,11 @@ async function createApp() {
           voice: z.string().min(1),
           speed: z.number().min(0.5).max(2),
           provider: z.enum(['vieneu-local', 'gemini-tts']),
+          pronunciationMap: z.record(z.string(), z.string()).optional(),
         })
         .parse(req.body);
 
-      const normalizedText = normalizeVietnameseForTts(body.text);
+      const normalizedText = normalizeVietnameseForTts(body.text, body.pronunciationMap);
       const cacheHash = computeContentHash({
         v: 'tts-v2',
         provider: body.provider,
@@ -156,10 +157,11 @@ async function createApp() {
           voice: z.string().min(1),
           speed: z.number().min(0.5).max(2),
           wavBase64: z.string().min(44),
+          pronunciationMap: z.record(z.string(), z.string()).optional(),
         })
         .parse(req.body);
 
-      const normalizedText = normalizeVietnameseForTts(body.text);
+      const normalizedText = normalizeVietnameseForTts(body.text, body.pronunciationMap);
       const cacheHash = computeContentHash({
         v: 'tts-v2',
         provider: 'vieneu-local',
@@ -200,10 +202,11 @@ async function createApp() {
           voice: z.string().default('Kore'),
           speed: z.number().min(0.5).max(2).default(1.0),
           emotion: z.string().optional(),
+          pronunciationMap: z.record(z.string(), z.string()).optional(),
         })
         .parse(req.body);
 
-      const normalizedText = normalizeVietnameseForTts(body.text);
+      const normalizedText = normalizeVietnameseForTts(body.text, body.pronunciationMap);
       const cacheHash = computeContentHash({
         v: 'tts-v2',
         provider: 'gemini-tts',
@@ -257,6 +260,35 @@ async function createApp() {
       const filePath = store.resolveAudioFile(req.params.id, req.params.file);
       res.setHeader('Content-Type', 'audio/wav');
       res.setHeader('Cache-Control', 'no-cache');
+      fs.createReadStream(filePath).pipe(res);
+    } catch (err) {
+      res.status(404).json(formatError(err));
+    }
+  });
+
+  // 5.5. Tải lên & phục vụ ảnh nền ngoài an toàn (PNG/JPG/WEBP, lưu cục bộ trong thư mục dự án)
+  app.post('/api/projects/:id/backgrounds/upload', (req, res) => {
+    try {
+      const body = z
+        .object({
+          fileName: z.string().min(1).max(160),
+          mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+          dataBase64: z.string().min(32),
+        })
+        .parse(req.body);
+      const saved = store.saveExternalBackground(req.params.id, body);
+      res.status(201).json(saved);
+    } catch (err) {
+      res.status(400).json(formatError(err));
+    }
+  });
+
+  app.get('/api/projects/:id/backgrounds/:file', (req, res) => {
+    try {
+      const { filePath, contentType } = store.resolveBackgroundFile(req.params.id, req.params.file);
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
       fs.createReadStream(filePath).pipe(res);
     } catch (err) {
       res.status(404).json(formatError(err));

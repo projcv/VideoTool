@@ -7,8 +7,7 @@ in vec2 vTextureCoord;
 out vec4 finalColor;
 
 uniform sampler2D uTexture;
-uniform vec4 uInputSize;
-uniform vec4 uOutputFrame;
+uniform vec4 uInputPixel;
 uniform float uSeed;
 uniform float uBoilStep;
 uniform vec2 uViewportSize;
@@ -34,9 +33,9 @@ void main() {
   vec2 uv = vTextureCoord;
   vec2 px = gl_FragCoord.xy;
   vec2 normPos = clamp(px / max(uViewportSize, vec2(1.0)), 0.0, 1.0);
-  vec2 texel = uInputSize.zw;
+  vec2 texel = uInputPixel.zw;
 
-  // Rung mép giấy nhẹ theo nhịp 2 khung hình (boil on 2s), hoàn toàn tất định theo uSeed + uBoilStep
+  // Subtle deterministic paper edge boil on 2s
   float boilAngle = uBoilStep * 1.61803 + uSeed * 0.017;
   float waveX = sin(normPos.y * 28.0 + boilAngle) * 0.45 + (valueNoise(normPos * 18.0 + uBoilStep * 0.37) - 0.5) * 0.9;
   float waveY = cos(normPos.x * 24.0 - boilAngle * 0.8) * 0.45 + (valueNoise(normPos * 18.0 + 13.7 + uBoilStep * 0.29) - 0.5) * 0.9;
@@ -49,7 +48,7 @@ void main() {
   }
   vec3 rgb = base.rgb / base.a;
 
-  // Phát hiện cạnh cắt giấy nhẹ (directional emboss từ ánh sáng phía trên-trái)
+  // Directional paper-cut edge emboss from top-left light
   vec3 tl = texture(uTexture, paperUv + vec2(-1.6, -1.6) * texel).rgb;
   vec3 br = texture(uTexture, paperUv + vec2(2.2, 2.6) * texel).rgb;
   float lumaC = dot(rgb, vec3(0.299, 0.587, 0.114));
@@ -58,19 +57,19 @@ void main() {
   float edgeHighlight = clamp((lumaC - lumaTL) * 0.32, -0.05, 0.09);
   float edgeShadow = clamp((lumaBR - lumaC) * 0.34, -0.07, 0.06);
 
-  // Hạt sợi giấy mỹ thuật ấm áp
+  // Warm craft paper fiber grain
   float fineGrain = hash21(floor(px * 0.85) + vec2(uSeed * 0.13, 7.1)) - 0.5;
   float fiber = valueNoise(px * 0.085 + vec2(uSeed * 0.07, 3.3)) - 0.5;
   float paperTex = fineGrain * 0.048 + fiber * 0.042;
 
-  // Ám giấy kem nhẹ & giảm nhẹ độ bão hòa gắt để ra chất giấy thủ công
+  // Warm cream paper tint and soft saturation rolloff
   vec3 warmPaper = vec3(0.985, 0.955, 0.895);
   float gray = dot(rgb, vec3(0.299, 0.587, 0.114));
   rgb = mix(vec3(gray), rgb, 0.90);
   rgb = mix(rgb, rgb * warmPaper + vec3(0.025, 0.02, 0.01), 0.34);
   rgb += vec3(edgeHighlight - edgeShadow) + vec3(paperTex);
 
-  // Viền tối mềm kiểu ánh đèn bàn thủ công (vignette)
+  // Soft craft-lamp vignette
   vec2 centered = normPos - 0.5;
   float dist = dot(centered, centered);
   float vig = 1.0 - smoothstep(0.16, 0.54, dist) * 0.22;

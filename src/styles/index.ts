@@ -6,7 +6,10 @@ export {
 } from './cameras';
 export {
   buildKaraokeCaptionContainer,
+  getCaptionSafeHorizontalBounds,
+  partitionKaraokePages,
   type KaraokeCaptionParams,
+  type KaraokePageSlice,
 } from './captions';
 export {
   buildWeatherFxLayer,

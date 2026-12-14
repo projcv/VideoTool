@@ -7,13 +7,13 @@ Công cụ sản xuất video hoạt hình & giải thích nguyên lý dạng d�
 ## Tính năng chính (v3.2)
 
 1. **Tab Tạo video & Studio Phong cách (`StyleStudioPanel`)**
-   - Chọn nhanh **4 Combo phong cách 1-chạm** hoặc tự phối **6 Look** (`classic`, `paper-cut`, `diagram-math`, `riso`, `painted-depth`, `crosshatch`), **9 chủ đề nội dung**, **5 công thức kể chuyện**, **4 gói Camera**, **6 kiểu phụ đề**, **5 sắc thái nhạc nền** và **SFX tự động**.
+   - Chọn nhanh **4 Combo phong cách 1-chạm** hoặc tự phối **6 Look** (`classic`, `paper-cut`, `diagram-math`, `riso`, `painted-depth`, `crosshatch`), **9 chủ đề nội dung**, **5 công thức kể chuyện**, **4 gói Camera**, **6 kiểu phụ đề**, **6 gói nhạc nền** và **SFX tự động**.
    - Xem trước ảnh thu nhỏ render bằng chính engine PixiJS v8 và cảnh báo xung đột gói tức thì.
-   - Xuất tệp yêu cầu `.txt` chuẩn v3.2 và chạy pipeline 1-chạm từ JSON tới video hoàn chỉnh.
+   - Xuất tệp yêu cầu `.txt` chuẩn v3.2 (nhúng đầy đủ dàn nhịp kể chuyện & hướng dẫn chủ đề) và chạy pipeline 1-chạm từ JSON tới video hoàn chỉnh.
 
 2. **Tab Kịch bản (v3.2 · tối đa 30 cảnh)**
-   - Nạp nhanh **3 kịch bản mẫu v3.2 ≥ 60 giây** (đa Look, có sẵn `claims[]`, chuyển cảnh liên-look và SFX).
-   - Chỉnh chi tiết từng cảnh: **16 bối cảnh dựng sẵn** (gồm 7 bối cảnh Việt Nam: nhà cấp 4, chợ quê, trà đá vỉa hè, công trường, cánh đồng lúa, phố cổ, phòng trọ) + bối cảnh tùy biến, chọn Look riêng theo cảnh, thời tiết (`rain`, `snow`, `leaves`, `sunbeams`, `fireworks`, `night-vignette`), chuyển cảnh liên-look (`paper-wipe`, `color-flash`, `whip-pan`), sơ đồ nguyên lý và đạo cụ chuyển động.
+   - Nạp nhanh **3 kịch bản mẫu v3.2 ≥ 60 giây** (đa Look, có sẵn `claims[]`, bối cảnh Việt Nam, thời tiết, chuyển cảnh liên-look và SFX).
+   - Chỉnh chi tiết từng cảnh: **16 bối cảnh dựng sẵn** (gồm 7 bối cảnh Việt Nam: nhà cấp 4, chợ quê, trà đá vỉa hè, cổng trường, cánh đồng lúa, phố cổ, phòng trọ) + bối cảnh tùy biến, chọn Look riêng theo cảnh, thời tiết (`rain`, `snow`, `leaves`, `sunbeams`, `fireworks`, `night-vignette`), mốc SFX riêng theo cảnh, chuyển cảnh liên-look (`paper-wipe`, `color-flash`, `whip-pan`), sơ đồ nguyên lý và đạo cụ chuyển động.
    - **Bảng kiểm duyệt dữ kiện & số liệu (`claims[]`)**: thêm, sửa nguồn và đánh dấu xác minh trước khi xuất video.
 
 3. **Tab Nhân vật (Rig 2D chuẩn đời sống Việt Nam)**

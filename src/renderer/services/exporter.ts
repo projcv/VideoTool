@@ -1,4 +1,7 @@
+import type { Texture } from 'pixi.js';
 import { computeRgbaChecksum, DeterministicFrameRenderer } from '../../render/frameRenderer';
+import { resolveAutoDirectForScript, type AutoDirectDecision } from '../../scene/autoDirect';
+import { validateSceneLogic } from '../../scene/sceneValidator';
 import { DEFAULT_SETTINGS } from '../../shared/assets';
 import {
   compareRgbaFramesWithTolerance,
@@ -13,6 +16,7 @@ import {
   type CaptionStyle,
   type Project,
   type QaReport,
+  type SceneQuality,
   type Timeline,
 } from '../../shared/schemas';
 import { buildSrt, buildTimeline } from '../../shared/timeline';
@@ -24,6 +28,7 @@ import {
 } from '../../styles';
 import { studioApi } from './apiClient';
 import { buildMixedPreviewWav } from './audioMixer';
+import { loadExternalBackgroundTextures } from './externalBgLoader';
 
 export interface ExportProgress {
   stage: 'init' | 'frames' | 'audio' | 'mux' | 'qa' | 'done';
@@ -72,14 +77,21 @@ export async function exportProjectVideo(params: {
   const resolvedShotStylesById = new Map<string, ResolvedShotStyle>(
     resolvedStyles.shots.map((s) => [s.shotId, s]),
   );
+  const sceneQuality: SceneQuality = resolvedStyles.config.sceneQuality ?? 'standard';
+  const autoDirectByShotId = resolveAutoDirectForScript(project.script, Boolean(resolvedStyles.config.autoDirect));
+  const externalBgTexturesByPath = await loadExternalBackgroundTextures(project.script);
 
   const renderOptions = {
     showSafeArea: false,
     captionsEnabled: project.settings.captionsEnabled,
     captionStyle: project.settings.captionStyle,
-    showShotCodeHud: project.settings.showShotCodeHud,
+    // Tách biệt HUD xem trước và HUD xuất video: mặc định tắt SH001 khi xuất bản thật
+    showShotCodeHud: Boolean(project.settings.exportShowShotCodeHud),
     seed: project.script.meta.seed,
     resolvedShotStylesById,
+    sceneQuality,
+    autoDirectByShotId,
+    externalBgTexturesByPath,
   };
 
   onProgress({
@@ -125,6 +137,18 @@ export async function exportProjectVideo(params: {
   }
 }
 
+interface ExportRenderOptions {
+  showSafeArea: boolean;
+  captionsEnabled: boolean;
+  captionStyle: CaptionStyle;
+  showShotCodeHud: boolean;
+  seed: number;
+  resolvedShotStylesById: ReadonlyMap<string, ResolvedShotStyle>;
+  sceneQuality: SceneQuality;
+  autoDirectByShotId: ReadonlyMap<string, AutoDirectDecision>;
+  externalBgTexturesByPath: ReadonlyMap<string, Texture>;
+}
+
 async function runFfmpegPipeExport(params: {
   renderer: DeterministicFrameRenderer;
   project: Project;
@@ -132,14 +156,7 @@ async function runFfmpegPipeExport(params: {
   width: number;
   height: number;
   fps: number;
-  renderOptions: {
-    showSafeArea: boolean;
-    captionsEnabled: boolean;
-    captionStyle: CaptionStyle;
-    showShotCodeHud: boolean;
-    seed: number;
-    resolvedShotStylesById: ReadonlyMap<string, ResolvedShotStyle>;
-  };
+  renderOptions: ExportRenderOptions;
   onProgress: (p: ExportProgress) => void;
   signal: AbortSignal;
 }): Promise<ExportResult> {
@@ -228,14 +245,7 @@ async function runBrowserFallbackExport(params: {
   width: number;
   height: number;
   fps: number;
-  renderOptions: {
-    showSafeArea: boolean;
-    captionsEnabled: boolean;
-    captionStyle: CaptionStyle;
-    showShotCodeHud: boolean;
-    seed: number;
-    resolvedShotStylesById: ReadonlyMap<string, ResolvedShotStyle>;
-  };
+  renderOptions: ExportRenderOptions;
   onProgress: (p: ExportProgress) => void;
   signal: AbortSignal;
 }): Promise<ExportResult> {
@@ -398,6 +408,25 @@ async function runBrowserFallbackExport(params: {
       timeline,
       resolveProjectStyles(project.script, project.style ?? DEFAULT_PROJECT_STYLE),
     ),
+    (() => {
+      const sceneWarns = validateSceneLogic(project.script, project.characters, {
+        enhanced: renderOptions.sceneQuality === 'enhanced',
+      });
+      return {
+        id: 'scene-scale-logic',
+        label: 'Tỷ lệ thế giới & logic bối cảnh',
+        passed: sceneWarns.length === 0,
+        actual: sceneWarns.length === 0 ? 'Đạt chuẩn (0 cảnh báo)' : `${sceneWarns.length} cảnh báo tỷ lệ/bố cục`,
+        expected: '0 cảnh báo tỷ lệ & bố cục',
+      };
+    })(),
+    {
+      id: 'export-hud-clean',
+      label: 'Khung hình xuất sạch mã debug HUD',
+      passed: !renderOptions.showShotCodeHud,
+      actual: renderOptions.showShotCodeHud ? 'Đang hiện SH001' : 'Sạch (không dính SH001)',
+      expected: 'Tắt mã SH001 khi xuất bản',
+    },
   ];
 
   const qaReport = QaReportSchema.parse({
@@ -444,12 +473,27 @@ export async function verifyDeterminismOnProject(
 ): Promise<{ passed: boolean; samples: Array<{ frame: number; hashA: string; hashB: string; match: boolean }> }> {
   const renderer = new DeterministicFrameRenderer();
   await renderer.init({ width: 360, height: 640 });
+  const resolvedStyles = resolveProjectStyles(project.script, project.style ?? DEFAULT_PROJECT_STYLE);
+  const resolvedShotStylesById = new Map<string, ResolvedShotStyle>(
+    resolvedStyles.shots.map((rs) => [rs.shotId, rs]),
+  );
+  const captionPack = defaultStyleRegistry.getManifest(resolvedStyles.config.caption);
+  const effectiveCaptionStyle =
+    (typeof captionPack?.params.captionStyle === 'string'
+      ? (captionPack.params.captionStyle as CaptionStyle)
+      : undefined) ?? project.settings.captionStyle;
+  const externalBgTexturesByPath = await loadExternalBackgroundTextures(project.script);
+  const autoDirectByShotId = resolveAutoDirectForScript(project.script, Boolean(resolvedStyles.config.autoDirect));
   const options = {
     showSafeArea: false,
     captionsEnabled: project.settings.captionsEnabled,
-    captionStyle: project.settings.captionStyle,
-    showShotCodeHud: project.settings.showShotCodeHud,
+    captionStyle: effectiveCaptionStyle,
+    showShotCodeHud: Boolean(project.settings.exportShowShotCodeHud),
     seed: project.script.meta.seed,
+    resolvedShotStylesById,
+    sceneQuality: resolvedStyles.config.sceneQuality ?? ('standard' as SceneQuality),
+    autoDirectByShotId,
+    externalBgTexturesByPath,
   };
   const mid = Math.floor(timeline.totalFrames / 2);
   const frameList = [0, Math.min(30, timeline.totalFrames - 1), mid, Math.min(mid + 15, timeline.totalFrames - 1)];
@@ -689,6 +733,8 @@ export async function runLookPerformanceBenchmark(
         allowedLooks: [look.manifest.id],
       });
       const resolvedMap = new Map(resolved.shots.map((s) => [s.shotId, s]));
+      const activeQuality: SceneQuality = project.style?.sceneQuality ?? 'standard';
+      const autoDirectByShotId = resolveAutoDirectForScript(project.script, Boolean(project.style?.autoDirect));
       const opts = {
         showSafeArea: false,
         captionsEnabled: project.settings.captionsEnabled,
@@ -696,6 +742,8 @@ export async function runLookPerformanceBenchmark(
         showShotCodeHud: false,
         seed: project.script.meta.seed,
         resolvedShotStylesById: resolvedMap,
+        sceneQuality: activeQuality,
+        autoDirectByShotId,
       };
 
       // Warm-up 2 frame để compile GLSL program và điền StyleResourceCache

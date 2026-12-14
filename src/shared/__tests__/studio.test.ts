@@ -3,11 +3,28 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { computeDeterministicIdle, generateCharacter, interpolatePose, POSES } from '../../character/poses';
+import { buildCharacterView, updateCharacterView } from '../../character/rig';
+import { buildPropView } from '../../scene/props';
+import { WORLD_PROP_SPECS } from '../../scene/worldScale';
 import { ProjectStore, sanitizeProjectId } from '../../server/projectStore';
-import { createStarterProject, DEFAULT_SETTINGS, STARTER_CHARACTERS, STARTER_SCRIPT } from '../assets';
+import { SAMPLE_SCRIPTS_V32 } from '../../styles/topics/sampleScripts';
+import {
+  BACKGROUND_MANIFEST,
+  createStarterProject,
+  DEFAULT_SETTINGS,
+  PROP_MANIFEST,
+  STARTER_CHARACTERS,
+  STARTER_SCRIPT,
+} from '../assets';
 import { createPrng } from '../prng';
 import { resolveVoiceForCharacter } from '../../renderer/services/ttsClient';
-import { CharacterSchema, KebabIdSchema, ProjectSchema, ScriptSchema } from '../schemas';
+import {
+  CharacterSchema,
+  CharacterStyleSchema,
+  KebabIdSchema,
+  ProjectSchema,
+  ScriptSchema,
+} from '../schemas';
 import { buildScriptGuideMarkdown, buildScriptPromptSpec, parseAndValidateScriptJson } from '../scriptSpec';
 import { buildSrt, buildTimeline, mouthShapeAt, resolveStateAt } from '../timeline';
 import { normalizeVietnameseForTts } from '../viNormalizer';
@@ -680,4 +697,123 @@ describe('Xuất file yêu cầu .txt, Nạp JSON trọn gói, Đồng bộ SCRI
     expect(['#CBD5E1', '#E2E8F0', '#94A3B8', '#D1D5DB']).toContain(seniorAuto.palette.hair);
   });
 });
+
+describe('Hệ thống Đa phong cách Nhân vật (rigStyle), Viền Sticker, Đạo cụ phát sáng & Kịch bản Điện lực 2.5D', () => {
+  it('tương thích ngược mặc định rigStyle="classic" và dựng thành công cả 4 phong cách hoạt hình kèm stickerOutline', () => {
+    const legacyChar = CharacterSchema.parse({
+      ...STARTER_CHARACTERS[0],
+      rigStyle: undefined,
+    });
+    expect(legacyChar.rigStyle).toBe('classic');
+
+    for (const rigStyle of CharacterStyleSchema.options) {
+      const char = generateCharacter(
+        {
+          id: `test-${rigStyle}`,
+          name: `Test ${rigStyle}`,
+          gender: 'male',
+          rigStyle,
+          stickerOutline: rigStyle === 'stick-sticker' || rigStyle === 'chibi',
+          topStyle: rigStyle === 'stick-sticker' ? 'royal-guard' : 'inventor-vest',
+          accessory: rigStyle === 'stick-sticker' ? 'bearskin-hat' : 'goggles',
+        },
+        404,
+      );
+      expect(char.rigStyle).toBe(rigStyle);
+
+      const rig = buildCharacterView(char);
+      expect(rig.root.children.length).toBeGreaterThanOrEqual(2);
+      updateCharacterView(rig, {
+        pose: 'point',
+        emotion: 'happy',
+        mouthShape: 'medium',
+        timeMs: 1200,
+        isSpeaking: true,
+        facing: 'right',
+      });
+      rig.root.destroy({ children: true });
+    }
+  });
+
+  it('đăng ký và dựng đầy đủ 7 đạo cụ khoa học/lịch sử mới (kèm glow & stickerOutline) và 2 bối cảnh mới', () => {
+    const newBgIds = ['palace-hall', 'inventor-workshop'];
+    for (const bgId of newBgIds) {
+      expect(BACKGROUND_MANIFEST.some((b) => b.id === bgId)).toBe(true);
+    }
+
+    const newPropIds = [
+      'amber-spark',
+      'leyden-jar',
+      'volta-pile',
+      'coil-generator',
+      'steam-engine',
+      'transformer-box',
+      'palace-pedestal',
+    ];
+    for (const propId of newPropIds) {
+      expect(PROP_MANIFEST.some((p) => p.id === propId)).toBe(true);
+      expect(WORLD_PROP_SPECS[propId]).toBeDefined();
+
+      const view = buildPropView(propId, {
+        timeSec: 1.25,
+        glow: true,
+        glowColor: '#38BDF8',
+        stickerOutline: true,
+      });
+      expect(view.children.length).toBeGreaterThanOrEqual(2);
+      view.destroy({ children: true });
+    }
+  });
+
+  it('parseAndValidateScriptJson bảo toàn rigStyle/stickerOutline và glow/stickerOutline đạo cụ, đồng thời kích hoạt kịch bản mẫu Điện lực Stick-Sticker', () => {
+    const project = createStarterProject();
+    const elecSample = SAMPLE_SCRIPTS_V32.find((s) => s.id === 'sample-electricity-shorts');
+    expect(elecSample).toBeDefined();
+    expect(elecSample?.recommendedCharacters?.length).toBeGreaterThanOrEqual(2);
+    expect(elecSample?.recommendedCharacters?.every((c) => c.rigStyle === 'stick-sticker')).toBe(true);
+
+    const bundle = {
+      ...elecSample!.script,
+      characters: [
+        {
+          id: 'nha-phat-minh',
+          name: 'Nhà phát minh',
+          gender: 'male',
+          rigStyle: 'stick-sticker',
+          stickerOutline: true,
+          topStyle: 'lab-coat',
+          accessory: 'spark-hair',
+        },
+        {
+          id: 'linh-hoang-gia',
+          name: 'Lính Hoàng gia',
+          gender: 'male',
+          rigStyle: 'chibi',
+          stickerOutline: false,
+          topStyle: 'royal-cape',
+          accessory: 'crown',
+        },
+      ],
+    };
+
+    const parsed = parseAndValidateScriptJson(JSON.stringify(bundle), project);
+    expect(parsed.ok, parsed.errors.join('; ')).toBe(true);
+    const inv = parsed.characters?.find((c) => c.id === 'nha-phat-minh');
+    const guard = parsed.characters?.find((c) => c.id === 'linh-hoang-gia');
+    expect(inv?.rigStyle).toBe('stick-sticker');
+    expect(inv?.stickerOutline).toBe(true);
+    expect(inv?.parts.topStyle).toBe('lab-coat');
+    expect(inv?.parts.accessory).toBe('spark-hair');
+    expect(guard?.rigStyle).toBe('chibi');
+    expect(guard?.parts.topStyle).toBe('royal-cape');
+    expect(guard?.parts.accessory).toBe('crown');
+
+    const glowingProp = parsed.script?.shots
+      .flatMap((s) => s.props)
+      .find((p) => p.propId === 'leyden-jar' && p.glow === true);
+    expect(glowingProp).toBeDefined();
+    expect(glowingProp?.stickerOutline).toBe(true);
+  });
+});
+
 

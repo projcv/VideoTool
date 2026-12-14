@@ -8,6 +8,8 @@ export interface CameraTransformInput {
   shotLocalTimeMs: number;
   seed: number;
   shotId: string;
+  /** Vị trí X mục tiêu (0..1080) dùng cho chế độ bám theo nhân vật (`follow`) */
+  focusX?: number;
 }
 
 export interface CameraTransformResult {
@@ -93,6 +95,22 @@ export function computeCameraTransform(input: CameraTransformInput): CameraTrans
       camScale = 1.05 + (1 - eased) * 0.06;
       camX = (1 - eased) * 260 * dir;
       camRotation = (1 - eased) * 0.025 * dir;
+      break;
+    }
+    case 'pull-out': {
+      // Lùi máy mượt từ cận ra toàn cảnh để hé lộ bối cảnh xung quanh
+      const eased = easeInOutCubic(p);
+      camScale = 1.15 - 0.15 * eased;
+      camY = -14 * (1 - eased);
+      break;
+    }
+    case 'follow': {
+      // Bám mượt theo vị trí nhân vật đang nói/di chuyển với biên độ an toàn
+      const targetOffset = ((input.focusX ?? 540) - 540) * -0.26;
+      const clampedOffset = Math.max(-96, Math.min(96, targetOffset));
+      camScale = 1.07;
+      camX = clampedOffset * easeOutCubic(Math.min(1, p * 2.4 + 0.15));
+      camY = -8 * Math.sin(p * Math.PI);
       break;
     }
     case 'static':

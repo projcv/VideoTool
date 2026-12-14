@@ -11,9 +11,11 @@ export class StyleResourceCache implements StyleResourceCacheLike {
   private readonly textures = new Map<string, Texture>();
   private readonly custom = new Map<string, DisposableStyleResource>();
   private readonly maxEntries: number;
+  private readonly maxTextures: number;
 
-  constructor(maxEntries = 32) {
+  constructor(maxEntries = 32, maxTextures = 16) {
     this.maxEntries = Math.max(8, maxEntries);
+    this.maxTextures = Math.max(4, maxTextures);
   }
 
   get size(): number {
@@ -45,9 +47,12 @@ export class StyleResourceCache implements StyleResourceCacheLike {
   getOrCreateTexture(key: string, factory: () => Texture): Texture {
     const existing = this.textures.get(key);
     if (existing) {
+      // LRU refresh: đưa khóa vừa dùng về cuối Map
+      this.textures.delete(key);
+      this.textures.set(key, existing);
       return existing;
     }
-    if (this.textures.size >= this.maxEntries) {
+    if (this.textures.size >= this.maxTextures) {
       const oldestKey = this.textures.keys().next().value;
       if (oldestKey !== undefined) {
         const old = this.textures.get(oldestKey);

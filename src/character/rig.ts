@@ -11,6 +11,17 @@ import type {
   TopStyle,
 } from '../shared/schemas';
 import { computeDeterministicIdle, interpolatePose, POSES, type PoseData } from './poses';
+import {
+  buildChibiRig,
+  buildFlatMinimalRig,
+  buildStickStickerRig,
+  drawChibiFace,
+  drawExtraClassicTop,
+  drawExtraHeadAccessory,
+  drawFlatMinimalFace,
+  drawStickStickerFace,
+} from './rigStyles';
+import { createStickerOutlineFilter } from './stickerFilter';
 
 const OUTLINE = 0x1e293b;
 const STROKE_W = 5;
@@ -33,6 +44,7 @@ export interface CharacterRigView {
   rightLegPivot: Container;
   character: Character;
   effectiveHeightScale: number;
+  baseBodyY?: number;
 }
 
 function getAgeScaleMultipliers(ageGroup: AgeGroup): { height: number; head: number; shoulder: number } {
@@ -204,8 +216,19 @@ function drawLegGraphics(params: {
   }
 }
 
-/** Dựng cây khung xương vector PixiJS v8 hỗ trợ 5 lứa tuổi, râu ria và đầy đủ trang phục Việt Nam */
+/** Dựng cây khung xương vector PixiJS v8 hỗ trợ 4 phong cách hoạt hình (classic, stick-sticker, chibi, flat-minimal), 5 lứa tuổi, râu ria và trang phục đa chủ đề */
 export function buildCharacterView(character: Character): CharacterRigView {
+  const rigStyle = character.rigStyle ?? 'classic';
+  if (rigStyle === 'stick-sticker') {
+    return buildStickStickerRig(character);
+  }
+  if (rigStyle === 'chibi') {
+    return buildChibiRig(character);
+  }
+  if (rigStyle === 'flat-minimal') {
+    return buildFlatMinimalRig(character);
+  }
+
   const root = new Container();
   const { palette, proportions, parts } = character;
 
@@ -228,17 +251,33 @@ export function buildCharacterView(character: Character): CharacterRigView {
 
   const isSleeveless = topStyle === 'tank-top';
   const isLongSleeve =
-    topStyle === 'dress-shirt' || topStyle === 'jacket' || topStyle === 'ao-ba-ba' || topStyle === 'ao-dai';
+    topStyle === 'dress-shirt' ||
+    topStyle === 'jacket' ||
+    topStyle === 'ao-ba-ba' ||
+    topStyle === 'ao-dai' ||
+    topStyle === 'royal-guard' ||
+    topStyle === 'inventor-vest' ||
+    topStyle === 'lab-coat' ||
+    topStyle === 'royal-cape';
 
-  // Bóng chân tiếp đất cố định dưới bàn chân
+  // Bóng chân tiếp đất cố định dưới bàn chân (nằm ngoài vùng viền trắng sticker nếu có)
   const shadow = new Graphics();
   shadow.ellipse(0, 0, 82, 18).fill({ color: 0x0f172a, alpha: 0.22 });
   root.addChild(shadow);
 
+  const actorContent = new Container();
+  if (character.stickerOutline === true) {
+    const stickerFilter = createStickerOutlineFilter(6.5, 0xffffff);
+    if (stickerFilter) {
+      actorContent.filters = [stickerFilter];
+    }
+  }
+  root.addChild(actorContent);
+
   // Khớp thân trên gốc đặt ở hông (y = -175 so với mặt đất)
   const bodyPivot = new Container();
   bodyPivot.y = -175;
-  root.addChild(bodyPivot);
+  actorContent.addChild(bodyPivot);
 
   // Lớp tóc dài / búi / hai chùm phía sau (luôn nằm sau thân áo, vai và cổ)
   const backHairPivot = new Container();
@@ -317,14 +356,16 @@ export function buildCharacterView(character: Character): CharacterRigView {
     backHairPivot.addChild(backHair);
   }
 
-  // Tà sau của Áo dài (nằm sau 2 chân để tạo chiều sâu tự nhiên)
+  // Lớp tà sau / áo choàng sau (nằm sau 2 chân để tạo chiều sâu tự nhiên)
+  const backFlapLayer = new Container();
+  bodyPivot.addChild(backFlapLayer);
   if (topStyle === 'ao-dai') {
     const backFlap = new Graphics();
     backFlap
       .poly([-shoulderW + 4, 0, shoulderW - 4, 0, shoulderW + 10, 118, -shoulderW - 10, 118])
       .fill({ color: shirt, alpha: 0.86 })
       .stroke({ width: 4.5, color: OUTLINE, join: 'round' });
-    bodyPivot.addChild(backFlap);
+    backFlapLayer.addChild(backFlap);
   }
 
   // --- CHÂN TRÁI & PHẢI ---
@@ -433,9 +474,22 @@ export function buildCharacterView(character: Character): CharacterRigView {
   const rightArm = buildArm(shoulderW);
   bodyPivot.addChild(rightArm.armPivot);
 
-  // --- THÂN ÁO THEO ĐÚNG KIỂU TRANG PHỤC VIỆT NAM ---
+  // --- THÂN ÁO THEO ĐÚNG KIỂU TRANG PHỤC ---
   const torsoG = new Graphics();
-  if (topStyle === 'tank-top') {
+  const drewExtraTop = drawExtraClassicTop({
+    torsoG,
+    backFlapContainer: backFlapLayer,
+    topStyle,
+    shoulderW,
+    shirt,
+    skin,
+    accent,
+    outline: OUTLINE,
+    strokeW: STROKE_W,
+  });
+  if (drewExtraTop) {
+    // Đã vẽ 1 trong 4 kiểu trang phục lịch sử/khoa học mở rộng
+  } else if (topStyle === 'tank-top') {
     // Áo ba lỗ (áo may-ô): vai hở hai bên + cổ khoét tròn sâu lộ phần da ngực trên
     torsoG
       .roundRect(-shoulderW, -156, shoulderW * 2, 164, 24)
@@ -904,6 +958,18 @@ export function buildCharacterView(character: Character): CharacterRigView {
     hsG.roundRect(-84, -106, 20, 44, 8).fill({ color: OUTLINE });
     hsG.roundRect(64, -106, 20, 44, 8).fill({ color: OUTLINE });
     headPivot.addChild(hsG);
+  } else {
+    drawExtraHeadAccessory({
+      headPivot,
+      accessory: parts.accessory,
+      headRadius: 72,
+      headCenterY: -90,
+      eyeY: -94,
+      accent,
+      hair,
+      outline: OUTLINE,
+      strokeW: STROKE_W,
+    });
   }
 
   root.scale.set(effectiveHeightScale);
@@ -922,12 +988,13 @@ export function buildCharacterView(character: Character): CharacterRigView {
     rightLegPivot,
     character,
     effectiveHeightScale,
+    baseBodyY: -175,
   };
 }
 
 /** Áp dụng trực tiếp dữ liệu góc khớp của tư thế lên rig */
 export function applyPoseData(view: CharacterRigView, pose: PoseData): void {
-  view.bodyPivot.y = -175 + pose.torsoY;
+  view.bodyPivot.y = (view.baseBodyY ?? -175) + pose.torsoY;
   view.bodyPivot.rotation = pose.torsoRot;
   view.headPivot.rotation = pose.headRot;
   view.backHairPivot.rotation = pose.headRot * 0.65;
@@ -1269,15 +1336,38 @@ export function updateCharacterView(
   };
 
   applyPoseData(view, finalPose);
-  drawFace(
-    view.faceLayer,
-    params.emotion,
-    params.mouthShape,
-    idle.isBlinking,
-    view.character.parts.facialHair ?? 'none',
-    hexToNum(view.character.palette.hair),
-    view.character.ageGroup ?? 'adult',
-  );
+  const rigStyle = view.character.rigStyle ?? 'classic';
+  if (rigStyle === 'stick-sticker') {
+    drawStickStickerFace(
+      view.faceLayer,
+      params.emotion,
+      params.mouthShape,
+      idle.isBlinking,
+      view.character.parts.facialHair ?? 'none',
+      hexToNum(view.character.palette.hair),
+    );
+  } else if (rigStyle === 'chibi') {
+    drawChibiFace(view.faceLayer, params.emotion, params.mouthShape, idle.isBlinking);
+  } else if (rigStyle === 'flat-minimal') {
+    drawFlatMinimalFace(
+      view.faceLayer,
+      params.emotion,
+      params.mouthShape,
+      idle.isBlinking,
+      view.character.parts.facialHair ?? 'none',
+      hexToNum(view.character.palette.hair),
+    );
+  } else {
+    drawFace(
+      view.faceLayer,
+      params.emotion,
+      params.mouthShape,
+      idle.isBlinking,
+      view.character.parts.facialHair ?? 'none',
+      hexToNum(view.character.palette.hair),
+      view.character.ageGroup ?? 'adult',
+    );
+  }
 
   const scaleMag = view.effectiveHeightScale;
   view.root.scale.set(params.facing === 'left' ? -scaleMag : scaleMag, scaleMag);

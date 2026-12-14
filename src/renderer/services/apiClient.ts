@@ -83,7 +83,13 @@ export const studioApi = {
 
   async checkTtsCache(
     projectId: string,
-    payload: { text: string; voice: string; speed: number; provider: 'vieneu-local' | 'gemini-tts' },
+    payload: {
+      text: string;
+      voice: string;
+      speed: number;
+      provider: 'vieneu-local' | 'gemini-tts';
+      pronunciationMap?: Record<string, string>;
+    },
   ): Promise<{ hit: boolean; cacheHash: string; normalizedText: string; meta: AudioLineMeta | null }> {
     const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/tts/check-cache`, {
       method: 'POST',
@@ -102,6 +108,7 @@ export const studioApi = {
       voice: string;
       speed: number;
       wavBase64: string;
+      pronunciationMap?: Record<string, string>;
     },
     signal?: AbortSignal,
   ): Promise<{ meta: AudioLineMeta; cacheHit: boolean }> {
@@ -123,6 +130,7 @@ export const studioApi = {
       voice: string;
       speed: number;
       emotion?: string;
+      pronunciationMap?: Record<string, string>;
     },
     signal?: AbortSignal,
   ): Promise<{ meta: AudioLineMeta; cacheHit: boolean }> {
@@ -141,6 +149,18 @@ export const studioApi = {
 
   outUrl(projectId: string, fileName: string): string {
     return `/api/projects/${encodeURIComponent(projectId)}/out/${encodeURIComponent(fileName)}`;
+  },
+
+  async uploadExternalBackground(
+    projectId: string,
+    payload: { fileName: string; mimeType: 'image/png' | 'image/jpeg' | 'image/webp'; dataBase64: string },
+  ): Promise<{ fileName: string; imagePath: string; sizeBytes: number }> {
+    const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/backgrounds/upload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return parseJsonResponse(res);
   },
 
   async initFfmpegExport(

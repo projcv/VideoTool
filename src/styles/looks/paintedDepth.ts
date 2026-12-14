@@ -9,7 +9,7 @@ in vec2 vTextureCoord;
 out vec4 finalColor;
 
 uniform sampler2D uTexture;
-uniform vec4 uInputSize;
+uniform vec4 uInputPixel;
 uniform float uSeed;
 uniform float uTimeSec;
 uniform vec2 uViewportSize;
@@ -24,7 +24,7 @@ void main() {
   vec2 uv = vTextureCoord;
   vec2 px = gl_FragCoord.xy;
   vec2 normPos = clamp(px / max(uViewportSize, vec2(1.0)), 0.0, 1.0);
-  vec2 texel = uInputSize.zw;
+  vec2 texel = uInputPixel.zw;
 
   vec4 c0 = texture(uTexture, uv);
   if (c0.a <= 0.001) {
@@ -32,7 +32,7 @@ void main() {
     return;
   }
 
-  // Làm mềm nét vẽ kiểu màu vẽ tranh (painterly 5-tap blend nhẹ theo cạnh)
+  // Painterly 5-tap edge soften
   vec3 cL = texture(uTexture, uv + vec2(-1.4, 0.0) * texel).rgb;
   vec3 cR = texture(uTexture, uv + vec2(1.4, 0.0) * texel).rgb;
   vec3 cU = texture(uTexture, uv + vec2(0.0, -1.4) * texel).rgb;
@@ -40,28 +40,28 @@ void main() {
   vec3 baseRgb = c0.rgb / c0.a;
   vec3 softRgb = (baseRgb * 2.4 + cL + cR + cU + cD) / 6.4;
 
-  // Tách độ sâu mờ nhẹ vùng rìa trên/dưới (shallow depth-of-field 2.5D)
+  // Shallow edge depth blur
   float edgeBlurWeight = smoothstep(0.24, 0.56, length(normPos - vec2(0.5, 0.58))) * 0.42;
   vec3 rgb = mix(baseRgb, softRgb, 0.24 + edgeBlurWeight);
 
-  // Ánh sáng ấm điện ảnh (warm highlights, cool indigo shadows)
+  // Warm highlights and cool indigo shadows
   float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
   vec3 coolShadow = vec3(0.11, 0.13, 0.24);
   vec3 warmHighlight = vec3(1.06, 0.96, 0.84);
   rgb = mix(mix(rgb, coolShadow, 0.26), rgb * warmHighlight, smoothstep(0.18, 0.82, luma));
 
-  // Nguồn sáng vàng ấm dịu từ góc trên-trái (đèn lồng / nắng chiều 2.5D)
+  // Warm top-left key light glow
   vec2 lightPos = vec2(0.22, 0.18);
   float lightDist = length((normPos - lightPos) * vec2(1.0, 1.35));
   float pulse = 0.94 + 0.06 * sin(uTimeSec * 2.1 + uSeed * 0.11);
   float warmGlow = exp(-lightDist * 2.4) * 0.20 * pulse;
   rgb += vec3(1.0, 0.78, 0.42) * warmGlow;
 
-  // Hạt vải canvas nhẹ (tất định theo uSeed)
+  // Deterministic subtle canvas grain
   float canvasGrain = (hash21(floor(px * 0.75) + vec2(uSeed * 0.17, 5.2)) - 0.5) * 0.036;
   rgb += vec3(canvasGrain);
 
-  // Viền tối điện ảnh mềm giữ trọng tâm vào nhân vật 2D ở giữa
+  // Soft cinematic vignette
   vec2 centered = normPos - vec2(0.5, 0.52);
   float vig = 1.0 - smoothstep(0.18, 0.60, dot(centered, centered)) * 0.34;
   rgb = clamp(rgb * vig, 0.0, 1.0);
@@ -125,9 +125,10 @@ export function buildPaintedDepthStageLayers(params: {
   timeMs: number;
   seed: number;
   shotId: string;
+  horizonY?: number;
 }): { floorAndHaze: Container; lightMotes: Container } {
   const { stageWidth: w, stageHeight: h, timeMs, seed, shotId } = params;
-  const horizonY = Math.round(h * 0.64);
+  const horizonY = params.horizonY ?? Math.round(h * 0.64);
 
   // 1. Sàn phối cảnh & sương chiều sâu (đặt giữa nền và nhân vật)
   const floorAndHaze = new Container();

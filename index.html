@@ -1,22 +1,29 @@
 <!doctype html>
-<html lang="vi" class="dark">
+<html lang="vi">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Cartoon Studio — Sản xuất video hoạt hình dọc 2D</title>
     <meta name="description" content="Ứng dụng sản xuất video hoạt hình dọc 2D tự động (1080x1920, 30fps) với kịch bản Gemini, VieNeu-TTS local và PixiJS v8." />
     <meta property="og:title" content="Cartoon Studio — Sản xuất video hoạt hình dọc 2D" />
     <meta property="og:description" content="Ứng dụng sản xuất video hoạt hình dọc 2D tự động (1080x1920, 30fps) với kịch bản Gemini, VieNeu-TTS local và PixiJS v8." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="stylesheet" href="/fonts/fonts.css" />
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem('cartoon_studio_theme') || 'system';
+          var isDark =
+            pref === 'dark' ||
+            (pref === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (isDark) document.documentElement.classList.add('dark');
+          else document.documentElement.classList.remove('dark');
+        } catch (_) {}
+      })();
+    </script>
   </head>
-  <body class="bg-[#0B0E14] text-[#F1F5F9] antialiased selection:bg-[#3B82F6]/30 selection:text-white">
+  <body class="bg-canvas text-text antialiased selection:bg-primary/25 selection:text-text">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

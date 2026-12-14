@@ -1,0 +1,822 @@
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ClipboardList,
+  Code2,
+  Download,
+  FileJson,
+  FileText,
+  Film,
+  Gauge,
+  Grid2x2,
+  ShieldCheck,
+  Square,
+  XCircle,
+} from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { CAPTION_STYLE_LABELS, MUSIC_MANIFEST } from '../../../shared/assets';
+import type { GoldenWebGlBaseline } from '../../../shared/goldenFixtures';
+import {
+  auditProductionStandards,
+  buildEpisodeMarkdown,
+  buildShotPlanMarkdown,
+} from '../../../shared/productionStandard';
+import {
+  CaptionStyleSchema,
+  DEFAULT_PROJECT_STYLE,
+  type CaptionStyle,
+  type Project,
+  type QaReport,
+  type Timeline,
+} from '../../../shared/schemas';
+import { buildExtendedQaChecks, resolveProjectStyles } from '../../../styles';
+import { ContactSheetDialog } from './ContactSheetDialog';
+import { VI } from '../../i18n/vi';
+import type { ErrorTargetSection, ErrorTargetTab } from '../../lib/errorMapper';
+import { formatBytesVietnamese, formatDurationVietnamese } from '../../lib/formatters';
+import type { SystemCapabilities } from '../../services/apiClient';
+import {
+  runClassicGoldenFramesInBrowser,
+  runLookPerformanceBenchmark,
+  verifyDeterminismOnProject,
+  type ClassicGoldenRunReport,
+  type ExportProgress,
+  type ExportResult,
+  type LookBenchmarkReport,
+} from '../../services/exporter';
+import {
+  Accordion,
+  Button,
+  Card,
+  Dialog,
+  FormField,
+  Input,
+  Progress,
+  Select,
+  Slider,
+  StatusPill,
+  Switch,
+} from '../../ui';
+
+const GOLDEN_BASELINE_STORAGE_KEY = 'cartoon-studio-classic-golden-v1';
+
+export interface ExportViewProps {
+  project: Project;
+  timeline: Timeline;
+  capabilities: SystemCapabilities | null;
+  exporting: boolean;
+  exportProgress: ExportProgress | null;
+  exportResult: ExportResult | null;
+  exportError: string | null;
+  onUpdateProject: (updater: (prev: Project) => Project) => void;
+  onStartExport: () => Promise<void>;
+  onCancelExport: () => void;
+  onSynthesizeAll: () => void;
+  onJumpTo: (target: { tab: ErrorTargetTab; shotId?: string; section?: ErrorTargetSection }) => void;
+}
+
+interface PreflightItem {
+  id: string;
+  label: string;
+  status: 'pass' | 'warn' | 'fail';
+  actual: string;
+  expected: string;
+  explanation: string;
+  fixAction?: { label: string; onClick: () => void };
+}
+
+export function ExportView({
+  project,
+  timeline,
+  capabilities,
+  exporting,
+  exportProgress,
+  exportResult,
+  exportError,
+  onUpdateProject,
+  onStartExport,
+  onCancelExport,
+  onSynthesizeAll,
+  onJumpTo,
+}: ExportViewProps) {
+  const [rawQaDialogOpen, setRawQaDialogOpen] = useState(false);
+  const [contactSheetOpen, setContactSheetOpen] = useState(false);
+  const [testingDet, setTestingDet] = useState(false);
+  const [detReport, setDetReport] = useState<{
+    passed: boolean;
+    samples: Array<{ frame: number; hashA: string; hashB: string; match: boolean }>;
+  } | null>(null);
+  const [testingGolden, setTestingGolden] = useState(false);
+  const [goldenReport, setGoldenReport] = useState<ClassicGoldenRunReport | null>(null);
+  const [testingPerf, setTestingPerf] = useState(false);
+  const [perfReport, setPerfReport] = useState<LookBenchmarkReport | null>(null);
+
+  const productionAudit = useMemo(
+    () =>
+      auditProductionStandards({
+        script: project.script,
+        characters: project.characters,
+        timeline,
+        style: project.style ?? DEFAULT_PROJECT_STYLE,
+        profileId: project.settings.productionProfileId,
+      }),
+    [project.script, project.characters, project.style, project.settings.productionProfileId, timeline],
+  );
+
+  const preflightItems = useMemo<PreflightItem[]>(() => {
+    const resolved = resolveProjectStyles(project.script, project.style ?? DEFAULT_PROJECT_STYLE);
+    const extended = buildExtendedQaChecks(project.script, timeline, resolved);
+    const totalLines = timeline.shots.reduce((sum, s) => sum + s.lines.length, 0);
+    const voicedLines = timeline.shots.reduce((sum, s) => sum + s.lines.filter((l) => !l.isEstimated).length, 0);
+    const overflowCount = project.script.shots.reduce(
+      (sum, sh) => sum + sh.lines.filter((ln) => ln.text.trim().split(/\s+/).length > 24).length,
+      0,
+    );
+    const ffmpegOk = Boolean(capabilities?.ffmpegAvailable);
+
+    const list: PreflightItem[] = [
+      {
+        id: 'duration',
+        label: 'Thời lượng tối thiểu ≥ 60 giây',
+        status: timeline.totalDurationMs >= 60_000 ? 'pass' : 'warn',
+        actual: formatDurationVietnamese(timeline.totalDurationMs),
+        expected: '≥ 60 giây',
+        explanation:
+          timeline.totalDurationMs >= 60_000
+            ? 'Đạt chuẩn độ dài video dọc kể chuyện hoàn chỉnh.'
+            : 'Video đang ngắn hơn 60 giây; bạn vẫn có thể xuất nháp hoặc thêm cảnh ở bước Kịch bản.',
+        fixAction:
+          timeline.totalDurationMs < 60_000
+            ? { label: 'Mở Kịch bản', onClick: () => onJumpTo({ tab: 'script' }) }
+            : undefined,
+      },
+      {
+        id: 'audio-wav',
+        label: 'Độ phủ giọng đọc WAV đã tạo',
+        status: totalLines > 0 && voicedLines === totalLines ? 'pass' : 'warn',
+        actual: `${voicedLines}/${totalLines} câu có WAV`,
+        expected: '100% câu thoại',
+        explanation:
+          voicedLines === totalLines
+            ? 'Tất cả câu thoại đã có tệp giọng đọc WAV đồng bộ khẩu hình.'
+            : 'Các câu thiếu WAV sẽ dùng khoảng lặng ước lượng. Hãy bấm Tạo giọng đọc trước khi xuất bản.',
+        fixAction:
+          voicedLines < totalLines ? { label: 'Tạo giọng đọc', onClick: onSynthesizeAll } : undefined,
+      },
+      {
+        id: 'ffmpeg',
+        label: 'Trình mã hóa FFmpeg cục bộ',
+        status: ffmpegOk ? 'pass' : 'warn',
+        actual: ffmpegOk ? `Sẵn sàng (${capabilities?.ffmpegVersion ?? 'ok'})` : 'Chưa phát hiện',
+        expected: 'MP4 H.264 + AAC 48kHz',
+        explanation: ffmpegOk
+          ? 'Video sẽ được đóng gói chuẩn MP4 H.264 với âm lượng -14 LUFS.'
+          : 'Không có FFmpeg; hệ thống sẽ tự động xuất định dạng WebM ngay trên trình duyệt.',
+      },
+      {
+        id: 'overflow',
+        label: 'Kiểm tra tràn chữ phụ đề',
+        status: overflowCount === 0 ? 'pass' : 'warn',
+        actual: overflowCount === 0 ? 'Không có cảnh báo' : `${overflowCount} vị trí dễ tràn`,
+        expected: '0 cảnh báo tràn chữ',
+        explanation:
+          overflowCount === 0
+            ? 'Tất cả câu thoại có độ dài phù hợp với vùng an toàn 9:16.'
+            : 'Một vài câu thoại dài có thể xuống nhiều dòng. Nên rút ngắn ở bước Kịch bản.',
+        fixAction:
+          overflowCount > 0 ? { label: 'Rà soát Kịch bản', onClick: () => onJumpTo({ tab: 'script' }) } : undefined,
+      },
+    ];
+
+    // Gắn trực tiếp kết quả kiểm định 4 Luật Đạo diễn & Mục 7–8 (cartoon-studio-production)
+    for (const audit of productionAudit.items) {
+      let fixAction: PreflightItem['fixAction'];
+      if (audit.fixAction === 'enable-3d') {
+        fixAction = {
+          label: 'Bật 3D Chiều sâu',
+          onClick: () =>
+            onUpdateProject((prev) => ({
+              ...prev,
+              style: { ...prev.style, sceneQuality: 'enhanced' },
+            })),
+        };
+      } else if (audit.fixAction === 'enable-auto-direct') {
+        fixAction = {
+          label: 'Bật Auto-Direct',
+          onClick: () =>
+            onUpdateProject((prev) => ({
+              ...prev,
+              style: { ...prev.style, autoDirect: true },
+            })),
+        };
+      } else if (audit.fixAction === 'open-script') {
+        fixAction = {
+          label: 'Mở Kịch bản',
+          onClick: () => onJumpTo({ tab: 'script', shotId: audit.shotIds[0] }),
+        };
+      }
+      list.push({
+        id: `prod-${audit.id}`,
+        label: `[${audit.law}] ${audit.title}`,
+        status: audit.severity === 'pass' ? 'pass' : audit.severity === 'error' ? 'fail' : 'warn',
+        actual: audit.severity === 'pass' ? 'Đạt chuẩn' : audit.severity === 'error' ? 'Cần sửa' : 'Khuyến nghị',
+        expected: 'Chuẩn cartoon-studio-production',
+        explanation: audit.details[0] ? `${audit.summary} ${audit.details[0]}` : audit.summary,
+        fixAction,
+      });
+    }
+
+    for (const ext of extended) {
+      list.push({
+        id: ext.id,
+        label: ext.label,
+        status: ext.passed ? 'pass' : ext.id.includes('claim') ? 'warn' : 'warn',
+        actual: ext.actual,
+        expected: ext.expected,
+        explanation: ext.passed
+          ? `Đạt chuẩn (${ext.actual}).`
+          : `Hiện tại: ${ext.actual} (khuyến nghị: ${ext.expected}).`,
+        fixAction:
+          !ext.passed && ext.id.includes('claim')
+            ? { label: 'Xác minh nguồn', onClick: () => onJumpTo({ tab: 'script', section: 'claims' }) }
+            : undefined,
+      });
+    }
+
+    return list;
+  }, [project.script, project.style, timeline, capabilities, productionAudit, onJumpTo, onSynthesizeAll, onUpdateProject]);
+
+  const passedCount = preflightItems.filter((i) => i.status === 'pass').length;
+  const qa: QaReport | null = exportResult?.qaReport ?? null;
+
+  const downloadQaJson = () => {
+    if (!qa) return;
+    const blob = new Blob([JSON.stringify(qa, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'qa-report.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const downloadShotPlan = () => {
+    const md = `${buildEpisodeMarkdown(project, timeline)}\n---\n\n${buildShotPlanMarkdown(project, timeline)}`;
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `shot-plan-${project.id}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const runDetCheck = async () => {
+    setTestingDet(true);
+    try {
+      setDetReport(await verifyDeterminismOnProject(project, timeline));
+    } finally {
+      setTestingDet(false);
+    }
+  };
+
+  const runGoldenCheck = async (overwriteBaseline: boolean) => {
+    setTestingGolden(true);
+    try {
+      let saved: GoldenWebGlBaseline | null = null;
+      if (!overwriteBaseline) {
+        try {
+          const raw = window.localStorage.getItem(GOLDEN_BASELINE_STORAGE_KEY);
+          if (raw) saved = JSON.parse(raw) as GoldenWebGlBaseline;
+        } catch {
+          saved = null;
+        }
+      }
+      const res = await runClassicGoldenFramesInBrowser(saved);
+      if (!saved || overwriteBaseline) {
+        try {
+          window.localStorage.setItem(GOLDEN_BASELINE_STORAGE_KEY, JSON.stringify(res.baseline));
+        } catch {
+          // ignore storage quota
+        }
+      }
+      setGoldenReport(res);
+    } finally {
+      setTestingGolden(false);
+    }
+  };
+
+  const runPerfCheck = async () => {
+    setTestingPerf(true);
+    try {
+      setPerfReport(await runLookPerformanceBenchmark(project, timeline, 36));
+    } finally {
+      setTestingPerf(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-lg sm:text-xl font-bold tracking-tight text-text">Xuất video & Báo cáo chất lượng</h1>
+        <p className="text-xs sm:text-sm text-text-muted mt-0.5">
+          Rà soát danh mục kiểm tra trước khi xuất, chọn định dạng cơ bản và tải về MP4, phụ đề SRT cùng báo cáo QA.
+        </p>
+      </div>
+
+      {/* Hàng 1: Preflight Checklist + Tùy chọn & Tiến độ xuất */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Cột trái: Preflight Checklist */}
+        <Card
+          title="Kiểm tra trước khi xuất (Preflight)"
+          subtitle="Đảm bảo video đạt chuẩn dọc 9:16, đầy đủ giọng đọc và không còn thông tin chưa kiểm chứng."
+          className="lg:col-span-6"
+          badge={
+            <StatusPill tone={passedCount === preflightItems.length ? 'success' : 'warning'} dot>
+              {passedCount}/{preflightItems.length} đạt
+            </StatusPill>
+          }
+        >
+          <ul className="divide-y divide-border">
+            {preflightItems.map((item) => (
+              <li key={item.id} className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  {item.status === 'pass' ? (
+                    <CheckCircle2 className="w-4 h-4 text-success shrink-0 mt-0.5" strokeWidth={2} />
+                  ) : item.status === 'fail' ? (
+                    <XCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" strokeWidth={2} />
+                  ) : (
+                    <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" strokeWidth={2} />
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-semibold text-text flex flex-wrap items-center gap-2">
+                      <span>{item.label}</span>
+                      <span className="font-mono tabular-nums text-[11px] font-normal text-text-muted">
+                        ({item.actual})
+                      </span>
+                    </div>
+                    <p className="text-xs text-text-muted mt-0.5 leading-relaxed">{item.explanation}</p>
+                  </div>
+                </div>
+                {item.fixAction && (
+                  <Button variant="ghost" size="sm" className="text-primary shrink-0" onClick={item.fixAction.onClick}>
+                    {item.fixAction.label}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Card>
+
+        {/* Cột phải: Tùy chọn Cơ bản / Nâng cao + Tiến độ & Thẻ tải xuống */}
+        <div className="lg:col-span-6 space-y-5">
+          <Card
+            title="Tùy chọn xuất video"
+            subtitle="Thiết lập cơ bản hiện sẵn; thông số mã hóa kỹ thuật nằm trong Nâng cao."
+            badge={
+              <StatusPill tone={capabilities?.ffmpegAvailable ? 'success' : 'info'}>
+                {capabilities?.ffmpegAvailable ? 'MP4 (FFmpeg)' : 'WebM (Trình duyệt)'}
+              </StatusPill>
+            }
+          >
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <FormField label="Chất lượng & độ phân giải">
+                  {({ id }) => (
+                    <Select
+                      id={id}
+                      value={project.settings.exportPreset}
+                      onChange={(e) =>
+                        onUpdateProject((prev) => ({
+                          ...prev,
+                          settings: {
+                            ...prev.settings,
+                            exportPreset: e.target.value as Project['settings']['exportPreset'],
+                          },
+                        }))
+                      }
+                      options={[
+                        { value: 'final-1080p', label: 'Chính thức 1080×1920 (30fps)' },
+                        { value: 'draft-540p', label: 'Bản nháp nhanh 540×960 (15fps)' },
+                      ]}
+                    />
+                  )}
+                </FormField>
+
+                <FormField label="Kiểu phụ đề nhúng">
+                  {({ id }) => (
+                    <Select
+                      id={id}
+                      disabled={!project.settings.captionsEnabled}
+                      value={project.settings.captionStyle}
+                      onChange={(e) => {
+                        const captionStyle = e.target.value as CaptionStyle;
+                        onUpdateProject((prev) => ({
+                          ...prev,
+                          settings: { ...prev.settings, captionStyle },
+                          style: { ...prev.style, caption: `caption-${captionStyle}` },
+                        }));
+                      }}
+                      options={CaptionStyleSchema.options.map((c) => ({
+                        value: c,
+                        label: CAPTION_STYLE_LABELS[c] ?? c,
+                      }))}
+                    />
+                  )}
+                </FormField>
+              </div>
+
+              <Switch
+                checked={project.settings.captionsEnabled}
+                onChange={(checked) =>
+                  onUpdateProject((prev) => ({
+                    ...prev,
+                    settings: { ...prev.settings, captionsEnabled: checked },
+                  }))
+                }
+                label="Nhúng phụ đề trực tiếp vào khung hình video"
+                description="Đồng thời luôn xuất thêm tệp phụ đề rời (.srt) để bạn đăng lên YouTube Shorts / TikTok."
+              />
+
+              {/* Tùy chọn nâng cao thu gọn mặc định */}
+              <Accordion
+                title="Tùy chọn nâng cao (FPS, CRF, Nhạc nền, Âm lượng LUFS)"
+                subtitle={`FPS ${project.settings.fps} · CRF ${project.settings.crf} · ${project.settings.loudnessTargetLufs} LUFS`}
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <FormField label="Nhạc nền trộn cùng giọng đọc">
+                    {({ id }) => (
+                      <Select
+                        id={id}
+                        value={project.settings.musicId}
+                        onChange={(e) => {
+                          const musicId = e.target.value;
+                          const packMap: Record<string, string> = {
+                            none: 'music-none',
+                            'lofi-daily': 'music-lofi-daily',
+                            'upbeat-story': 'music-upbeat-story',
+                            'calm-finance': 'music-warm-ambient',
+                            'minimal-pulse': 'music-minimal-pulse',
+                            'dramatic-tension': 'music-dramatic-tension',
+                          };
+                          onUpdateProject((prev) => ({
+                            ...prev,
+                            settings: { ...prev.settings, musicId },
+                            style: {
+                              ...prev.style,
+                              music: { ...prev.style.music, pack: packMap[musicId] ?? prev.style.music.pack },
+                            },
+                          }));
+                        }}
+                        options={MUSIC_MANIFEST.map((m) => ({ value: m.id, label: m.label }))}
+                      />
+                    )}
+                  </FormField>
+
+                  <Slider
+                    label="Âm lượng nhạc nền"
+                    min={0}
+                    max={0.45}
+                    step={0.01}
+                    value={project.settings.musicVolume}
+                    valueLabel={`${Math.round(project.settings.musicVolume * 100)}%`}
+                    onChange={(v) =>
+                      onUpdateProject((prev) => ({
+                        ...prev,
+                        settings: { ...prev.settings, musicVolume: v },
+                        style: { ...prev.style, music: { ...prev.style.music, volume: v } },
+                      }))
+                    }
+                  />
+
+                  <FormField label="Tốc độ khung hình (FPS)">
+                    {({ id }) => (
+                      <Select
+                        id={id}
+                        value={String(project.settings.fps)}
+                        onChange={(e) =>
+                          onUpdateProject((prev) => ({
+                            ...prev,
+                            settings: { ...prev.settings, fps: Number(e.target.value) || 30 },
+                          }))
+                        }
+                        options={[
+                          { value: '24', label: '24 fps (Điện ảnh)' },
+                          { value: '30', label: '30 fps (Chuẩn Shorts/Reels)' },
+                        ]}
+                      />
+                    )}
+                  </FormField>
+
+                  <FormField label="Chất lượng nén H.264 (CRF 16–26)" hint="Số càng nhỏ video càng nét, dung lượng càng lớn.">
+                    {({ id, describedBy }) => (
+                      <Input
+                        id={id}
+                        type="number"
+                        min={16}
+                        max={28}
+                        aria-describedby={describedBy}
+                        className="font-mono tabular-nums"
+                        value={project.settings.crf}
+                        onChange={(e) =>
+                          onUpdateProject((prev) => ({
+                            ...prev,
+                            settings: {
+                              ...prev.settings,
+                              crf: Math.max(16, Math.min(28, Number(e.target.value) || 18)),
+                            },
+                          }))
+                        }
+                      />
+                    )}
+                  </FormField>
+
+                  <FormField label="Chuẩn âm lượng đầu ra (LUFS)">
+                    {({ id }) => (
+                      <Input
+                        id={id}
+                        type="number"
+                        min={-20}
+                        max={-10}
+                        className="font-mono tabular-nums"
+                        value={project.settings.loudnessTargetLufs}
+                        onChange={(e) =>
+                          onUpdateProject((prev) => ({
+                            ...prev,
+                            settings: { ...prev.settings, loudnessTargetLufs: Number(e.target.value) || -14 },
+                          }))
+                        }
+                      />
+                    )}
+                  </FormField>
+
+                  <div className="sm:col-span-2 pt-1">
+                    <Switch
+                      checked={Boolean(project.settings.exportShowShotCodeHud)}
+                      onChange={(checked) =>
+                        onUpdateProject((prev) => ({
+                          ...prev,
+                          settings: { ...prev.settings, exportShowShotCodeHud: checked },
+                        }))
+                      }
+                      label="Nhúng mã cảnh SH001 vào video xuất ra"
+                      description="Mặc định tắt để video thành phẩm sạch mã debug (chỉ hiện mã cảnh lúc xem trước)."
+                    />
+                  </div>
+                </div>
+              </Accordion>
+
+              {/* Cổng tiền sản xuất (Contact Sheet E.6 & Shot Plan) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <Button
+                  variant="secondary"
+                  leftIcon={<Grid2x2 className="w-4 h-4" />}
+                  disabled={project.script.shots.length === 0 || exporting}
+                  onClick={() => setContactSheetOpen(true)}
+                >
+                  Duyệt Contact Sheet (E.6)
+                </Button>
+                <Button
+                  variant="secondary"
+                  leftIcon={<ClipboardList className="w-4 h-4" />}
+                  disabled={project.script.shots.length === 0}
+                  onClick={downloadShotPlan}
+                >
+                  Tải Shot Plan (.md)
+                </Button>
+              </div>
+
+              {/* Hành động chính: Xuất video */}
+              <div className="pt-1 flex flex-wrap items-center gap-3">
+                {exporting ? (
+                  <Button variant="danger" size="lg" leftIcon={<Square className="w-4 h-4" />} onClick={onCancelExport}>
+                    Hủy xuất video
+                  </Button>
+                ) : (
+                  <Button
+                    variant="primary"
+                    size="lg"
+                    fullWidth
+                    leftIcon={<Film className="w-4 h-4" />}
+                    disabled={project.script.shots.length === 0}
+                    onClick={() => void onStartExport()}
+                  >
+                    {VI.app.actions.exportVideo}
+                  </Button>
+                )}
+              </div>
+
+              {/* Tiến độ theo frame có ETA */}
+              {exportProgress && (
+                <div className="p-3.5 rounded-[var(--radius-md)] bg-surface-subtle border border-border">
+                  <Progress
+                    value={exportProgress.percent}
+                    label={exportProgress.stageLabel}
+                    detail={`${exportProgress.currentFrame}/${exportProgress.totalFrames}f (${exportProgress.fpsSpeed.toFixed(1)} fps)`}
+                    etaSeconds={exporting ? exportProgress.etaSec : 0}
+                    tone={exportProgress.stage === 'done' ? 'success' : 'primary'}
+                  />
+                </div>
+              )}
+
+              {/* Lỗi xuất video */}
+              {exportError && (
+                <div role="alert" className="p-3 rounded-[var(--radius-md)] bg-danger-soft border border-danger/30 text-xs text-danger">
+                  {exportError}
+                </div>
+              )}
+
+              {/* Thẻ tải kết quả MP4 / SRT / QA JSON */}
+              {exportResult && (
+                <div className="p-4 rounded-[var(--radius-md)] bg-success-soft/60 border border-success/30 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-success flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4" />
+                      Xuất video thành công!
+                    </span>
+                    <StatusPill tone="success">
+                      {exportResult.mode === 'ffmpeg-mp4' ? 'MP4 H.264' : 'WebM'}
+                    </StatusPill>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <a
+                      href={exportResult.videoUrl}
+                      download={exportResult.videoFileName}
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3 rounded-[var(--radius-md)] bg-primary text-primary-fg text-xs font-semibold hover:bg-primary-hover transition-colors"
+                    >
+                      <Download className="w-4 h-4 shrink-0" />
+                      <span>Tải Video</span>
+                    </a>
+                    <a
+                      href={exportResult.srtUrl}
+                      download={exportResult.srtFileName}
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3 rounded-[var(--radius-md)] bg-surface text-text border border-border-strong text-xs font-semibold hover:bg-surface-subtle transition-colors"
+                    >
+                      <FileText className="w-4 h-4 shrink-0" />
+                      <span>Tải phụ đề SRT</span>
+                    </a>
+                    <Button variant="secondary" size="md" leftIcon={<FileJson className="w-4 h-4" />} onClick={downloadQaJson}>
+                      Tải QA JSON
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </Card>
+        </div>
+      </div>
+
+      {/* Hàng 2: Báo cáo QA dạng thẻ dễ đọc (khi đã có kết quả xuất) */}
+      {qa && (
+        <Card
+          title="Báo cáo kiểm thử chất lượng (QA Report)"
+          subtitle={`Tổng quan kỹ thuật cho tệp xuất ra (${formatBytesVietnamese(qa.fileSizeBytes)} · ${qa.width}×${qa.height} @ ${qa.fps} fps)`}
+          badge={<StatusPill tone={qa.passed ? 'success' : 'warning'} dot>{qa.passed ? 'Đạt chuẩn' : 'Có cảnh báo'}</StatusPill>}
+          headerAction={
+            <Button variant="secondary" size="sm" leftIcon={<Code2 className="w-4 h-4" />} onClick={() => setRawQaDialogOpen(true)}>
+              Xem JSON thô
+            </Button>
+          }
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {qa.checks.map((chk) => (
+              <div
+                key={chk.id}
+                className={[
+                  'p-3.5 rounded-[var(--radius-md)] border space-y-1.5',
+                  chk.passed
+                    ? 'bg-surface-subtle/50 border-border'
+                    : 'bg-warning-soft/60 border-warning/35',
+                ].join(' ')}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-xs font-semibold text-text leading-snug">{chk.label}</span>
+                  <StatusPill tone={chk.passed ? 'success' : 'warning'}>
+                    {chk.passed ? 'Đạt' : 'Cảnh báo'}
+                  </StatusPill>
+                </div>
+                <div className="text-xs font-mono tabular-nums text-text">
+                  Thực tế: <strong>{chk.actual}</strong>
+                </div>
+                <div className="text-[11px] text-text-muted">Yêu cầu: {chk.expected}</div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {/* Hàng 3: Kiểm chứng kỹ thuật chuyên sâu (thu gọn mặc định) */}
+      <Accordion
+        title="Kiểm chứng kỹ thuật (RGBA Tất định · Golden Frames WebGL · Benchmark 6 Look)"
+        subtitle="Công cụ chuyên sâu để kiểm tra độ ổn định pixel và ngân sách hiệu năng GPU 4GB VRAM"
+      >
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* 1. RGBA Determinism */}
+          <div className="p-3.5 rounded-[var(--radius-md)] bg-surface-subtle border border-border space-y-3">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-text">
+              <ShieldCheck className="w-4 h-4 text-primary" />
+              <span>Kiểm chứng tất định RGBA</span>
+            </div>
+            <p className="text-xs text-text-muted leading-relaxed">
+              Render lặp 2 lần cùng khung hình trên Look hiện hành và so sánh mã băm pixel từng byte.
+            </p>
+            <Button variant="secondary" size="sm" loading={testingDet} onClick={() => void runDetCheck()}>
+              Chạy kiểm chứng RGBA
+            </Button>
+            {detReport && (
+              <div className="text-xs space-y-1 pt-1 border-t border-border">
+                <StatusPill tone={detReport.passed ? 'success' : 'danger'}>
+                  {detReport.passed ? 'Khớp 100% mọi khung mẫu' : 'Phát hiện sai lệch'}
+                </StatusPill>
+              </div>
+            )}
+          </div>
+
+          {/* 2. Golden Frames WebGL */}
+          <div className="p-3.5 rounded-[var(--radius-md)] bg-surface-subtle border border-border space-y-3">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-text">
+              <ShieldCheck className="w-4 h-4 text-primary" />
+              <span>Golden Frames WebGL (Classic)</span>
+            </div>
+            <p className="text-xs text-text-muted leading-relaxed">
+              So sánh sai số pixel Look classic với mốc chuẩn lưu trong trình duyệt để chống hồi quy đồ họa.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" size="sm" loading={testingGolden} onClick={() => void runGoldenCheck(false)}>
+                So mốc chuẩn
+              </Button>
+              <Button variant="ghost" size="sm" loading={testingGolden} onClick={() => void runGoldenCheck(true)}>
+                Lưu mốc mới
+              </Button>
+            </div>
+            {goldenReport && (
+              <div className="text-xs space-y-1 pt-1 border-t border-border">
+                <StatusPill tone={goldenReport.passed ? 'success' : 'warning'}>
+                  {goldenReport.passed ? 'Đạt chuẩn Golden Frames' : 'Có sai khác nhỏ'}
+                </StatusPill>
+              </div>
+            )}
+          </div>
+
+          {/* 3. Benchmark 6 Look */}
+          <div className="p-3.5 rounded-[var(--radius-md)] bg-surface-subtle border border-border space-y-3">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-text">
+              <Gauge className="w-4 h-4 text-primary" />
+              <span>Đo hiệu năng 6 Look (540×960)</span>
+            </div>
+            <p className="text-xs text-text-muted leading-relaxed">
+              Đo FPS trung bình của từng Look trên GPU hiện tại (mục tiêu ≥ 24 fps trên GTX 1650).
+            </p>
+            <Button variant="secondary" size="sm" loading={testingPerf} onClick={() => void runPerfCheck()}>
+              Đo hiệu năng 6 Look
+            </Button>
+            {perfReport && (
+              <ul className="space-y-1 pt-1 border-t border-border text-[11px] font-mono tabular-nums">
+                {perfReport.items.map((r) => (
+                  <li key={r.lookId} className="flex items-center justify-between">
+                    <span className="text-text-muted">{r.lookId}</span>
+                    <span className={r.previewFps >= 24 ? 'text-success font-semibold' : 'text-warning font-semibold'}>
+                      {r.previewFps.toFixed(1)} fps ({r.avgMsPerFrame.toFixed(1)} ms)
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      </Accordion>
+
+      {/* Dialog xem JSON thô của QA Report */}
+      <Dialog
+        open={rawQaDialogOpen}
+        onClose={() => setRawQaDialogOpen(false)}
+        title="Dữ liệu QA Report (JSON thô)"
+        size="lg"
+        footer={
+          <>
+            <Button variant="secondary" leftIcon={<Download className="w-4 h-4" />} onClick={downloadQaJson}>
+              Tải qa-report.json
+            </Button>
+            <Button variant="primary" onClick={() => setRawQaDialogOpen(false)}>
+              Đóng
+            </Button>
+          </>
+        }
+      >
+        <pre className="p-3.5 rounded-[var(--radius-md)] bg-surface-subtle border border-border text-xs font-mono overflow-x-auto max-h-[60dvh]">
+          {qa ? JSON.stringify(qa, null, 2) : '{}'}
+        </pre>
+      </Dialog>
+
+      {/* Cổng tiền sản xuất Contact Sheet (Phụ lục E.6) */}
+      <ContactSheetDialog
+        open={contactSheetOpen}
+        onClose={() => setContactSheetOpen(false)}
+        project={project}
+        timeline={timeline}
+        onJumpToShot={(shotId) => onJumpTo({ tab: 'script', shotId })}
+      />
+    </div>
+  );
+}

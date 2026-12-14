@@ -1,4 +1,4 @@
-import { ScriptSchema, type Script } from '../../shared/schemas';
+import { CharacterSchema, ScriptSchema, type Character, type Script } from '../../shared/schemas';
 
 export interface SampleScriptPreset {
   id: string;
@@ -7,6 +7,7 @@ export interface SampleScriptPreset {
   comboId: string;
   topicPack: string;
   storyFormula: string;
+  recommendedCharacters?: readonly Character[];
   script: Script;
 }
 
@@ -18,10 +19,10 @@ export const SAMPLE_SCRIPTS_V32: readonly SampleScriptPreset[] = [
   {
     id: 'sample-paper-life',
     title: 'Mẹo 3 phút dọn tủ lạnh tiết kiệm điện',
-    subtitle: 'Giấy cắt lớp (paper-cut) + Bảng sơ đồ · Mẹo vặt cuộc sống · Trước → Sau → Cầu nối',
+    subtitle: 'Giấy cắt lớp (paper-cut) + Bảng sơ đồ · Mẹo vặt cuộc sống · Lựa chọn ngược đời → Hóa ra đúng',
     comboId: 'combo-paper-craft',
     topicPack: 'life-hacks',
-    storyFormula: 'before-after-bridge',
+    storyFormula: 'weird-choice-right',
     script: ScriptSchema.parse({
       version: '3.2',
       meta: {
@@ -35,12 +36,13 @@ export const SAMPLE_SCRIPTS_V32: readonly SampleScriptPreset[] = [
         allowedLooks: ['paper-cut', 'diagram-math'],
         maxLooks: 3,
         topicPack: 'life-hacks',
-        storyFormula: 'before-after-bridge',
+        storyFormula: 'weird-choice-right',
         camera: 'camera-dynamic-basic',
         caption: 'caption-paper-tag',
         music: { pack: 'music-upbeat-story', volume: 0.16, seed: 202601 },
         sfx: true,
         paletteHarmony: 'inherit-primary',
+        sceneQuality: 'enhanced',
       },
       claims: [
         {
@@ -65,7 +67,8 @@ export const SAMPLE_SCRIPTS_V32: readonly SampleScriptPreset[] = [
             { characterId: 'minh-nv', slot: 'left', facing: 'right', initialPose: 'shrug', initialEmotion: 'worried' },
             { characterId: 'lan-nv', slot: 'right', facing: 'left', initialPose: 'talk', initialEmotion: 'thinking' },
           ],
-          props: [{ propId: 'money-stack', x: 540, y: 1120, scale: 1.05, motion: 'shake' }],
+          props: [{ propId: 'wallet', x: 540, y: 1120, scale: 1.05, motion: 'shake' }],
+          sfx: [{ cue: 'pop', atMs: 250, volume: 0.65 }],
           lines: [
             {
               speaker: 'minh-nv',
@@ -181,12 +184,14 @@ export const SAMPLE_SCRIPTS_V32: readonly SampleScriptPreset[] = [
           title: 'Thử kiểm tra ron cao su bằng tờ giấy',
           sceneType: 'story',
           look: 'paper-cut',
-          backgroundId: 'living-room',
+          backgroundId: 'nha-cap-4',
+          weather: 'sunbeams',
           characters: [
             { characterId: 'lan-nv', slot: 'left', facing: 'right', initialPose: 'point', initialEmotion: 'happy' },
             { characterId: 'minh-nv', slot: 'right', facing: 'left', initialPose: 'talk', initialEmotion: 'happy' },
           ],
-          props: [{ propId: 'check-badge', x: 540, y: 1120, scale: 1.0, motion: 'float' }],
+          props: [{ propId: 'lightbulb', x: 540, y: 1120, scale: 1.0, motion: 'float' }],
+          sfx: [{ cue: 'ding', atMs: 400, volume: 0.6 }],
           lines: [
             {
               speaker: 'lan-nv',
@@ -267,6 +272,7 @@ export const SAMPLE_SCRIPTS_V32: readonly SampleScriptPreset[] = [
         music: { pack: 'music-warm-ambient', volume: 0.16, seed: 202602 },
         sfx: true,
         paletteHarmony: 'inherit-primary',
+        sceneQuality: 'enhanced',
       },
       claims: [
         {
@@ -286,7 +292,8 @@ export const SAMPLE_SCRIPTS_V32: readonly SampleScriptPreset[] = [
           title: 'Lầm tưởng ngủ bù cuối tuần',
           sceneType: 'story',
           look: 'classic',
-          backgroundId: 'office-desk',
+          backgroundId: 'phong-tro',
+          weather: 'night-vignette',
           characters: [
             { characterId: 'minh-nv', slot: 'center', facing: 'right', initialPose: 'think', initialEmotion: 'worried' },
           ],
@@ -446,10 +453,10 @@ export const SAMPLE_SCRIPTS_V32: readonly SampleScriptPreset[] = [
   {
     id: 'sample-tech-riso',
     title: '3 thói quen giúp pin điện thoại bền thêm 2 năm',
-    subtitle: 'Hoạt hình cổ điển + In Risograph + Bảng sơ đồ · Công nghệ đời thường · 3 Điểm chính',
+    subtitle: 'Hoạt hình cổ điển + In Risograph + Bảng sơ đồ · Công nghệ đời thường · Thang tiến hóa',
     comboId: 'combo-classic-riso',
     topicPack: 'everyday-tech',
-    storyFormula: 'listicle-3-points',
+    storyFormula: 'evolution-ladder',
     script: ScriptSchema.parse({
       version: '3.2',
       meta: {
@@ -463,12 +470,13 @@ export const SAMPLE_SCRIPTS_V32: readonly SampleScriptPreset[] = [
         allowedLooks: ['classic', 'riso', 'diagram-math'],
         maxLooks: 3,
         topicPack: 'everyday-tech',
-        storyFormula: 'listicle-3-points',
+        storyFormula: 'evolution-ladder',
         camera: 'camera-punchy-shorts',
         caption: 'caption-karaoke',
         music: { pack: 'music-minimal-pulse', volume: 0.16, seed: 202603 },
         sfx: true,
         paletteHarmony: 'per-look',
+        sceneQuality: 'enhanced',
       },
       claims: [
         {
@@ -483,11 +491,12 @@ export const SAMPLE_SCRIPTS_V32: readonly SampleScriptPreset[] = [
           title: 'Tiêu đề ấn tượng Risograph',
           sceneType: 'title',
           look: 'riso',
-          backgroundId: 'street-cafe',
+          backgroundId: 'tra-da-via-he',
           characters: [
             { characterId: 'minh-nv', slot: 'center', facing: 'right', initialPose: 'point', initialEmotion: 'surprised' },
           ],
-          props: [{ propId: 'phone', x: 800, y: 1180, scale: 1.15, motion: 'shake' }],
+          props: [{ propId: 'smartphone', x: 800, y: 1180, scale: 1.15, motion: 'shake' }],
+          sfx: [{ cue: 'ding', atMs: 180, volume: 0.6 }],
           lines: [
             {
               speaker: 'minh-nv',
@@ -515,7 +524,7 @@ export const SAMPLE_SCRIPTS_V32: readonly SampleScriptPreset[] = [
             { characterId: 'minh-nv', slot: 'left', facing: 'right', initialPose: 'talk', initialEmotion: 'worried' },
             { characterId: 'lan-nv', slot: 'right', facing: 'left', initialPose: 'point', initialEmotion: 'thinking' },
           ],
-          props: [{ propId: 'phone', x: 540, y: 1160, scale: 1.0, motion: 'pulse' }],
+          props: [{ propId: 'smartphone', x: 540, y: 1160, scale: 1.0, motion: 'pulse' }],
           lines: [
             {
               speaker: 'lan-nv',
@@ -571,7 +580,7 @@ export const SAMPLE_SCRIPTS_V32: readonly SampleScriptPreset[] = [
           title: 'Điểm 3: Dùng củ cáp đạt chuẩn an toàn',
           sceneType: 'story',
           look: 'classic',
-          backgroundId: 'office-desk',
+          backgroundId: 'office',
           characters: [
             { characterId: 'minh-nv', slot: 'center', facing: 'right', initialPose: 'talk', initialEmotion: 'happy' },
           ],
@@ -598,12 +607,13 @@ export const SAMPLE_SCRIPTS_V32: readonly SampleScriptPreset[] = [
           title: 'Chốt hạ Risograph',
           sceneType: 'title',
           look: 'riso',
-          backgroundId: 'street-cafe',
+          backgroundId: 'cafe',
           characters: [
             { characterId: 'minh-nv', slot: 'left', facing: 'right', initialPose: 'point', initialEmotion: 'happy' },
             { characterId: 'lan-nv', slot: 'right', facing: 'left', initialPose: 'talk', initialEmotion: 'happy' },
           ],
-          props: [{ propId: 'check-badge', x: 540, y: 1140, scale: 1.0, motion: 'bounce' }],
+          props: [{ propId: 'battery', x: 540, y: 1140, scale: 1.05, motion: 'bounce' }],
+          sfx: [{ cue: 'chime', atMs: 200, volume: 0.55 }],
           lines: [
             {
               speaker: 'lan-nv',
@@ -626,6 +636,315 @@ export const SAMPLE_SCRIPTS_V32: readonly SampleScriptPreset[] = [
           ],
           camera: 'zoom-out',
           transition: 'color-flash',
+        },
+      ],
+    }),
+  },
+  {
+    id: 'sample-electricity-shorts',
+    title: 'Cách loài người phát minh ra Điện (Stick-Sticker 3D)',
+    subtitle: 'Nhân vật Stick-Bean viền trắng Sticker · Phòng & Cung điện 3D thật · Bàn gỗ tiền cảnh & Đạo cụ phát sáng',
+    comboId: 'combo-painted-cinematic',
+    topicPack: 'bite-knowledge',
+    storyFormula: 'evolution-ladder',
+    recommendedCharacters: [
+      CharacterSchema.parse({
+        id: 'minh-nv',
+        name: 'Nhà phát minh',
+        seed: 4201,
+        rigStyle: 'stick-sticker',
+        stickerOutline: true,
+        gender: 'male',
+        ageGroup: 'young',
+        voiceId: 'auto',
+        parts: {
+          hairStyle: 'spiky',
+          facialHair: 'none',
+          accessory: 'none',
+          topStyle: 'inventor-vest',
+          bottomStyle: 'long-pants',
+          footwearStyle: 'leather-shoes',
+        },
+        palette: {
+          skin: '#F9D689',
+          hair: '#27272A',
+          shirt: '#3B5998',
+          pants: '#1E293B',
+          shoes: '#18181B',
+          accent: '#DC2626',
+        },
+        proportions: { heightScale: 1.0, headScale: 1.02, shoulderScale: 1.0 },
+      }),
+      CharacterSchema.parse({
+        id: 'lan-nv',
+        name: 'Lính gác Hoàng gia',
+        seed: 4202,
+        rigStyle: 'stick-sticker',
+        stickerOutline: true,
+        gender: 'male',
+        ageGroup: 'adult',
+        voiceId: 'auto',
+        parts: {
+          hairStyle: 'short-neat',
+          facialHair: 'none',
+          accessory: 'bearskin-hat',
+          topStyle: 'royal-guard',
+          bottomStyle: 'long-pants',
+          footwearStyle: 'leather-shoes',
+        },
+        palette: {
+          skin: '#F9D689',
+          hair: '#18181B',
+          shirt: '#DC2626',
+          pants: '#1E293B',
+          shoes: '#111827',
+          accent: '#FACC15',
+        },
+        proportions: { heightScale: 1.02, headScale: 1.0, shoulderScale: 1.0 },
+      }),
+    ],
+    script: ScriptSchema.parse({
+      version: '3.2',
+      meta: {
+        topic: 'Cách loài người phát minh ra Điện từ viên hổ phách đến lưới điện toàn cầu',
+        language: 'vi',
+        targetDurationMs: 68000,
+        seed: 202604,
+      },
+      style: {
+        primaryLook: 'painted-depth',
+        allowedLooks: ['painted-depth', 'diagram-math'],
+        maxLooks: 2,
+        topicPack: 'bite-knowledge',
+        storyFormula: 'evolution-ladder',
+        camera: 'camera-dynamic-basic',
+        caption: 'caption-bold-outline',
+        music: { pack: 'music-upbeat-story', volume: 0.16, seed: 202604 },
+        sfx: true,
+        paletteHarmony: 'inherit-primary',
+        sceneQuality: 'enhanced',
+        autoDirect: true,
+      },
+      claims: [
+        {
+          text: 'Bình tích điện Leyden ra đời vào thế kỷ 18 và trở thành tụ điện đầu tiên lưu giữ tĩnh điện.',
+          source: 'Lịch sử Vật lý điện từ (1745–1746)',
+          verified: true,
+        },
+        {
+          text: 'Alessandro Volta tạo ra pin cột Volta năm 1800 giúp duy trì dòng điện liên tục đầu tiên.',
+          source: 'Lịch sử Khoa học thế kỷ 19',
+          verified: true,
+        },
+        {
+          text: 'Michael Faraday phát hiện cảm ứng điện từ năm 1831 bằng cuộn dây đồng và nam châm.',
+          source: 'Royal Institution Archives (1831)',
+          verified: true,
+        },
+      ],
+      shots: [
+        {
+          id: 'SH001',
+          title: 'Hổ phách & chú mèo tạo tĩnh điện',
+          sceneType: 'story',
+          look: 'painted-depth',
+          backgroundId: 'inventor-workshop',
+          timeOfDay: 'night',
+          cameraAngle: 'eye-level',
+          shotSize: 'wide',
+          characters: [
+            { characterId: 'minh-nv', slot: 'left', facing: 'right', initialPose: 'point', initialEmotion: 'surprised' },
+          ],
+          props: [
+            { propId: 'amber-spark', x: 640, y: 1210, scale: 1.05, motion: 'float', glow: true, glowColor: '#F59E0B' },
+            { propId: 'cat', x: 840, y: 1460, scale: 1.15, motion: 'bounce', stickerOutline: true },
+          ],
+          sfx: [{ cue: 'pop', atMs: 180, volume: 0.7 }],
+          lines: [
+            {
+              speaker: 'minh-nv',
+              text: 'Bạn có tin điện từng bắt đầu chỉ từ một viên hổ phách cọ vào bộ lông mèo không?',
+              emotion: 'surprised',
+              pose: 'point',
+            },
+            {
+              speaker: 'minh-nv',
+              text: 'Hàng nghìn năm trước, người Hy Lạp cổ đại phát hiện viên hổ phách cọ xát bỗng phát tia lửa nhỏ và hút được sợi rơm nhẹ!',
+              emotion: 'happy',
+              pose: 'talk',
+            },
+          ],
+          camera: 'push-in',
+          transition: 'cut',
+        },
+        {
+          id: 'SH002',
+          title: 'Bình Leyden giật điện trong cung điện',
+          sceneType: 'story',
+          look: 'painted-depth',
+          backgroundId: 'palace-hall',
+          timeOfDay: 'day',
+          cameraAngle: 'eye-level',
+          shotSize: 'wide',
+          characters: [
+            { characterId: 'lan-nv', slot: 'right', facing: 'left', initialPose: 'idle', initialEmotion: 'angry' },
+            { characterId: 'minh-nv', slot: 'left', facing: 'right', initialPose: 'point', initialEmotion: 'happy' },
+          ],
+          props: [
+            { propId: 'palace-pedestal', x: 540, y: 1470, scale: 1.1, motion: 'none' },
+            { propId: 'leyden-jar', x: 540, y: 1260, scale: 1.1, motion: 'pulse', glow: true, glowColor: '#38BDF8', stickerOutline: true, layer: 'foreground' },
+          ],
+          sfx: [{ cue: 'ding', atMs: 250, volume: 0.72 }],
+          lines: [
+            {
+              speaker: 'minh-nv',
+              text: 'Đến thế kỷ mười tám, bình thủy tinh Leyden ra đời và nhốt trọn tĩnh điện ngay bên trong chiếc bình phát sáng này!',
+              emotion: 'happy',
+              pose: 'point',
+            },
+            {
+              speaker: 'lan-nv',
+              text: 'Chạm thử một cái là cả hàng lính gác hoàng gia giật nảy mình, nhưng điện lại biến mất ngay chỉ trong chớp mắt!',
+              emotion: 'angry',
+              pose: 'shrug',
+            },
+          ],
+          camera: 'zoom-in',
+          transition: 'fade',
+        },
+        {
+          id: 'SH003',
+          title: 'Pin cột Volta & dòng điện đầu tiên',
+          sceneType: 'story',
+          look: 'painted-depth',
+          backgroundId: 'inventor-workshop',
+          timeOfDay: 'night',
+          cameraAngle: 'eye-level',
+          shotSize: 'medium',
+          characters: [
+            { characterId: 'minh-nv', slot: 'left', x: 380, y: 1510, facing: 'right', initialPose: 'talk', initialEmotion: 'thinking' },
+          ],
+          props: [
+            { propId: 'volta-pile', x: 700, y: 1320, scale: 1.22, motion: 'float', glow: true, glowColor: '#FACC15', layer: 'foreground' },
+          ],
+          sfx: [{ cue: 'swoosh', atMs: 120, volume: 0.55 }],
+          lines: [
+            {
+              speaker: 'minh-nv',
+              text: 'Năm một nghìn tám trăm, nhà khoa học Volta xếp xen kẽ đĩa đồng và đĩa kẽm cùng miếng vải tẩm nước muối.',
+              emotion: 'thinking',
+              pose: 'point',
+            },
+            {
+              speaker: 'minh-nv',
+              text: 'Và phép màu xảy ra: lần đầu tiên trong lịch sử, nhân loại có một dòng điện chảy liên tục không tắt!',
+              emotion: 'happy',
+              pose: 'talk',
+            },
+          ],
+          camera: 'drift',
+          transition: 'slide',
+        },
+        {
+          id: 'SH004',
+          title: 'Cuộn dây nam châm Faraday tạo điện vô tận',
+          sceneType: 'story',
+          look: 'painted-depth',
+          backgroundId: 'inventor-workshop',
+          timeOfDay: 'night',
+          cameraAngle: 'eye-level',
+          shotSize: 'medium',
+          characters: [
+            { characterId: 'minh-nv', slot: 'left', x: 370, y: 1510, facing: 'right', initialPose: 'point', initialEmotion: 'surprised' },
+          ],
+          props: [
+            { propId: 'coil-generator', x: 700, y: 1310, scale: 1.25, motion: 'pulse', glow: true, glowColor: '#38BDF8', layer: 'foreground' },
+            { propId: 'steam-engine', x: 250, y: 1470, scale: 0.85, motion: 'none', layer: 'mid' },
+          ],
+          sfx: [{ cue: 'chime', atMs: 220, volume: 0.6 }],
+          lines: [
+            {
+              speaker: 'minh-nv',
+              text: 'Thế nhưng pin hóa học mau cạn lắm! Năm một nghìn tám trăm ba mươi mốt, Faraday đẩy nam châm xuyên qua cuộn dây đồng.',
+              emotion: 'surprised',
+              pose: 'point',
+            },
+            {
+              speaker: 'minh-nv',
+              text: 'Chỉ cần gắn máy hơi nước hoặc thác nước quay nam châm mãi mãi, chúng ta đã có máy phát điện khổng lồ!',
+              emotion: 'happy',
+              pose: 'talk',
+            },
+          ],
+          camera: 'push-in',
+          transition: 'whip-pan',
+        },
+        {
+          id: 'SH005',
+          title: 'Dòng điện xoay chiều & Máy biến áp',
+          sceneType: 'explainer',
+          look: 'diagram-math',
+          backgroundId: 'studio-board',
+          characters: [],
+          props: [
+            { propId: 'transformer-box', x: 540, y: 1290, scale: 1.15, motion: 'float', glow: true, glowColor: '#FACC15' },
+          ],
+          explainer: {
+            type: 'flow-steps',
+            title: 'Hành trình điện tới từng ngôi nhà',
+            items: [
+              { label: 'Máy phát điện', value: 1, color: '#38BDF8' },
+              { label: 'Máy biến áp tăng áp', value: 2, color: '#FACC15' },
+              { label: 'Thắp sáng thành phố', value: 3, color: '#4ADE80' },
+            ],
+          },
+          lines: [
+            {
+              speaker: 'minh-nv',
+              text: 'Nhờ dòng điện xoay chiều và máy biến áp, điện có thể vượt hàng trăm cây số mà không bị hao hụt dọc đường.',
+              emotion: 'neutral',
+            },
+            {
+              speaker: 'minh-nv',
+              text: 'Khi về gần khu dân cư, máy biến áp lại hạ điện áp xuống mức an toàn để thắp sáng từng bóng đèn trong nhà bạn.',
+              emotion: 'happy',
+            },
+          ],
+          camera: 'static',
+          transition: 'fade',
+        },
+        {
+          id: 'SH006',
+          title: 'Bóng đèn tỏa sáng cả thế giới hiện đại',
+          sceneType: 'story',
+          look: 'painted-depth',
+          backgroundId: 'inventor-workshop',
+          timeOfDay: 'night',
+          cameraAngle: 'eye-level',
+          shotSize: 'wide',
+          characters: [
+            { characterId: 'minh-nv', slot: 'center', facing: 'right', initialPose: 'talk', initialEmotion: 'happy' },
+          ],
+          props: [
+            { propId: 'lightbulb', x: 540, y: 820, scale: 1.25, motion: 'pulse', glow: true, glowColor: '#FDE047', layer: 'foreground' },
+          ],
+          sfx: [{ cue: 'ding', atMs: 160, volume: 0.65 }],
+          lines: [
+            {
+              speaker: 'minh-nv',
+              text: 'Từ một tia tĩnh điện bé xíu trên viên hổ phách, loài người đã thắp sáng cả hành tinh và vận hành mọi chiếc điện thoại trên tay bạn!',
+              emotion: 'happy',
+              pose: 'point',
+            },
+            {
+              speaker: 'minh-nv',
+              text: 'Bạn muốn khám phá lịch sử phát minh nào tiếp theo? Hãy chọn ngay phong cách nhân vật và thử dựng tập tiếp theo nhé!',
+              emotion: 'happy',
+              pose: 'talk',
+            },
+          ],
+          camera: 'zoom-out',
+          transition: 'fade',
         },
       ],
     }),

@@ -69,10 +69,10 @@ export const STYLE_COMBO_PRESETS: readonly StudioStyleComboPreset[] = [
   },
   {
     id: 'combo-painted-cinematic',
-    name: 'Tranh Chiều Sâu 2.5D + Sơ Đồ',
-    tagline: 'Painted-depth 2.5D · Parallax · Karaoke tiếng Việt',
+    name: 'Không gian 3D Chiều Sâu + Nhân vật 2D',
+    tagline: 'Bối cảnh 3D thật · Ánh sáng điện ảnh · Sơ đồ minh họa',
     description:
-      'Kể chuyện điện ảnh với nhân vật 2D trong không gian tranh vẽ 2.5D có chiều sâu, chuyển sang bảng sơ đồ khi giải thích số liệu.',
+      'Kể chuyện điện ảnh với nhân vật 2D viền sắc nét đặt trong không gian phòng/phố 3D thật có chiều sâu và ánh sáng thực.',
     accentHex: '#A855F7',
     config: {
       primaryLook: 'painted-depth',
@@ -84,6 +84,7 @@ export const STYLE_COMBO_PRESETS: readonly StudioStyleComboPreset[] = [
       music: { pack: 'music-warm-ambient', volume: 0.17, seed: 21 },
       sfx: true,
       paletteHarmony: 'inherit-primary',
+      sceneQuality: 'enhanced',
     },
   },
 ];

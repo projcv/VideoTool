@@ -1,4 +1,5 @@
 import { Container, Graphics, Text, TextStyle } from 'pixi.js';
+import { createStickerOutlineFilter } from '../character/stickerFilter';
 import { PROP_IDS } from '../shared/assets';
 import { createPrng, hashStringToSeed } from '../shared/prng';
 import type { CustomObject, CustomObjectPart } from '../shared/schemas';
@@ -13,6 +14,9 @@ export interface PropViewOptions {
   timeSec?: number;
   isMovingFast?: boolean;
   speed?: number;
+  glow?: boolean;
+  glowColor?: string;
+  stickerOutline?: boolean;
 }
 
 function parseHexColor(color?: string, fallback = 0x38bdf8): number {
@@ -982,9 +986,184 @@ export function buildPropView(propId: string, options: PropViewOptions = {}): Co
       g.roundRect(-28, -8, 56, 24, 6).fill({ color: 0x4ade80 });
       g.roundRect(-28, -38, 56, 24, 6).fill({ color: 0x86efac });
       break;
+
+    case 'amber-spark': {
+      // Khối hổ phách cổ đại phát tia tĩnh điện nhẹ (câu chuyện Thales & lông mèo)
+      const pulse = 0.5 + 0.5 * Math.sin(timeSec * 5.2 * speed);
+      g.circle(0, 0, 56 + pulse * 8).fill({ color: 0xf59e0b, alpha: 0.16 + pulse * 0.12 });
+      g.poly([-42, -14, -22, -48, 24, -44, 46, -8, 34, 42, -18, 46, -46, 20])
+        .fill({ color: parseHexColor(options.color, 0xd97706) })
+        .stroke({ width: 5, color: OUTLINE, join: 'round' });
+      g.poly([-24, -24, 12, -30, 26, -4, -10, 8])
+        .fill({ color: 0xfef08a, alpha: 0.42 });
+      // Tia tĩnh điện nhỏ nhảy quanh viên hổ phách
+      for (let i = 0; i < 4; i += 1) {
+        const a = timeSec * 1.4 * speed + (i * Math.PI) / 2;
+        const sx = Math.cos(a) * 52;
+        const sy = Math.sin(a) * 48;
+        g.moveTo(sx, sy)
+          .lineTo(sx + Math.cos(a + 0.4) * 14, sy + Math.sin(a + 0.4) * 14)
+          .lineTo(sx + Math.cos(a - 0.25) * 24, sy + Math.sin(a - 0.25) * 24)
+          .stroke({ width: 3.5, color: 0x38bdf8, alpha: 0.55 + pulse * 0.4, cap: 'round' });
+      }
+      break;
+    }
+
+    case 'leyden-jar': {
+      // Bình tích điện Leyden cổ điển phát hào quang xanh-trắng + tia sét điện
+      const pulse = 0.5 + 0.5 * Math.sin(timeSec * 6.5 * speed);
+      g.circle(0, -4, 72 + pulse * 10).fill({ color: 0x38bdf8, alpha: 0.18 + pulse * 0.14 });
+      g.circle(0, -4, 52 + pulse * 6).fill({ color: 0xbae6fd, alpha: 0.22 + pulse * 0.12 });
+      // Thân bình thủy tinh xanh nhạt
+      g.roundRect(-36, -34, 72, 92, 16).fill({ color: 0xbae6fd, alpha: 0.92 }).stroke({ width: 5, color: OUTLINE });
+      // Lớp lá thiếc / đồng bọc nửa dưới bình
+      g.roundRect(-34, 8, 68, 48, 12).fill({ color: 0x94a3b8 }).stroke({ width: 4, color: OUTLINE });
+      // Cổ bình & nút gỗ bần
+      g.roundRect(-22, -52, 44, 20, 6).fill({ color: 0xd97706 }).stroke({ width: 4.5, color: OUTLINE });
+      // Thanh đồng & quả cầu kim loại trên đỉnh
+      g.rect(-4, -84, 8, 34).fill({ color: 0xfacc15 }).stroke({ width: 3, color: OUTLINE });
+      g.circle(0, -86, 13).fill({ color: 0xfde047 }).stroke({ width: 4, color: OUTLINE });
+      // Tia điện xanh trắng lóe từ đỉnh bình
+      const zig = Math.sin(timeSec * 14 * speed) * 8;
+      g.moveTo(0, -96)
+        .lineTo(14 + zig, -108)
+        .lineTo(6, -114)
+        .lineTo(24 - zig * 0.6, -128)
+        .stroke({ width: 4, color: 0xe0f2fe, cap: 'round', join: 'round' });
+      g.moveTo(-10, -88)
+        .lineTo(-24 - zig * 0.5, -100)
+        .lineTo(-16, -108)
+        .stroke({ width: 3.5, color: 0x38bdf8, cap: 'round' });
+      break;
+    }
+
+    case 'volta-pile': {
+      // Pin cột Volta: các đĩa đồng (cam vàng) & kẽm (bạc) xếp chồng liên tiếp
+      g.roundRect(-48, 48, 96, 16, 6).fill({ color: 0x78350f }).stroke({ width: 4.5, color: OUTLINE });
+      // 2 trụ gỗ giữ cột
+      g.rect(-40, -64, 8, 114).fill({ color: 0x92400e }).stroke({ width: 3, color: OUTLINE });
+      g.rect(32, -64, 8, 114).fill({ color: 0x92400e }).stroke({ width: 3, color: OUTLINE });
+      for (let i = 0; i < 6; i += 1) {
+        const y = 34 - i * 16;
+        const isCopper = i % 2 === 0;
+        g.roundRect(-30, y, 60, 14, 5)
+          .fill({ color: isCopper ? 0xd97706 : 0xcbd5e1 })
+          .stroke({ width: 3.5, color: OUTLINE });
+      }
+      // Dây dẫn vòng có hạt điện chạy tất định
+      g.moveTo(0, -54)
+        .bezierCurveTo(56, -86, 74, 18, 36, 48)
+        .stroke({ width: 4.5, color: 0xf59e0b, cap: 'round' });
+      const sparkT = (timeSec * 1.6 * speed) % 1;
+      const sx = 32 + Math.sin(sparkT * Math.PI) * 32;
+      const sy = -54 + sparkT * 102;
+      g.circle(sx, sy, 6).fill({ color: 0x38bdf8 }).stroke({ width: 2, color: 0xffffff });
+      break;
+    }
+
+    case 'coil-generator': {
+      // Cuộn dây đồng Faraday + thanh nam châm chuyển động qua lại tạo dòng điện
+      const slide = Math.sin(timeSec * 4.2 * speed) * 26;
+      // Cuộn dây đồng dày bên phải
+      g.roundRect(-6, -42, 66, 84, 12).fill({ color: 0x78350f }).stroke({ width: 5, color: OUTLINE });
+      for (let cx = 4; cx <= 50; cx += 11) {
+        g.roundRect(cx, -44, 8, 88, 4).fill({ color: 0xd97706 }).stroke({ width: 2.5, color: OUTLINE });
+      }
+      // Thanh nam châm đỏ-xanh trượt qua lại bên trái
+      g.roundRect(-78 + slide, -16, 38, 32, 6).fill({ color: 0xef4444 }).stroke({ width: 4.5, color: OUTLINE });
+      g.roundRect(-40 + slide, -16, 38, 32, 6).fill({ color: 0x2563eb }).stroke({ width: 4.5, color: OUTLINE });
+      // Tia điện cảm ứng bật ra phía trên cuộn dây
+      const sparkAlpha = 0.45 + 0.55 * Math.abs(Math.cos(timeSec * 4.2 * speed));
+      g.moveTo(26, -46)
+        .lineTo(18, -64)
+        .lineTo(32, -68)
+        .lineTo(24, -86)
+        .stroke({ width: 4.5, color: 0xfef08a, alpha: sparkAlpha, cap: 'round', join: 'round' });
+      break;
+    }
+
+    case 'steam-engine': {
+      // Đầu máy hơi nước cổ điển thời Cách mạng Công nghiệp (bánh quay + khói hơi nước)
+      const wheelAngle = timeSec * 5 * speed;
+      const puffPhase = (timeSec * 1.4 * speed) % 1;
+      // Khói hơi nước bay lên từ ống khói
+      g.circle(-46, -68 - puffPhase * 34, 12 + puffPhase * 8).fill({ color: 0xf8fafc, alpha: (1 - puffPhase) * 0.72 });
+      g.circle(-36, -82 - ((puffPhase + 0.5) % 1) * 32, 10 + ((puffPhase + 0.5) % 1) * 8).fill({ color: 0xe2e8f0, alpha: (1 - ((puffPhase + 0.5) % 1)) * 0.65 });
+      // Ống khói & nồi hơi
+      g.roundRect(-56, -64, 22, 42, 5).fill({ color: 0x1e293b }).stroke({ width: 4.5, color: OUTLINE });
+      g.roundRect(-64, -26, 90, 56, 14).fill({ color: parseHexColor(options.color, 0x334155) }).stroke({ width: 5, color: OUTLINE });
+      // Cabin lái phía sau
+      g.roundRect(14, -56, 52, 86, 8).fill({ color: 0xb91c1c }).stroke({ width: 5, color: OUTLINE });
+      g.roundRect(24, -44, 32, 28, 5).fill({ color: 0xfef08a }).stroke({ width: 3.5, color: OUTLINE });
+      // Bánh xe quay
+      drawSpinningWheel(g, -38, 42, 22, wheelAngle);
+      drawSpinningWheel(g, 10, 42, 22, wheelAngle);
+      drawSpinningWheel(g, 46, 44, 18, wheelAngle);
+      break;
+    }
+
+    case 'transformer-box': {
+      // Trạm/máy biến áp lưới điện hiện đại với sứ cách điện cao áp
+      g.roundRect(-48, -32, 96, 94, 10).fill({ color: parseHexColor(options.color, 0x64748b) }).stroke({ width: 5, color: OUTLINE });
+      // Các khe tản nhiệt dọc
+      for (let rx = -34; rx <= 34; rx += 14) {
+        g.moveTo(rx, -18).lineTo(rx, 48).stroke({ width: 3.5, color: 0x334155 });
+      }
+      // 3 sứ cách điện gốm trên nóc
+      for (const ix of [-26, 0, 26]) {
+        g.roundRect(ix - 7, -64, 14, 34, 4).fill({ color: 0x92400e }).stroke({ width: 3.5, color: OUTLINE });
+        g.roundRect(ix - 11, -56, 22, 6, 3).fill({ color: 0xb45309 });
+        g.roundRect(ix - 11, -44, 22, 6, 3).fill({ color: 0xb45309 });
+      }
+      // Biển cảnh báo tia sét màu vàng
+      g.poly([0, -6, 22, 32, -22, 32]).fill({ color: 0xfacc15 }).stroke({ width: 3.5, color: OUTLINE, join: 'round' });
+      g.poly([2, 4, -6, 18, 2, 18, -3, 28, 10, 14, 2, 14]).fill({ color: 0x111827 });
+      break;
+    }
+
+    case 'palace-pedestal': {
+      // Bục trưng bày cổ điển bằng gỗ/đá trong đại sảnh cung điện
+      g.poly([-28, -56, 28, -56, 46, 62, -46, 62])
+        .fill({ color: parseHexColor(options.color, 0x854d0e) })
+        .stroke({ width: 5, color: OUTLINE, join: 'round' });
+      g.ellipse(0, -56, 48, 14).fill({ color: 0xca8a04 }).stroke({ width: 4.5, color: OUTLINE });
+      g.ellipse(0, 62, 50, 12).fill({ color: 0x713f12 }).stroke({ width: 4.5, color: OUTLINE });
+      break;
+    }
   }
 
-  container.addChild(g);
+  // Hiệu ứng hào quang phát sáng tất định phía sau vật thể (glow: true)
+  if (options.glow) {
+    const glowG = new Graphics();
+    const glowCol = parseHexColor(options.glowColor ?? options.color, 0x38bdf8);
+    const pulse = 0.5 + 0.5 * Math.sin(timeSec * 5.6 * speed);
+    glowG.circle(0, 0, 96 + pulse * 14).fill({ color: glowCol, alpha: 0.14 + pulse * 0.08 });
+    glowG.circle(0, 0, 66 + pulse * 8).fill({ color: glowCol, alpha: 0.22 + pulse * 0.12 });
+    glowG.circle(0, 0, 40 + pulse * 4).fill({ color: 0xffffff, alpha: 0.16 + pulse * 0.1 });
+    // 6 tia sáng lấp lánh xoay chậm quanh vật thể phát sáng
+    for (let i = 0; i < 6; i += 1) {
+      const a = timeSec * 1.1 * speed + (i * Math.PI) / 3;
+      const r1 = 56 + pulse * 8;
+      const r2 = 84 + pulse * 14;
+      glowG
+        .moveTo(Math.cos(a) * r1, Math.sin(a) * r1)
+        .lineTo(Math.cos(a) * r2, Math.sin(a) * r2)
+        .stroke({ width: 4, color: 0xfef08a, alpha: 0.45 + pulse * 0.35, cap: 'round' });
+    }
+    container.addChild(glowG);
+  }
+
+  if (options.stickerOutline) {
+    const stickerWrap = new Container();
+    const stickerFilter = createStickerOutlineFilter(5.5, 0xffffff);
+    if (stickerFilter) {
+      stickerWrap.filters = [stickerFilter];
+    }
+    stickerWrap.addChild(g);
+    container.addChild(stickerWrap);
+  } else {
+    container.addChild(g);
+  }
 
   if (options.label?.trim()) {
     attachBottomLabel(container, options.label.trim(), parseHexColor(options.color, 0x38bdf8));

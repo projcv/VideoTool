@@ -5,8 +5,10 @@ import {
   AGE_GROUP_LABELS,
   BACKGROUND_MANIFEST,
   BOTTOM_STYLE_LABELS,
+  CAMERA_ANGLE_LABELS,
   CAMERA_LABELS,
   CHARACTER_MOTION_LABELS,
+  CHARACTER_STYLE_LABELS,
   CUSTOM_BG_STYLE_LABELS,
   CUSTOM_OBJECT_KIND_LABELS,
   CUSTOM_PART_MOTION_LABELS,
@@ -19,17 +21,25 @@ import {
   POSE_LABELS,
   PROP_MANIFEST,
   PROP_MOTION_LABELS,
+  PROP_SCALE_MODE_LABELS,
+  SCENE_QUALITY_LABELS,
   SCENE_TYPE_LABELS,
+  SFX_CUE_LABELS,
+  SHOT_SIZE_LABELS,
+  TIME_OF_DAY_LABELS,
   TOP_STYLE_LABELS,
   TRANSITION_LABELS,
   WEATHER_FX_LABELS,
 } from './assets';
+import { validateSceneLogic } from '../scene/sceneValidator';
+import { resolveProductionProfile } from './productionStandard';
 import { hashStringToSeed } from './prng';
 import {
   AccessorySchema,
   AgeGroupSchema,
   BottomStyleSchema,
   CharacterSchema,
+  CharacterStyleSchema,
   CustomBackgroundSchema,
   CustomObjectSchema,
   CustomObjectShapeSchema,
@@ -67,6 +77,8 @@ const FlexibleCharacterInputSchema = z.object({
   name: z.string().min(1).max(60),
   gender: GenderSchema.optional(),
   ageGroup: AgeGroupSchema.optional(),
+  rigStyle: CharacterStyleSchema.optional(),
+  stickerOutline: z.boolean().optional(),
   seed: z.number().int().min(1).optional(),
   voiceId: z.string().min(1).max(80).optional(),
   hairStyle: HairStyleSchema.optional(),
@@ -156,6 +168,8 @@ function materializeCharacter(input: z.infer<typeof FlexibleCharacterInputSchema
       name: input.name,
       gender,
       ageGroup,
+      rigStyle: input.rigStyle,
+      stickerOutline: input.stickerOutline,
       voiceId: input.voiceId ?? 'auto',
       hairStyle: input.parts?.hairStyle ?? input.hairStyle,
       facialHair: input.parts?.facialHair ?? input.facialHair,
@@ -430,6 +444,13 @@ export function buildScriptGuideMarkdown(): string {
 
 > **Nguồn chuẩn đồng bộ tự động:** Tệp này được sinh trực tiếp từ schema, hệ Style Pack và thư viện tài nguyên hiện hành của ứng dụng. Tương thích ngược **100%** với mọi kịch bản **v3.1** cũ; các trường **v3.2** (phong cách \`style\`, ghi đè \`look\`/\`sceneType\`/\`weather\`/\`sfx\` theo cảnh, kiểm chứng dữ kiện \`claims[]\`) đều là **tùy chọn** và có mặc định an toàn (\`classic\`).
 
+> **Chuẩn sản xuất bắt buộc (\`cartoon-studio-production\`):** Xem đầy đủ tại \`.agents/skills/cartoon-studio-production/SKILL.md\`. Mọi kịch bản mới cần tuân thủ **4 Luật Đạo diễn**:
+> 1. **Luật 1 (Hợp đồng hình ảnh theo nhịp):** Mỗi câu thoại đi kèm hình ảnh/đạo cụ/sơ đồ minh họa cụ thể trên màn hình (nhịp 2.5–6 giây/cảnh); không nhắc vật thể hoặc hành động mà không dựng.
+> 2. **Luật 2 (Thế giới sống):** Ưu tiên \`sceneQuality: "enhanced"\` (3D chiều sâu có người nền, chim bay, hạt khí quyển tất định) hoặc bổ sung đạo cụ/thời tiết cho cảnh ngoại cảnh; cấm sân khấu trống tĩnh.
+> 3. **Luật 3 (Chiều sâu ba lớp thật):** Tách tiền cảnh (\`layer: "foreground"\` / khung biên 3D), trung cảnh (nhân vật) và hậu cảnh (kiến trúc, vòm trời).
+> 4. **Luật 4 (Nhịp cắt đa góc):** Luân phiên \`shotSize\` (\`establishing/wide/medium/close-up\`), \`cameraAngle\` (\`eye-level/low-angle/high-angle/top-down\`) và \`camera\`; không lặp ≥ 3 cảnh tĩnh cùng bố cục.
+> 5. **Diễn xuất & Bản đồ phát âm:** Chân bám đất, không dùng \`bounce/hop/spin\` ở nhịp buồn/bi kịch, giữ quy tắc 180°; giữ nguyên chính tả gốc trong \`lines[].text\` (bản đồ phát âm TTS như \`Boong → Bong\` chỉ áp dụng tự động khi đọc giọng, không sửa phụ đề).
+
 ---
 
 ## 1. Cấu trúc tổng thể của file JSON
@@ -458,9 +479,15 @@ ${lookRows}
 - **\`caption\`**: ${formatPackInline('caption')}
 - **\`music.pack\`**: ${formatPackInline('music')}
 
-### 1.2. Loại cảnh (\`shots[].sceneType\`) & Thời tiết (\`shots[].weather\`) (tùy chọn v3.2)
+### 1.2. Loại cảnh (\`shots[].sceneType\`), Thời tiết (\`shots[].weather\`) & Hệ bối cảnh nâng cao (tùy chọn v3.2)
+- **\`style.sceneQuality\`**: ${formatEnumInline(SCENE_QUALITY_LABELS)} (mặc định \`"standard"\` giữ nguyên 100% khung hình cũ; chọn \`"enhanced"\` để bật bối cảnh đa lớp, ánh sáng ngày/hoàng hôn/đêm, tỷ lệ mét thực và góc máy phối cảnh).
+- **\`style.autoDirect\`**: \`true\` / \`false\` — tự động chọn góc máy & cỡ cảnh theo nội dung hội thoại/cảm xúc (luôn tôn trọng ghi đè thủ công từng cảnh).
 - **\`sceneType\`**: ${formatEnumInline(SCENE_TYPE_LABELS)} (nếu bỏ trống, hệ thống tự suy luận từ \`explainer\` và số nhân vật).
 - **\`weather\`**: ${formatEnumInline(WEATHER_FX_LABELS)}
+- **\`timeOfDay\`** *(tùy chọn theo từng cảnh)*: ${formatEnumInline(TIME_OF_DAY_LABELS)}
+- **\`cameraAngle\`** *(tùy chọn)*: ${formatEnumInline(CAMERA_ANGLE_LABELS)}
+- **\`shotSize\`** *(tùy chọn)*: ${formatEnumInline(SHOT_SIZE_LABELS)}
+- **\`cameraHeightM\`** *(tùy chọn, \`0.3..12\` mét)*: Chiều cao máy quay thực tế (mặc định ~1.55m ở góc ngang tầm mắt).
 - **\`sfx[]\`** *(tùy chọn, tối đa 8 cue/cảnh)*: \`[{ "cue": "swoosh", "atMs": 0, "volume": 0.8 }]\`.
 - **\`showSpeechBubble\`** *(tùy chọn)*: \`true\` / \`false\` để bật/tắt bong bóng thoại riêng từng cảnh.
 
@@ -476,14 +503,21 @@ Mỗi nhân vật chỉ cần viết gọn các trường quan trọng ngay ở 
 | \`name\` | Có | Tên hiển thị tiếng Việt (1–60 ký tự). |
 | \`gender\` | Khuyến nghị | \`"male"\` (Nam) hoặc \`"female"\` (Nữ) — **dùng để tự gắn giọng VieNeu-TTS / Gemini TTS đúng giới tính**. |
 | \`ageGroup\` | Tùy chọn | 1 trong **5 lứa tuổi** bên dưới (tự đổi vóc dáng, tỷ lệ đầu trẻ em, nếp nhăn trung niên/cao tuổi & màu tóc bạc). |
+| \`rigStyle\` | Tùy chọn | 1 trong **${Object.keys(CHARACTER_STYLE_LABELS).length} phong cách hoạt hình** bên dưới (\`"classic"\`, \`"stick-sticker"\`, \`"chibi"\`, \`"flat-minimal"\`) để đổi diện mạo nhân vật theo từng chủ đề video. |
+| \`stickerOutline\` | Tùy chọn | \`true\` / \`false\` — bật viền trắng cắt Sticker dày quanh nhân vật (tự bật mặc định với \`"stick-sticker"\`). |
 | \`voiceId\` | Tùy chọn | Để \`"auto"\` (mặc định) để tự động khớp giọng Nam/Nữ, hoặc điền đúng tên giọng cụ thể của VieNeu-TTS local. |
-| \`hairStyle\` | Tùy chọn | 1 trong **10 kiểu tóc** bên dưới (cũng nhận trong \`parts.hairStyle\`). |
-| \`facialHair\` | Tùy chọn | 1 trong **6 kiểu râu ria** bên dưới (cũng nhận trong \`parts.facialHair\`). |
-| \`accessory\` | Tùy chọn | 1 trong **10 phụ kiện** bên dưới — gồm **nón lá, khăn quàng đỏ, mũ tai bèo...** (cũng nhận trong \`parts.accessory\`). |
-| \`topStyle\` | Tùy chọn | 1 trong **7 kiểu áo** bên dưới — gồm **áo ba lỗ, áo cộc, áo bà ba, áo dài...** (cũng nhận trong \`parts.topStyle\`). |
-| \`bottomStyle\` | Tùy chọn | 1 trong **5 kiểu quần/váy** bên dưới — gồm **quần đùi, quần sọt túi hộp, quần dài...** (cũng nhận trong \`parts.bottomStyle\`). |
-| \`footwearStyle\` | Tùy chọn | 1 trong **6 kiểu giày/dép** bên dưới — gồm **dép tổ ong, dép tông, dép quai hậu...** (cũng nhận trong \`parts.footwearStyle\`). |
+| \`hairStyle\` | Tùy chọn | 1 trong **${Object.keys(HAIR_STYLE_LABELS).length} kiểu tóc** bên dưới (cũng nhận trong \`parts.hairStyle\`). |
+| \`facialHair\` | Tùy chọn | 1 trong **${Object.keys(FACIAL_HAIR_LABELS).length} kiểu râu ria** bên dưới (cũng nhận trong \`parts.facialHair\`). |
+| \`accessory\` | Tùy chọn | 1 trong **${Object.keys(ACCESSORY_LABELS).length} phụ kiện** bên dưới — gồm **nón lá, khăn quàng đỏ, mũ lông lính gác, vương miện, kính bảo hộ...** (cũng nhận trong \`parts.accessory\`). |
+| \`topStyle\` | Tùy chọn | 1 trong **${Object.keys(TOP_STYLE_LABELS).length} kiểu áo** bên dưới — gồm **áo ba lỗ, áo bà ba, áo dài, quân phục hoàng gia, áo gi-lê nhà phát minh, áo blouse...** (cũng nhận trong \`parts.topStyle\`). |
+| \`bottomStyle\` | Tùy chọn | 1 trong **${Object.keys(BOTTOM_STYLE_LABELS).length} kiểu quần/váy** bên dưới — gồm **quần đùi, quần sọt túi hộp, quần dài...** (cũng nhận trong \`parts.bottomStyle\`). |
+| \`footwearStyle\` | Tùy chọn | 1 trong **${Object.keys(FOOTWEAR_STYLE_LABELS).length} kiểu giày/dép** bên dưới — gồm **dép tổ ong, dép tông, dép quai hậu...** (cũng nhận trong \`parts.footwearStyle\`). |
 | \`skin\`, \`hair\`, \`shirt\`, \`pants\`, \`shoes\`, \`accent\` | Tùy chọn | Mã màu HEX 6 ký tự (vd: \`"#FEF08A"\` cho dép tổ ong vàng kem, \`"#CBD5E1"\` cho tóc & râu bạc). Cũng hỗ trợ \`palette: { ... }\` và \`proportions: { heightScale, headScale, shoulderScale }\`. |
+
+### 2.0. ${Object.keys(CHARACTER_STYLE_LABELS).length} Phong cách hoạt hình (\`rigStyle\`)
+| Mã \`rigStyle\` | Mô tả |
+| :--- | :--- |
+${formatEnumTable(CHARACTER_STYLE_LABELS)}
 
 ### 2.1. 5 Lứa tuổi (\`ageGroup\`)
 | Mã \`ageGroup\` | Mô tả & đặc điểm hiển thị |
@@ -495,27 +529,27 @@ ${formatEnumTable(AGE_GROUP_LABELS)}
 | :--- | :--- |
 ${formatEnumTable(FACIAL_HAIR_LABELS)}
 
-### 2.3. 10 Kiểu tóc (\`hairStyle\`)
+### 2.3. ${Object.keys(HAIR_STYLE_LABELS).length} Kiểu tóc (\`hairStyle\`)
 | Mã \`hairStyle\` | Mô tả |
 | :--- | :--- |
 ${formatEnumTable(HAIR_STYLE_LABELS)}
 
-### 2.4. 7 Kiểu áo (\`topStyle\`)
+### 2.4. ${Object.keys(TOP_STYLE_LABELS).length} Kiểu áo (\`topStyle\`)
 | Mã \`topStyle\` | Mô tả |
 | :--- | :--- |
 ${formatEnumTable(TOP_STYLE_LABELS)}
 
-### 2.5. 5 Kiểu quần / váy (\`bottomStyle\`)
+### 2.5. ${Object.keys(BOTTOM_STYLE_LABELS).length} Kiểu quần / váy (\`bottomStyle\`)
 | Mã \`bottomStyle\` | Mô tả |
 | :--- | :--- |
 ${formatEnumTable(BOTTOM_STYLE_LABELS)}
 
-### 2.6. 6 Kiểu giày / dép (\`footwearStyle\`)
+### 2.6. ${Object.keys(FOOTWEAR_STYLE_LABELS).length} Kiểu giày / dép (\`footwearStyle\`)
 | Mã \`footwearStyle\` | Mô tả |
 | :--- | :--- |
 ${formatEnumTable(FOOTWEAR_STYLE_LABELS)}
 
-### 2.7. 10 Phụ kiện (\`accessory\`)
+### 2.7. ${Object.keys(ACCESSORY_LABELS).length} Phụ kiện (\`accessory\`)
 | Mã \`accessory\` | Mô tả |
 | :--- | :--- |
 ${formatEnumTable(ACCESSORY_LABELS)}
@@ -524,7 +558,7 @@ ${formatEnumTable(ACCESSORY_LABELS)}
 
 ## 3. Bối cảnh dựng sẵn & Bối cảnh tùy biến (\`backgrounds[]\` / \`shot.customBackground\`)
 
-### 3.1. 9 bối cảnh có sẵn (\`backgroundId\`)
+### 3.1. ${BACKGROUND_MANIFEST.length} bối cảnh có sẵn (\`backgroundId\`)
 | Mã \`backgroundId\` | Mô tả |
 | :--- | :--- |
 ${bgRows}
@@ -571,7 +605,7 @@ ${formatEnumTable(CUSTOM_PART_MOTION_LABELS)}
 Để \`"characters": []\` nếu muốn làm cảnh vũ trụ, động vật, hoặc sơ đồ nguyên lý thuần thuyết minh.
 
 - \`characterId\`, \`slot\` (\`"left"\` | \`"center"\` | \`"right"\`), \`facing\` (\`"left"\` | \`"right"\`), \`initialPose\`, \`initialEmotion\`.
-- Tùy biến vị trí, kích thước & tốc độ: \`x\` (\`60..1020\`), \`y\` (\`700..1760\`), \`scale\` (\`0.55..1.6\`), \`speed\` (\`0.2..4\`).
+- Tùy biến vị trí, kích thước & tốc độ: \`x\` (\`60..1020\`), \`y\` (\`700..1760\`), \`scale\` (\`0.55..1.6\`), \`speed\` (\`0.2..4\`), hoặc đặt chuẩn trên mặt đất phối cảnh bằng \`standAt: { "x": 0.35, "depth": 0.72 }\` (\`0..1\`).
 - **Chuyển động nhân vật (\`motion\`)**:
 | Mã \`motion\` | Hiệu ứng |
 | :--- | :--- |
@@ -589,8 +623,11 @@ Mỗi phần tử trong \`props[]\` hỗ trợ đầy đủ:
 - \`propId\`: 1 trong **${PROP_MANIFEST.length} mã có sẵn** bên dưới, HOẶC mã tự tạo trong \`objects[]\`, HOẶC bất kỳ mã kebab-case nào.
 - \`layer\`: \`"mid"\` (sau nhân vật) hoặc \`"foreground"\` (trước nhân vật).
 - \`x\` (\`-200..1280\`), \`y\` (\`-200..2120\`), \`scale\` (\`0.25..3.5\`), \`facing\` (\`"left"\` | \`"right"\`), \`rotationDeg\` (\`-360..360\`).
+- \`scaleMode\` *(tùy chọn)*: ${formatEnumInline(PROP_SCALE_MODE_LABELS)} — kèm \`realSizeM\` (\`0.05..50\` mét) và \`standAt: { x, depth }\` khi muốn gắn đất theo tỷ lệ thực trong chế độ \`enhanced\`.
 - \`label\` *(tùy chọn)*: Nhãn chú thích tiếng Việt gắn gọn dưới vật thể.
 - \`color\` *(tùy chọn)*: Ghi đè màu chính (\`#RRGGBB\`, vd đổi màu mèo, ô tô, hành tinh!).
+- \`glow\` *(tùy chọn)*: \`true\` để tạo hào quang năng lượng phát sáng nhịp nhàng quanh đạo cụ (rất hợp bình Leyden, tia sét, máy phát điện, bóng đèn); kết hợp \`glowColor\` (\`#RRGGBB\`).
+- \`stickerOutline\` *(tùy chọn)*: \`true\` để bọc viền trắng cắt Sticker sắc nét quanh đạo cụ (đồng bộ phong cách nhân vật Stick-Sticker).
 - **Tùy chỉnh chuyển động nâng cao**:
   - \`motion\`: chọn 1 trong **13 chế độ chuyển động**:
 | Mã \`motion\` | Hiệu ứng chuyển động |
@@ -648,7 +685,7 @@ export function buildScriptPromptSpec(project: Project, options: ScriptSpecOptio
   const existingCharacters = project.characters
     .map(
       (c) =>
-        `  - id: "${c.id}" | Tên: ${c.name} | Giới tính: ${GENDER_LABELS[c.gender] ?? c.gender} ("${c.gender}") | Lứa tuổi: ${AGE_GROUP_LABELS[c.ageGroup]} ("${c.ageGroup}") | Tóc: ${c.parts.hairStyle} | Râu: ${c.parts.facialHair} | Áo: ${c.parts.topStyle} | Quần: ${c.parts.bottomStyle} | Giày/dép: ${c.parts.footwearStyle} | Phụ kiện: ${c.parts.accessory}`,
+        `  - id: "${c.id}" | Tên: ${c.name} | Phong cách: ${CHARACTER_STYLE_LABELS[c.rigStyle ?? 'classic']} ("${c.rigStyle ?? 'classic'}")${c.stickerOutline ? ' + Viền Sticker' : ''} | Giới tính: ${GENDER_LABELS[c.gender] ?? c.gender} ("${c.gender}") | Lứa tuổi: ${AGE_GROUP_LABELS[c.ageGroup]} ("${c.ageGroup}") | Tóc: ${c.parts.hairStyle} | Râu: ${c.parts.facialHair} | Áo: ${c.parts.topStyle} | Quần: ${c.parts.bottomStyle} | Giày/dép: ${c.parts.footwearStyle} | Phụ kiện: ${c.parts.accessory}`,
     )
     .join('\n');
 
@@ -666,10 +703,37 @@ export function buildScriptPromptSpec(project: Project, options: ScriptSpecOptio
   const allowedLooksList = styleCfg.allowedLooks.map((id) => `"${id}"`).join(', ');
   const topicManifest = defaultStyleRegistry.getManifest(styleCfg.topicPack);
   const formulaManifest = defaultStyleRegistry.getManifest(styleCfg.storyFormula);
+  const topicTone =
+    typeof topicManifest?.params.toneVi === 'string' && topicManifest.params.toneVi.trim()
+      ? `\n  * Giọng điệu chủ đề: ${topicManifest.params.toneVi}`
+      : '';
+  const topicDirectives =
+    typeof topicManifest?.params.promptDirectives === 'string' && topicManifest.params.promptDirectives.trim()
+      ? `\n  * Định hướng triển khai chủ đề: ${topicManifest.params.promptDirectives}`
+      : '';
   const topicDisclaimer =
     typeof topicManifest?.params.disclaimerNote === 'string' && topicManifest.params.disclaimerNote.trim()
       ? `\n  * Lưu ý chuyên môn bắt buộc cho chủ đề "${topicManifest.name}": ${topicManifest.params.disclaimerNote}`
       : '';
+  const formulaBeats =
+    typeof formulaManifest?.params.beatStructure === 'string' && formulaManifest.params.beatStructure.trim()
+      ? `\n  * Dàn nhịp công thức kể chuyện (${formulaManifest.name}):\n${formulaManifest.params.beatStructure
+          .split('\n')
+          .filter(Boolean)
+          .map((b) => `    - ${b}`)
+          .join('\n')}`
+      : '';
+  const formulaPacing =
+    typeof formulaManifest?.params.pacingNote === 'string' && formulaManifest.params.pacingNote.trim()
+      ? `\n  * Nhịp kể khuyến nghị: ${formulaManifest.params.pacingNote}`
+      : '';
+  const sfxCueList = Object.keys(SFX_CUE_LABELS)
+    .map((k) => `"${k}"`)
+    .join(' | ');
+  const productionProfile = resolveProductionProfile(project.settings.productionProfileId);
+  const pronunciationNote = Object.entries(project.settings.ttsPronunciationMap ?? {})
+    .map(([src, dst]) => `"${src}" → đọc "${dst}"`)
+    .join(', ');
 
   return `====================================================================
 YÊU CẦU TẠO FILE KỊCH BẢN JSON TRỌN GÓI (script.json) — CARTOON STUDIO v${SCRIPT_GUIDE_VERSION}
@@ -682,24 +746,39 @@ YÊU CẦU TẠO FILE KỊCH BẢN JSON TRỌN GÓI (script.json) — CARTOON ST
 - Số cảnh mục tiêu: ${shotCount} cảnh (SH001 đến SH${String(shotCount).padStart(3, '0')})
 - Thời lượng mục tiêu: khoảng ${targetSeconds} giây (${targetDurationMs} ms, nên đạt >= 60 giây)
 - Seed tất định: ${project.script.meta.seed}
+- Hồ sơ chuẩn sản xuất (cartoon-studio-production): ${productionProfile.name} ("${productionProfile.id}")
+  * Định dạng & nhịp cảnh: ${productionProfile.targetFormat} · ${productionProfile.shotPacingLabel}
+  * Giọng điệu: ${productionProfile.tone}
+  * Nguyên tắc diễn xuất: ${productionProfile.actingRule}
+  * Bản đồ phát âm TTS đang bật (giữ nguyên chính tả gốc trong thoại/phụ đề): ${pronunciationNote || 'Không'}
 - Phong cách dự án (style):
   * primaryLook: "${styleCfg.primaryLook}" | allowedLooks: [${allowedLooksList}]
-  * topicPack: "${styleCfg.topicPack}"${topicManifest ? ` (${topicManifest.name} — ${topicManifest.description})` : ''}
-  * storyFormula: "${styleCfg.storyFormula}"${formulaManifest ? ` (${formulaManifest.name} — ${formulaManifest.description})` : ''}
+  * topicPack: "${styleCfg.topicPack}"${topicManifest ? ` (${topicManifest.name} — ${topicManifest.description})` : ''}${topicTone}${topicDirectives}
+  * storyFormula: "${styleCfg.storyFormula}"${formulaManifest ? ` (${formulaManifest.name} — ${formulaManifest.description})` : ''}${formulaBeats}${formulaPacing}
   * camera: "${styleCfg.camera}" | caption: "${styleCfg.caption}"
-  * music: { pack: "${styleCfg.music.pack}", volume: ${styleCfg.music.volume}, seed: ${styleCfg.music.seed} } | sfx: ${styleCfg.sfx}${topicDisclaimer}
+  * music: { pack: "${styleCfg.music.pack}", volume: ${styleCfg.music.volume}, seed: ${styleCfg.music.seed} } | sfx: ${styleCfg.sfx}
+  * sceneQuality: "${styleCfg.sceneQuality}" | autoDirect: ${styleCfg.autoDirect}${topicDisclaimer}
 - Trường mở rộng tùy chọn theo cảnh (v3.2):
   * look: chỉ được chọn trong [${allowedLooksList}] (nếu bỏ trống sẽ dùng primaryLook)
   * sceneType: ${formatEnumInline(SCENE_TYPE_LABELS)}
   * weather: ${formatEnumInline(WEATHER_FX_LABELS)}
-  * sfx: [{ "cue": "swoosh" | "pop" | "ding" | "paper-flip", "atMs": 0, "volume": 0.8 }]
+  * timeOfDay: ${formatEnumInline(TIME_OF_DAY_LABELS)}
+  * cameraAngle: ${formatEnumInline(CAMERA_ANGLE_LABELS)} | shotSize: ${formatEnumInline(SHOT_SIZE_LABELS)} | cameraHeightM: 0.3..12
+  * standAt cho nhân vật/đạo cụ: { "x": 0..1, "depth": 0..1 } | scaleMode cho đạo cụ: ${formatEnumInline(PROP_SCALE_MODE_LABELS)} | realSizeM: mét thực
+  * sfx: [{ "cue": ${sfxCueList}, "atMs": 0, "volume": 0.8 }]
   * claims[] ở cấp gốc: nếu kịch bản có số liệu/năm/dẫn chứng, liệt kê [{ "text": "...", "source": "...", "verified": false }] (KHÔNG tự bịa nguồn).
+
+[1B. BỐN LUẬT ĐẠO DIỄN & CHUẨN SẢN XUẤT BẮT BUỘC (cartoon-studio-production)]
+${productionProfile.promptDirectives.join('\n')}
+- Điều cấm của hồ sơ này:
+${productionProfile.forbiddenRules.map((r) => `  ✕ ${r}`).join('\n')}
 ${extraSection}
 [2. NHÂN VẬT — TỰ DO TẠO MỚI (5 LỨA TUỔI, RÂU RIA, TRANG PHỤC & DÉP TỔ ONG VIỆT NAM, GIỌNG CHUẨN GIỚI TÍNH)]
 - Bạn có thể tạo dàn nhân vật hoàn toàn mới trong mảng "characters" (hoặc dùng lại nhân vật gợi ý bên dưới).
 - BẮT BUỘC ghi "gender": "male" hoặc "female" và "voiceId": "auto" để hệ thống tự gán giọng TTS chuẩn giới tính.
 - Nhân vật gợi ý hiện có:
 ${existingCharacters}
+- rigStyle hợp lệ (phong cách hoạt hình nhân vật): ${formatEnumInline(CHARACTER_STYLE_LABELS)} | stickerOutline: true/false (viền trắng cắt Sticker)
 - ageGroup hợp lệ: ${formatEnumInline(AGE_GROUP_LABELS)}
 - hairStyle hợp lệ: ${formatEnumInline(HAIR_STYLE_LABELS)}
 - facialHair hợp lệ: ${formatEnumInline(FACIAL_HAIR_LABELS)}
@@ -709,7 +788,7 @@ ${existingCharacters}
 - accessory hợp lệ: ${formatEnumInline(ACCESSORY_LABELS)}
 
 [3. BỐI CẢNH — DÙNG SẴN HOẶC TỰ TẠO TRONG MẢNG "backgrounds" (HỖ TRỢ NỀN VŨ TRỤ "space")]
-- 9 mã bối cảnh sẵn: ${BACKGROUND_MANIFEST.map((b) => `"${b.id}"`).join(', ')}
+- ${BACKGROUND_MANIFEST.length} mã bối cảnh sẵn: ${BACKGROUND_MANIFEST.map((b) => `"${b.id}"`).join(', ')}
 - Hoặc khai báo bối cảnh mới trong "backgrounds": [{ id, label, style, skyTop, skyBottom, wall, floor, accent, timeOfDay, subtitle }]
 - style hợp lệ: ${formatEnumInline(CUSTOM_BG_STYLE_LABELS)}
 - timeOfDay hợp lệ: "day", "sunset", "night"
@@ -724,7 +803,7 @@ ${existingCharacters}
 
 [5. CHUYỂN ĐỘNG NÂNG CAO & ĐỒ HỌA]
 - Chuyển động vật thể/động vật/hành tinh (props[].motion): ${formatEnumInline(PROP_MOTION_LABELS)}
-  (Tham số nâng cao: speed, selfSpin, loop, facing, rotationDeg, toX, toY, orbitCenterX, orbitCenterY, orbitRadiusX, orbitRadiusY, orbitStartDeg, arcHeight, startAtMs, durationMs)
+  (Tham số nâng cao: speed, selfSpin, loop, facing, rotationDeg, glow, glowColor, stickerOutline, toX, toY, orbitCenterX, orbitCenterY, orbitRadiusX, orbitRadiusY, orbitStartDeg, arcHeight, startAtMs, durationMs)
 - Chuyển động nhân vật (characters[].motion): ${formatEnumInline(CHARACTER_MOTION_LABELS)}
   (Tham số: x, y, scale, speed, toSlot, toX, toY, startAtMs, durationMs)
 - Tư thế (pose): ${formatEnumInline(POSE_LABELS)}
@@ -1048,11 +1127,19 @@ export function parseAndValidateScriptJson(rawText: string, project: Project): S
     (script.customObjects?.length ?? 0) +
     script.shots.reduce((sum, s) => sum + s.props.filter((p) => Boolean(p.customObject)).length, 0);
 
+  const finalCharacters = Array.from(finalCharMap.values());
+  const sceneWarnings = validateSceneLogic(script, finalCharacters, {
+    enhanced: styleResolution.config.sceneQuality === 'enhanced',
+  });
+  for (const sw of sceneWarnings.slice(0, 8)) {
+    warnings.push(`${sw.message} (${sw.suggestion})`);
+  }
+
   return {
     ok: true,
     script,
     style: styleResolution.config,
-    characters: Array.from(finalCharMap.values()),
+    characters: finalCharacters,
     createdCharacterIds,
     customBackgroundCount,
     customObjectCount,

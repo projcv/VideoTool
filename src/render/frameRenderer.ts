@@ -1,8 +1,16 @@
-import { Application, Container } from 'pixi.js';
+import { Application, Container, Texture } from 'pixi.js';
 import { composeSceneOnStage, STAGE_H, STAGE_W, type ComposeResult, type ComposeSceneOptions } from '../scene/composer';
-import type { Character, Script, Timeline } from '../shared/schemas';
+import { getSceneReference } from '../scene/refs';
+import { ThreeStageRenderer, type ThreePropGlowLight } from '../scene/threeStageRenderer';
+import type { CameraAngle, Character, Script, ShotSize, Timeline } from '../shared/schemas';
 import { frameToMs, resolveStateAt } from '../shared/timeline';
 import { StyleResourceCache } from '../styles/cache';
+
+const SLOT_X_NORM: Record<'left' | 'center' | 'right', number> = {
+  left: 300 / STAGE_W,
+  center: 0.5,
+  right: 780 / STAGE_W,
+};
 
 export interface RendererDimensions {
   width: number;
@@ -16,7 +24,8 @@ export interface WebGlGpuInfo {
 }
 
 /**
- * Bộ kết xuất khung hình tất định dùng PixiJS v8 (tắt hoàn toàn Pixi ticker).
+ * Bộ kết xuất khung hình tất định dùng PixiJS v8 (tắt hoàn toàn Pixi ticker),
+ * tích hợp động cơ bối cảnh 3D Three.js cho chế độ chiều sâu nâng cao.
  * Cùng frameIndex và dữ liệu đầu vào luôn cho ra đúng một ảnh RGBA byte-for-byte.
  */
 export class DeterministicFrameRenderer {
@@ -26,6 +35,11 @@ export class DeterministicFrameRenderer {
   private readbackCtx: CanvasRenderingContext2D | null = null;
   private dims: RendererDimensions = { width: STAGE_W, height: STAGE_H };
   private readonly styleCache = new StyleResourceCache(32);
+
+  private threeStage: ThreeStageRenderer | null = null;
+  private threeStageInitAttempted = false;
+  private threeBgTex: Texture | null = null;
+  private threeFgTex: Texture | null = null;
 
   async init(dims: RendererDimensions): Promise<HTMLCanvasElement> {
     this.dims = dims;
@@ -100,6 +114,18 @@ export class DeterministicFrameRenderer {
     }
   }
 
+  private ensureThreeStageReady(): boolean {
+    if (this.threeStage?.isReady()) return true;
+    if (this.threeStageInitAttempted || typeof document === 'undefined') return false;
+    this.threeStageInitAttempted = true;
+    const stage3d = new ThreeStageRenderer();
+    if (stage3d.init(this.dims.width, this.dims.height)) {
+      this.threeStage = stage3d;
+      return true;
+    }
+    return false;
+  }
+
   /** Kết xuất chính xác theo thời điểm tuyệt đối timeMs */
   renderAtTime(
     timeMs: number,
@@ -112,11 +138,96 @@ export class DeterministicFrameRenderer {
     const state = resolveStateAt(timeline, script, characters, timeMs);
     if (!state) return null;
 
+    let threeBackdropTexture = options.threeBackdropTexture ?? null;
+    let threeForegroundTexture = options.threeForegroundTexture ?? null;
+
+    // Khi bật chế độ chiều sâu nâng cao (enhanced) và không dùng ảnh ngoài, kết xuất không gian 3D thật bằng Three.js
+    if (
+      options.sceneQuality === 'enhanced' &&
+      !state.shot.externalBackground &&
+      !threeBackdropTexture &&
+      this.ensureThreeStageReady() &&
+      this.threeStage
+    ) {
+      const sceneRef = getSceneReference(state.shot.backgroundId, state.customBackground);
+      const autoDecision = options.autoDirectByShotId?.get(state.shot.id);
+      const cameraAngle: CameraAngle = state.shot.cameraAngle ?? autoDecision?.cameraAngle ?? 'eye-level';
+      const shotSize: ShotSize = state.shot.shotSize ?? autoDecision?.shotSize ?? 'wide';
+      const effectiveCameraMove =
+        state.shot.camera !== 'static' ? state.shot.camera : (autoDecision?.cameraMove ?? state.camera);
+      const timeOfDay = state.shot.timeOfDay ?? state.customBackground?.timeOfDay ?? sceneRef.defaultTimeOfDay;
+
+      // Bàn gỗ 3D tiền cảnh tự động xuất hiện ở xưởng phát minh khi khung hình trung/cận cảnh
+      const includeForegroundDesk =
+        state.shot.backgroundId === 'inventor-workshop' &&
+        !state.customBackground &&
+        (shotSize === 'medium' || shotSize === 'close-up');
+
+      const speakingChar = state.characters.find((c) => c.isSpeaking) ?? state.characters[0];
+      const focusXNorm = speakingChar
+        ? speakingChar.placement.x !== undefined
+          ? Math.max(0.1, Math.min(0.9, speakingChar.placement.x / STAGE_W))
+          : SLOT_X_NORM[speakingChar.placement.slot]
+        : 0.5;
+
+      const glowLights: ThreePropGlowLight[] = [];
+      for (const prop of state.shot.props) {
+        if (!prop.glow) continue;
+        glowLights.push({
+          xNorm: Math.max(0.05, Math.min(0.95, prop.x / STAGE_W)),
+          yNorm: Math.max(0.05, Math.min(0.95, prop.y / STAGE_H)),
+          colorHex: prop.glowColor ?? prop.color ?? '#38BDF8',
+          intensity: 1.25,
+        });
+        if (glowLights.length >= 2) break;
+      }
+
+      const stageOut = this.threeStage.renderStage({
+        backgroundId: state.shot.backgroundId,
+        customBackground: state.customBackground,
+        timeOfDay,
+        cameraAngle,
+        shotSize,
+        cameraMove: effectiveCameraMove,
+        shotProgress: state.shotProgress,
+        shotLocalTimeMs: state.shotLocalTimeMs,
+        timeMs: state.timeMs,
+        seed: options.seed,
+        shotId: state.shot.id,
+        focusXNorm,
+        includeForegroundDesk,
+        glowLights,
+      });
+
+      if (stageOut) {
+        if (!this.threeBgTex) {
+          this.threeBgTex = Texture.from(stageOut.bgCanvas);
+        } else {
+          this.threeBgTex.source.update();
+        }
+        threeBackdropTexture = this.threeBgTex;
+
+        if (stageOut.fgCanvas) {
+          if (!this.threeFgTex) {
+            this.threeFgTex = Texture.from(stageOut.fgCanvas);
+          } else {
+            this.threeFgTex.source.update();
+          }
+          threeForegroundTexture = this.threeFgTex;
+        } else {
+          threeForegroundTexture = null;
+        }
+      }
+    }
+
     const result = composeSceneOnStage(this.logicalStage, state, {
       ...options,
+      renderer: options.renderer ?? this.app.renderer,
       viewportWidth: options.viewportWidth ?? this.dims.width,
       viewportHeight: options.viewportHeight ?? this.dims.height,
       styleCache: options.styleCache ?? this.styleCache,
+      threeBackdropTexture,
+      threeForegroundTexture,
     });
     this.app.render();
     return result;
@@ -159,6 +270,19 @@ export class DeterministicFrameRenderer {
       this.styleCache.detachFiltersFromTree(this.logicalStage);
     }
     this.styleCache.dispose();
+    if (this.threeBgTex) {
+      this.threeBgTex.destroy(true);
+      this.threeBgTex = null;
+    }
+    if (this.threeFgTex) {
+      this.threeFgTex.destroy(true);
+      this.threeFgTex = null;
+    }
+    if (this.threeStage) {
+      this.threeStage.destroy();
+      this.threeStage = null;
+    }
+    this.threeStageInitAttempted = false;
     if (this.app) {
       this.app.destroy(true, { children: true });
       this.app = null;

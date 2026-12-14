@@ -6,6 +6,11 @@ export interface SinglePassFilterConfig {
   uniforms: Record<string, { value: number | Float32Array; type: 'f32' | 'vec2<f32>' | 'vec4<f32>' }>;
 }
 
+function sanitizeGlslAscii(source: string): string {
+  // WebGL Spec 6.20 forbids non-ASCII bytes anywhere in GLSL (including comments)
+  return source.replace(/[^\x09\x0A\x0D\x20-\x7E]/g, ' ');
+}
+
 /**
  * Tạo bộ lọc PixiJS v8 tùy biến 1-pass (0 dependency ngoài, tương thích WebGL1 & WebGL2).
  * Được lưu và tái sử dụng thông qua StyleResourceCache để giữ vững ngân sách 4GB VRAM (GTX 1650).
@@ -13,8 +18,10 @@ export interface SinglePassFilterConfig {
 export function createDeterministicGlFilter(config: SinglePassFilterConfig): Filter {
   const glProgram = GlProgram.from({
     vertex: defaultFilterVert,
-    fragment: config.fragment,
+    fragment: sanitizeGlslAscii(config.fragment),
     name: config.name,
+    preferredVertexPrecision: 'highp',
+    preferredFragmentPrecision: 'highp',
   });
 
   const uniformGroup = new UniformGroup(config.uniforms);

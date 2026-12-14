@@ -67,6 +67,11 @@ export const AccessorySchema = z.enum([
   'tie',
   'scarf',
   'red-scarf',
+  'bearskin-hat',
+  'crown',
+  'top-hat',
+  'goggles',
+  'spark-hair',
 ]);
 
 export const TopStyleSchema = z.enum([
@@ -77,6 +82,17 @@ export const TopStyleSchema = z.enum([
   'jacket',
   'ao-ba-ba',
   'ao-dai',
+  'royal-guard',
+  'inventor-vest',
+  'lab-coat',
+  'royal-cape',
+]);
+
+export const CharacterStyleSchema = z.enum([
+  'classic',
+  'stick-sticker',
+  'chibi',
+  'flat-minimal',
 ]);
 
 export const BottomStyleSchema = z.enum([
@@ -110,7 +126,32 @@ export const CameraMoveSchema = z.enum([
   'drift',
   'push-in',
   'whip-pan',
+  'pull-out',
+  'follow',
 ]);
+
+export const SceneQualitySchema = z.enum(['standard', 'enhanced']);
+
+export const CameraAngleSchema = z.enum(['eye-level', 'low-angle', 'high-angle', 'top-down']);
+
+export const ShotSizeSchema = z.enum(['establishing', 'wide', 'medium', 'close-up']);
+
+export const TimeOfDaySchema = z.enum(['day', 'sunset', 'night']);
+
+export const PropScaleModeSchema = z.enum(['legacy', 'world', 'handheld', 'tabletop', 'overlay']);
+
+export const StandAtSchema = z.object({
+  x: z.number().min(0).max(1),
+  depth: z.number().min(0).max(1),
+});
+
+export const ExternalBackgroundSchema = z.object({
+  imagePath: z.string().min(1).max(300),
+  horizonY: z.number().min(200).max(1500).default(973),
+  pxPerMeter: z.number().min(60).max(900).default(300),
+  parallaxStrength: z.number().min(0).max(1).default(0.35),
+  licenseNote: z.string().max(240).optional(),
+});
 
 export const TransitionSchema = z.enum([
   'cut',
@@ -200,6 +241,8 @@ export const ProjectStyleConfigSchema = z.object({
   }),
   sfx: z.boolean().default(false),
   paletteHarmony: z.enum(['inherit-primary', 'per-look']).default('inherit-primary'),
+  sceneQuality: SceneQualitySchema.default('standard'),
+  autoDirect: z.boolean().default(false),
 });
 
 export const DEFAULT_PROJECT_STYLE: z.infer<typeof ProjectStyleConfigSchema> =
@@ -260,6 +303,8 @@ export const CharacterSchema = z.object({
   id: KebabIdSchema,
   name: z.string().min(1).max(60),
   seed: z.number().int().min(1),
+  rigStyle: CharacterStyleSchema.default('classic'),
+  stickerOutline: z.boolean().optional(),
   gender: GenderSchema.default('male'),
   ageGroup: AgeGroupSchema.default('adult'),
   voiceId: z.string().min(1).max(80).default('auto'),
@@ -310,6 +355,7 @@ export const ShotCharacterPlacementSchema = z.object({
   speed: z.number().min(0.2).max(4).optional(),
   startAtMs: z.number().int().min(0).max(60000).default(0),
   durationMs: z.number().int().min(200).max(30000).optional(),
+  standAt: StandAtSchema.optional(),
 });
 
 export const PropMotionSchema = z.enum([
@@ -415,6 +461,12 @@ export const ShotPropPlacementSchema = z.object({
   arcHeight: z.number().min(20).max(700).optional(),
   startAtMs: z.number().int().min(0).max(60000).default(0),
   durationMs: z.number().int().min(200).max(30000).optional(),
+  scaleMode: PropScaleModeSchema.optional(),
+  realSizeM: z.number().min(0.05).max(50).optional(),
+  standAt: StandAtSchema.optional(),
+  glow: z.boolean().optional(),
+  glowColor: z.string().regex(HEX_COLOR_REGEX).optional(),
+  stickerOutline: z.boolean().optional(),
 });
 
 export const ExplainerTypeSchema = z.enum(['counter', 'bar-chart', 'flow-steps', 'compare']);
@@ -450,6 +502,12 @@ export const ShotSchema = z.object({
   weather: WeatherFxSchema.optional(),
   sfx: z.array(ShotSfxCueSchema).max(8).optional(),
   showSpeechBubble: z.boolean().optional(),
+  // Trường mở rộng tùy chọn hệ bối cảnh, phối cảnh & góc máy (Enhanced Scene)
+  timeOfDay: TimeOfDaySchema.optional(),
+  cameraAngle: CameraAngleSchema.optional(),
+  shotSize: ShotSizeSchema.optional(),
+  cameraHeightM: z.number().min(0.3).max(12).optional(),
+  externalBackground: ExternalBackgroundSchema.optional(),
 });
 
 export const ScriptSchema = z.object({
@@ -497,9 +555,12 @@ export const SettingsSchema = z.object({
   captionsEnabled: z.boolean().default(true),
   captionStyle: CaptionStyleSchema.default('bold-outline'),
   showShotCodeHud: z.boolean().default(true),
+  exportShowShotCodeHud: z.boolean().default(false),
   exportPreset: z.enum(['final-1080p', 'draft-540p']).default('final-1080p'),
   crf: z.number().int().min(14).max(32).default(18),
   encoder: z.enum(['libx264', 'h264_nvenc', 'h264_videotoolbox', 'h264_qsv']).default('libx264'),
+  productionProfileId: z.string().default('general-shorts'),
+  ttsPronunciationMap: z.record(z.string(), z.string()).default({ Boong: 'Bong' }),
 });
 
 export const AudioLineMetaSchema = z.object({
@@ -626,6 +687,7 @@ export type AgeGroup = z.infer<typeof AgeGroupSchema>;
 export type CameraMove = z.infer<typeof CameraMoveSchema>;
 export type TransitionType = z.infer<typeof TransitionSchema>;
 export type CharacterSlot = z.infer<typeof CharacterSlotSchema>;
+export type CharacterStyle = z.infer<typeof CharacterStyleSchema>;
 export type Character = z.infer<typeof CharacterSchema>;
 export type Line = z.infer<typeof LineSchema>;
 export type Shot = z.infer<typeof ShotSchema>;
@@ -661,3 +723,10 @@ export type ProjectStyleConfig = z.infer<typeof ProjectStyleConfigSchema>;
 export type Claim = z.infer<typeof ClaimSchema>;
 export type ShotSfxCue = z.infer<typeof ShotSfxCueSchema>;
 export type CaptionStyle = z.infer<typeof CaptionStyleSchema>;
+export type SceneQuality = z.infer<typeof SceneQualitySchema>;
+export type CameraAngle = z.infer<typeof CameraAngleSchema>;
+export type ShotSize = z.infer<typeof ShotSizeSchema>;
+export type TimeOfDay = z.infer<typeof TimeOfDaySchema>;
+export type PropScaleMode = z.infer<typeof PropScaleModeSchema>;
+export type StandAt = z.infer<typeof StandAtSchema>;
+export type ExternalBackground = z.infer<typeof ExternalBackgroundSchema>;

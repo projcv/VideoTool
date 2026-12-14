@@ -1,0 +1,1123 @@
+{
+  "version": "3.2",
+  "meta": {
+    "topic": "Nếu Trái Đất đột ngột ngừng quay sẽ ra sao?",
+    "language": "vi",
+    "targetDurationMs": 92000,
+    "seed": 202608
+  },
+  "style": {
+    "primaryLook": "painted-depth",
+    "allowedLooks": [
+      "painted-depth",
+      "diagram-math"
+    ],
+    "maxLooks": 2,
+    "topicPack": "science-tech",
+    "storyFormula": "myth-vs-fact",
+    "camera": "camera-dynamic-basic",
+    "caption": "caption-karaoke",
+    "music": {
+      "pack": "music-dramatic-tension",
+      "volume": 0.18,
+      "seed": 2026
+    },
+    "sfx": true,
+    "paletteHarmony": "inherit-primary",
+    "sceneQuality": "enhanced",
+    "autoDirect": true
+  },
+  "claims": [
+    {
+      "text": "Vận tốc tự quay tại đường xích đạo của Trái Đất khoảng 1.670 km/h",
+      "source": "NASA Earth Fact Sheet",
+      "verified": true
+    },
+    {
+      "text": "Tốc độ tự quay của Trái Đất chậm đi khoảng 1,7 mili-giây mỗi thế kỷ do lực thủy triều của Mặt Trăng",
+      "source": "NASA / IERS",
+      "verified": true
+    }
+  ],
+  "customBackgrounds": [
+    {
+      "id": "vu-tru-trai-dat",
+      "label": "Quỹ đạo Trái Đất trong vũ trụ",
+      "style": "space",
+      "skyTop": "#020617",
+      "skyBottom": "#0F172A",
+      "wall": "#1E1B4B",
+      "floor": "#020617",
+      "accent": "#38BDF8",
+      "timeOfDay": "night",
+      "subtitle": "HỆ MẶT TRỜI"
+    },
+    {
+      "id": "dai-duong-song-than",
+      "label": "Đại dương nổi siêu sóng thần",
+      "style": "nature",
+      "skyTop": "#7C2D12",
+      "skyBottom": "#FB923C",
+      "wall": "#0E7490",
+      "floor": "#083344",
+      "accent": "#38BDF8",
+      "timeOfDay": "sunset",
+      "subtitle": "SIÊU SÓNG THẦN"
+    },
+    {
+      "id": "vung-chang-vang",
+      "label": "Vành đai chạng vạng ôn hòa",
+      "style": "nature",
+      "skyTop": "#1E3A8A",
+      "skyBottom": "#F59E0B",
+      "wall": "#334155",
+      "floor": "#475569",
+      "accent": "#FBBF24",
+      "timeOfDay": "sunset",
+      "subtitle": "VÙNG CHẠNG VẠNG"
+    }
+  ],
+  "customObjects": [
+    {
+      "id": "luong-gio-sieu-thanh",
+      "label": "Gió siêu thanh",
+      "kind": "composite",
+      "primaryColor": "#E0F2FE",
+      "parts": [
+        {
+          "shape": "line",
+          "x": 0,
+          "y": -22,
+          "points": [
+            -90,
+            0,
+            90,
+            0
+          ],
+          "stroke": "#E0F2FE",
+          "strokeWidth": 8,
+          "partMotion": "pulse"
+        },
+        {
+          "shape": "line",
+          "x": 18,
+          "y": 0,
+          "points": [
+            -110,
+            0,
+            110,
+            0
+          ],
+          "stroke": "#38BDF8",
+          "strokeWidth": 10,
+          "partMotion": "pulse"
+        },
+        {
+          "shape": "line",
+          "x": -12,
+          "y": 24,
+          "points": [
+            -85,
+            0,
+            85,
+            0
+          ],
+          "stroke": "#BAE6FD",
+          "strokeWidth": 7,
+          "partMotion": "pulse"
+        }
+      ]
+    },
+    {
+      "id": "song-than-khong-lo",
+      "label": "Sóng thần khổng lồ",
+      "kind": "composite",
+      "primaryColor": "#0284C7",
+      "parts": [
+        {
+          "shape": "roundRect",
+          "x": 0,
+          "y": 30,
+          "width": 220,
+          "height": 110,
+          "cornerRadius": 36,
+          "fill": "#0369A1",
+          "stroke": "#0F172A",
+          "strokeWidth": 4
+        },
+        {
+          "shape": "ellipse",
+          "x": -20,
+          "y": -15,
+          "radiusX": 115,
+          "radiusY": 48,
+          "fill": "#0EA5E9",
+          "stroke": "#E0F2FE",
+          "strokeWidth": 5,
+          "partMotion": "pulse"
+        },
+        {
+          "shape": "circle",
+          "x": 55,
+          "y": -32,
+          "radius": 22,
+          "fill": "#F0F9FF",
+          "partMotion": "pulse"
+        }
+      ]
+    },
+    {
+      "id": "la-chan-tu-truong",
+      "label": "Lá chắn từ trường",
+      "kind": "composite",
+      "primaryColor": "#38BDF8",
+      "parts": [
+        {
+          "shape": "ring",
+          "x": 0,
+          "y": 0,
+          "radius": 96,
+          "innerRadius": 82,
+          "fill": "#38BDF8",
+          "alpha": 0.65,
+          "partMotion": "pulse"
+        },
+        {
+          "shape": "ring",
+          "x": 0,
+          "y": 0,
+          "radius": 66,
+          "innerRadius": 56,
+          "fill": "#818CF8",
+          "alpha": 0.75,
+          "partMotion": "spin"
+        },
+        {
+          "shape": "star",
+          "x": 0,
+          "y": 0,
+          "radius": 22,
+          "fill": "#FACC15",
+          "partMotion": "pulse"
+        }
+      ]
+    }
+  ],
+  "shots": [
+    {
+      "id": "SH001",
+      "title": "Cú phanh gấp của cả hành tinh",
+      "backgroundId": "vu-tru-trai-dat",
+      "characters": [],
+      "props": [
+        {
+          "propId": "sun",
+          "layer": "mid",
+          "x": 860,
+          "y": 420,
+          "scale": 1.25,
+          "motion": "pulse",
+          "startAtMs": 0,
+          "scaleMode": "overlay",
+          "glow": true,
+          "glowColor": "#FACC15"
+        },
+        {
+          "propId": "earth",
+          "layer": "mid",
+          "x": 540,
+          "y": 920,
+          "scale": 1.9,
+          "motion": "float",
+          "selfSpin": true,
+          "startAtMs": 0,
+          "scaleMode": "overlay",
+          "glow": true,
+          "glowColor": "#38BDF8"
+        },
+        {
+          "propId": "moon",
+          "layer": "foreground",
+          "x": 540,
+          "y": 920,
+          "scale": 0.85,
+          "motion": "orbit",
+          "speed": 1.1,
+          "orbitCenterX": 540,
+          "orbitCenterY": 920,
+          "orbitRadiusX": 310,
+          "orbitRadiusY": 130,
+          "startAtMs": 0,
+          "scaleMode": "overlay"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "anh-khoa",
+          "text": "Chuyện gì xảy ra nếu ngay giây này Trái Đất đột ngột ngừng quay?",
+          "emotion": "surprised",
+          "pose": "talk"
+        }
+      ],
+      "camera": "zoom-in",
+      "transition": "fade",
+      "sceneType": "story",
+      "sfx": [
+        {
+          "cue": "whoosh-fast",
+          "atMs": 0,
+          "volume": 0.7
+        }
+      ],
+      "timeOfDay": "night",
+      "cameraAngle": "eye-level",
+      "shotSize": "establishing"
+    },
+    {
+      "id": "SH002",
+      "title": "Chúng ta đang quay nhanh hơn máy bay",
+      "backgroundId": "street",
+      "characters": [
+        {
+          "characterId": "anh-khoa",
+          "slot": "left",
+          "facing": "right",
+          "initialPose": "point",
+          "initialEmotion": "thinking",
+          "scale": 1,
+          "motion": "none",
+          "startAtMs": 0
+        },
+        {
+          "characterId": "chi-nguyet",
+          "slot": "right",
+          "facing": "left",
+          "initialPose": "idle",
+          "initialEmotion": "surprised",
+          "scale": 1,
+          "motion": "none",
+          "startAtMs": 0
+        }
+      ],
+      "props": [
+        {
+          "propId": "earth",
+          "label": "1.670 km/h",
+          "layer": "foreground",
+          "x": 540,
+          "y": 640,
+          "scale": 0.95,
+          "motion": "float",
+          "selfSpin": true,
+          "startAtMs": 0,
+          "scaleMode": "overlay",
+          "stickerOutline": true
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "anh-khoa",
+          "text": "Tại xích đạo, Trái Đất đang xoay 1.670 km mỗi giờ.",
+          "emotion": "thinking",
+          "pose": "point"
+        },
+        {
+          "speaker": "chi-nguyet",
+          "text": "Nhanh hơn cả máy bay phản lực luôn sao?",
+          "emotion": "surprised",
+          "pose": "talk"
+        }
+      ],
+      "camera": "drift",
+      "transition": "fade",
+      "sceneType": "story",
+      "timeOfDay": "day",
+      "cameraAngle": "eye-level",
+      "shotSize": "wide"
+    },
+    {
+      "id": "SH003",
+      "title": "So sánh tốc độ quay Trái Đất",
+      "backgroundId": "studio-board",
+      "characters": [],
+      "props": [
+        {
+          "propId": "airplane",
+          "layer": "foreground",
+          "x": 180,
+          "y": 1320,
+          "scale": 1,
+          "motion": "fly",
+          "loop": true,
+          "toX": 920,
+          "toY": 1240,
+          "startAtMs": 0,
+          "scaleMode": "overlay",
+          "stickerOutline": true
+        }
+      ],
+      "explainer": {
+        "type": "compare",
+        "title": "Tốc độ tại xích đạo (km/h)",
+        "unit": "km/h",
+        "items": [
+          {
+            "label": "Trái Đất tự quay",
+            "value": 1670,
+            "color": "#38BDF8"
+          },
+          {
+            "label": "Máy bay chở khách",
+            "value": 900,
+            "color": "#F59E0B"
+          },
+          {
+            "label": "Siêu bão cấp 17",
+            "value": 220,
+            "color": "#EF4444"
+          }
+        ]
+      },
+      "lines": [
+        {
+          "speaker": "anh-khoa",
+          "text": "Đúng vậy! Nhanh gần gấp đôi máy bay và gấp bảy lần siêu bão mạnh nhất.",
+          "emotion": "neutral",
+          "pose": "talk"
+        }
+      ],
+      "camera": "push-in",
+      "transition": "paper-wipe",
+      "look": "diagram-math",
+      "sceneType": "data",
+      "sfx": [
+        {
+          "cue": "pop",
+          "atMs": 200,
+          "volume": 0.7
+        }
+      ],
+      "timeOfDay": "night",
+      "cameraAngle": "eye-level",
+      "shotSize": "medium"
+    },
+    {
+      "id": "SH004",
+      "title": "Cú hất quán tính về hướng Đông",
+      "backgroundId": "street",
+      "characters": [
+        {
+          "characterId": "anh-khoa",
+          "slot": "left",
+          "facing": "right",
+          "initialPose": "shrug",
+          "initialEmotion": "surprised",
+          "scale": 1,
+          "motion": "none",
+          "startAtMs": 0
+        },
+        {
+          "characterId": "chi-nguyet",
+          "slot": "right",
+          "facing": "left",
+          "initialPose": "shrug",
+          "initialEmotion": "worried",
+          "scale": 1,
+          "motion": "none",
+          "startAtMs": 0
+        }
+      ],
+      "props": [
+        {
+          "propId": "luong-gio-sieu-thanh",
+          "layer": "foreground",
+          "x": 120,
+          "y": 820,
+          "scale": 1.25,
+          "motion": "fly",
+          "speed": 2.2,
+          "loop": true,
+          "toX": 1020,
+          "toY": 780,
+          "startAtMs": 0,
+          "scaleMode": "overlay"
+        },
+        {
+          "propId": "arrow-right",
+          "label": "HƯỚNG ĐÔNG",
+          "layer": "foreground",
+          "x": 540,
+          "y": 620,
+          "scale": 1.15,
+          "motion": "pulse",
+          "startAtMs": 0,
+          "scaleMode": "overlay",
+          "stickerOutline": true
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "anh-khoa",
+          "text": "Nếu vỏ hành tinh phanh gấp, quán tính sẽ hất tung mọi thứ bay vọt về phía Đông!",
+          "emotion": "surprised",
+          "pose": "point"
+        }
+      ],
+      "camera": "shake",
+      "transition": "whip-pan",
+      "sceneType": "story",
+      "weather": "leaves",
+      "sfx": [
+        {
+          "cue": "swoosh",
+          "atMs": 0,
+          "volume": 0.85
+        }
+      ],
+      "timeOfDay": "day",
+      "cameraAngle": "low-angle",
+      "shotSize": "medium"
+    },
+    {
+      "id": "SH005",
+      "title": "Bầu khí quyển biến thành bão siêu thanh",
+      "backgroundId": "pho-co",
+      "characters": [
+        {
+          "characterId": "chi-nguyet",
+          "slot": "center",
+          "facing": "right",
+          "initialPose": "talk",
+          "initialEmotion": "worried",
+          "scale": 1,
+          "motion": "none",
+          "startAtMs": 0
+        }
+      ],
+      "props": [
+        {
+          "propId": "luong-gio-sieu-thanh",
+          "layer": "foreground",
+          "x": 80,
+          "y": 740,
+          "scale": 1.4,
+          "motion": "fly",
+          "speed": 2.6,
+          "loop": true,
+          "toX": 1000,
+          "toY": 700,
+          "startAtMs": 0,
+          "scaleMode": "overlay"
+        },
+        {
+          "propId": "cloud",
+          "layer": "mid",
+          "x": 220,
+          "y": 520,
+          "scale": 1.2,
+          "motion": "move-to",
+          "loop": true,
+          "toX": 900,
+          "toY": 500,
+          "startAtMs": 0,
+          "scaleMode": "overlay"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "chi-nguyet",
+          "text": "Khí quyển vẫn lao theo quán tính, tạo cơn gió siêu thanh cuốn phăng nhà cửa.",
+          "emotion": "worried",
+          "pose": "talk"
+        }
+      ],
+      "camera": "pan-right",
+      "transition": "whip-pan",
+      "sceneType": "story",
+      "weather": "rain",
+      "sfx": [
+        {
+          "cue": "whoosh-fast",
+          "atMs": 100,
+          "volume": 0.75
+        }
+      ],
+      "timeOfDay": "sunset",
+      "cameraAngle": "low-angle",
+      "shotSize": "close-up"
+    },
+    {
+      "id": "SH006",
+      "title": "Siêu sóng thần quét qua các lục địa",
+      "backgroundId": "dai-duong-song-than",
+      "characters": [],
+      "props": [
+        {
+          "propId": "song-than-khong-lo",
+          "layer": "foreground",
+          "x": 240,
+          "y": 1120,
+          "scale": 1.5,
+          "motion": "move-to",
+          "speed": 1.3,
+          "loop": true,
+          "toX": 840,
+          "toY": 1080,
+          "startAtMs": 0,
+          "scaleMode": "overlay"
+        },
+        {
+          "propId": "water-drop",
+          "layer": "mid",
+          "x": 540,
+          "y": 760,
+          "scale": 1.1,
+          "motion": "bounce",
+          "startAtMs": 0,
+          "scaleMode": "overlay"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "anh-khoa",
+          "text": "Nước đại dương tràn lên đất liền, tạo những bức tường sóng thần cao hàng trăm mét.",
+          "emotion": "worried",
+          "pose": "talk"
+        }
+      ],
+      "camera": "pull-out",
+      "transition": "fade",
+      "sceneType": "story",
+      "weather": "rain",
+      "sfx": [
+        {
+          "cue": "swoosh",
+          "atMs": 0,
+          "volume": 0.8
+        }
+      ],
+      "timeOfDay": "sunset",
+      "cameraAngle": "high-angle",
+      "shotSize": "establishing"
+    },
+    {
+      "id": "SH007",
+      "title": "Bản đồ Trái Đất thay đổi hoàn toàn",
+      "backgroundId": "studio-board",
+      "characters": [],
+      "props": [
+        {
+          "propId": "earth",
+          "layer": "foreground",
+          "x": 540,
+          "y": 1360,
+          "scale": 1.2,
+          "motion": "float",
+          "selfSpin": false,
+          "startAtMs": 0,
+          "scaleMode": "overlay",
+          "glow": true,
+          "glowColor": "#0EA5E9"
+        }
+      ],
+      "explainer": {
+        "type": "flow-steps",
+        "title": "Khi mất lực ly tâm",
+        "unit": "",
+        "items": [
+          {
+            "label": "1. Nước rút khỏi xích đạo",
+            "value": 1,
+            "color": "#38BDF8"
+          },
+          {
+            "label": "2. Dồn về 2 đại dương cực",
+            "value": 2,
+            "color": "#0EA5E9"
+          },
+          {
+            "label": "3. Lộ siêu lục địa ở giữa",
+            "value": 3,
+            "color": "#F59E0B"
+          }
+        ]
+      },
+      "lines": [
+        {
+          "speaker": "anh-khoa",
+          "text": "Mất lực ly tâm, nước biển dồn hết về hai cực, lộ ra siêu lục địa quanh xích đạo.",
+          "emotion": "thinking",
+          "pose": "talk"
+        }
+      ],
+      "camera": "zoom-in",
+      "transition": "slide",
+      "look": "diagram-math",
+      "sceneType": "explainer",
+      "sfx": [
+        {
+          "cue": "click",
+          "atMs": 150,
+          "volume": 0.7
+        }
+      ],
+      "timeOfDay": "night",
+      "cameraAngle": "top-down",
+      "shotSize": "wide"
+    },
+    {
+      "id": "SH008",
+      "title": "Một ngày dài bằng cả một năm",
+      "backgroundId": "vu-tru-trai-dat",
+      "characters": [],
+      "props": [
+        {
+          "propId": "sun",
+          "layer": "mid",
+          "x": 230,
+          "y": 780,
+          "scale": 1.5,
+          "motion": "pulse",
+          "startAtMs": 0,
+          "scaleMode": "overlay",
+          "glow": true,
+          "glowColor": "#F59E0B"
+        },
+        {
+          "propId": "earth",
+          "layer": "mid",
+          "x": 740,
+          "y": 860,
+          "scale": 1.4,
+          "motion": "float",
+          "selfSpin": false,
+          "startAtMs": 0,
+          "scaleMode": "overlay"
+        },
+        {
+          "propId": "clock",
+          "label": "1 NGÀY = 1 NĂM",
+          "layer": "foreground",
+          "x": 540,
+          "y": 1300,
+          "scale": 1.15,
+          "motion": "pulse",
+          "startAtMs": 0,
+          "scaleMode": "overlay",
+          "stickerOutline": true
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "chi-nguyet",
+          "text": "Không tự quay nữa nghĩa là một ngày đêm sẽ kéo dài tròn đúng một năm.",
+          "emotion": "surprised",
+          "pose": "talk"
+        }
+      ],
+      "camera": "pan-left",
+      "transition": "fade",
+      "sceneType": "story",
+      "sfx": [
+        {
+          "cue": "chime",
+          "atMs": 0,
+          "volume": 0.65
+        }
+      ],
+      "timeOfDay": "night",
+      "cameraAngle": "eye-level",
+      "shotSize": "medium"
+    },
+    {
+      "id": "SH009",
+      "title": "Sáu tháng nắng cháy không tắt",
+      "backgroundId": "canh-dong-lua",
+      "characters": [
+        {
+          "characterId": "anh-khoa",
+          "slot": "left",
+          "facing": "right",
+          "initialPose": "think",
+          "initialEmotion": "worried",
+          "scale": 1,
+          "motion": "none",
+          "startAtMs": 0
+        },
+        {
+          "characterId": "chi-nguyet",
+          "slot": "right",
+          "facing": "left",
+          "initialPose": "idle",
+          "initialEmotion": "sad",
+          "scale": 1,
+          "motion": "none",
+          "startAtMs": 0
+        }
+      ],
+      "props": [
+        {
+          "propId": "sun",
+          "label": "6 THÁNG NẮNG",
+          "layer": "foreground",
+          "x": 540,
+          "y": 540,
+          "scale": 1.25,
+          "motion": "pulse",
+          "startAtMs": 0,
+          "scaleMode": "overlay",
+          "glow": true,
+          "glowColor": "#F97316"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "anh-khoa",
+          "text": "Nửa hướng về Mặt Trời bị thiêu đốt sáu tháng liền, biến đồng xanh thành sa mạc.",
+          "emotion": "worried",
+          "pose": "talk"
+        }
+      ],
+      "camera": "drift",
+      "transition": "color-flash",
+      "sceneType": "story",
+      "weather": "sunbeams",
+      "timeOfDay": "sunset",
+      "cameraAngle": "low-angle",
+      "shotSize": "wide"
+    },
+    {
+      "id": "SH010",
+      "title": "Sáu tháng đêm đông đóng băng",
+      "backgroundId": "nha-cap-4",
+      "characters": [
+        {
+          "characterId": "anh-khoa",
+          "slot": "left",
+          "facing": "right",
+          "initialPose": "idle",
+          "initialEmotion": "worried",
+          "scale": 1,
+          "motion": "none",
+          "startAtMs": 0
+        },
+        {
+          "characterId": "chi-nguyet",
+          "slot": "right",
+          "facing": "left",
+          "initialPose": "talk",
+          "initialEmotion": "sad",
+          "scale": 1,
+          "motion": "none",
+          "startAtMs": 0
+        }
+      ],
+      "props": [
+        {
+          "propId": "moon",
+          "label": "6 THÁNG ĐÊM",
+          "layer": "foreground",
+          "x": 540,
+          "y": 560,
+          "scale": 1.1,
+          "motion": "float",
+          "startAtMs": 0,
+          "scaleMode": "overlay",
+          "glow": true,
+          "glowColor": "#93C5FD"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "chi-nguyet",
+          "text": "Còn nửa tối chìm trong sáu tháng mùa đông băng giá, lạnh sâu hàng chục độ âm.",
+          "emotion": "sad",
+          "pose": "talk"
+        }
+      ],
+      "camera": "zoom-in",
+      "transition": "fade",
+      "sceneType": "story",
+      "weather": "snow",
+      "timeOfDay": "night",
+      "cameraAngle": "eye-level",
+      "shotSize": "medium"
+    },
+    {
+      "id": "SH011",
+      "title": "Lá chắn từ trường dần suy yếu",
+      "backgroundId": "inventor-workshop",
+      "characters": [
+        {
+          "characterId": "anh-khoa",
+          "slot": "left",
+          "facing": "right",
+          "initialPose": "point",
+          "initialEmotion": "thinking",
+          "scale": 1,
+          "motion": "none",
+          "startAtMs": 0
+        }
+      ],
+      "props": [
+        {
+          "propId": "magnet",
+          "layer": "mid",
+          "x": 740,
+          "y": 900,
+          "scale": 1.15,
+          "motion": "float",
+          "startAtMs": 0,
+          "scaleMode": "overlay",
+          "glow": true,
+          "glowColor": "#38BDF8",
+          "stickerOutline": true
+        },
+        {
+          "propId": "la-chan-tu-truong",
+          "layer": "foreground",
+          "x": 740,
+          "y": 900,
+          "scale": 1.15,
+          "motion": "pulse",
+          "startAtMs": 0,
+          "scaleMode": "overlay"
+        },
+        {
+          "propId": "atom",
+          "layer": "mid",
+          "x": 780,
+          "y": 620,
+          "scale": 0.9,
+          "motion": "spin",
+          "startAtMs": 0,
+          "scaleMode": "overlay"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "anh-khoa",
+          "text": "Lõi sắt ngừng khuấy động khiến từ trường suy yếu, để bức xạ Mặt Trời tràn xuống.",
+          "emotion": "thinking",
+          "pose": "point"
+        }
+      ],
+      "camera": "push-in",
+      "transition": "slide",
+      "sceneType": "story",
+      "sfx": [
+        {
+          "cue": "pop",
+          "atMs": 120,
+          "volume": 0.7
+        }
+      ],
+      "timeOfDay": "night",
+      "cameraAngle": "high-angle",
+      "shotSize": "medium"
+    },
+    {
+      "id": "SH012",
+      "title": "Vành đai chạng vạng — nơi trú ẩn cuối cùng",
+      "backgroundId": "vung-chang-vang",
+      "characters": [
+        {
+          "characterId": "anh-khoa",
+          "slot": "left",
+          "facing": "right",
+          "initialPose": "point",
+          "initialEmotion": "neutral",
+          "scale": 1,
+          "motion": "none",
+          "startAtMs": 0
+        },
+        {
+          "characterId": "chi-nguyet",
+          "slot": "right",
+          "facing": "left",
+          "initialPose": "think",
+          "initialEmotion": "thinking",
+          "scale": 1,
+          "motion": "none",
+          "startAtMs": 0
+        }
+      ],
+      "props": [
+        {
+          "propId": "house-model",
+          "label": "KHU TRÚ ẨN",
+          "layer": "foreground",
+          "x": 540,
+          "y": 650,
+          "scale": 1,
+          "motion": "float",
+          "startAtMs": 0,
+          "scaleMode": "overlay",
+          "stickerOutline": true
+        },
+        {
+          "propId": "lightbulb",
+          "layer": "foreground",
+          "x": 780,
+          "y": 580,
+          "scale": 0.85,
+          "motion": "pulse",
+          "startAtMs": 0,
+          "scaleMode": "overlay",
+          "glow": true,
+          "glowColor": "#FACC15"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "chi-nguyet",
+          "text": "Con người chỉ sống được dọc vành đai hoàng hôn dịu mát rồi di cư theo Mặt Trời.",
+          "emotion": "thinking",
+          "pose": "talk"
+        }
+      ],
+      "camera": "pan-right",
+      "transition": "fade",
+      "sceneType": "story",
+      "sfx": [
+        {
+          "cue": "ding",
+          "atMs": 150,
+          "volume": 0.7
+        }
+      ],
+      "timeOfDay": "sunset",
+      "cameraAngle": "eye-level",
+      "shotSize": "wide"
+    },
+    {
+      "id": "SH013",
+      "title": "Tin vui: Trái Đất không thể phanh gấp",
+      "backgroundId": "studio-board",
+      "characters": [],
+      "props": [
+        {
+          "propId": "clock",
+          "layer": "foreground",
+          "x": 250,
+          "y": 1340,
+          "scale": 0.95,
+          "motion": "float",
+          "startAtMs": 0,
+          "scaleMode": "overlay"
+        },
+        {
+          "propId": "earth",
+          "layer": "foreground",
+          "x": 820,
+          "y": 1340,
+          "scale": 1.05,
+          "motion": "float",
+          "selfSpin": true,
+          "startAtMs": 0,
+          "scaleMode": "overlay"
+        }
+      ],
+      "explainer": {
+        "type": "counter",
+        "title": "Mức chậm lại thực tế của Trái Đất",
+        "unit": "",
+        "items": [
+          {
+            "label": "Chậm mỗi thế kỷ (mili-giây)",
+            "value": 1.7,
+            "color": "#22C55E"
+          },
+          {
+            "label": "Triệu năm để ngày dài thêm 1 giờ",
+            "value": 140,
+            "color": "#38BDF8"
+          }
+        ]
+      },
+      "lines": [
+        {
+          "speaker": "anh-khoa",
+          "text": "Nhưng yên tâm! Trái Đất chỉ chậm 1,7 mili-giây mỗi thế kỷ, hàng tỷ năm nữa mới dừng.",
+          "emotion": "happy",
+          "pose": "talk"
+        }
+      ],
+      "camera": "zoom-out",
+      "transition": "paper-wipe",
+      "look": "diagram-math",
+      "sceneType": "data",
+      "sfx": [
+        {
+          "cue": "chime",
+          "atMs": 100,
+          "volume": 0.7
+        }
+      ],
+      "timeOfDay": "night",
+      "cameraAngle": "eye-level",
+      "shotSize": "medium"
+    },
+    {
+      "id": "SH014",
+      "title": "Câu hỏi kết thúc tương tác",
+      "backgroundId": "cafe",
+      "characters": [
+        {
+          "characterId": "anh-khoa",
+          "slot": "left",
+          "facing": "right",
+          "initialPose": "talk",
+          "initialEmotion": "happy",
+          "scale": 1,
+          "motion": "none",
+          "startAtMs": 0
+        },
+        {
+          "characterId": "chi-nguyet",
+          "slot": "right",
+          "facing": "left",
+          "initialPose": "point",
+          "initialEmotion": "happy",
+          "scale": 1,
+          "motion": "none",
+          "startAtMs": 0
+        }
+      ],
+      "props": [
+        {
+          "propId": "coffee-cup",
+          "layer": "foreground",
+          "x": 540,
+          "y": 640,
+          "scale": 0.95,
+          "motion": "float",
+          "startAtMs": 0,
+          "scaleMode": "overlay",
+          "stickerOutline": true
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "chi-nguyet",
+          "text": "Bạn chọn sống ở nửa 6 tháng nắng hay 6 tháng đêm? Bình luận ngay bên dưới nhé!",
+          "emotion": "happy",
+          "pose": "point"
+        }
+      ],
+      "camera": "pull-out",
+      "transition": "fade",
+      "sceneType": "story",
+      "sfx": [
+        {
+          "cue": "ding",
+          "atMs": 0,
+          "volume": 0.7
+        }
+      ],
+      "timeOfDay": "day",
+      "cameraAngle": "eye-level",
+      "shotSize": "close-up"
+    }
+  ]
+}

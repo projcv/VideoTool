@@ -10,6 +10,11 @@ export interface KaraokeCaptionParams {
   safeBottom: number;
 }
 
+export interface KaraokePageSlice {
+  startIdx: number;
+  endIdx: number; // exclusive
+}
+
 interface MeasuredWord {
   word: TimelineWord;
   width: number;
@@ -18,41 +23,141 @@ interface MeasuredWord {
   isSpoken: boolean;
 }
 
+const VI_TRAILING_CONNECTORS = new Set([
+  'và',
+  'của',
+  'là',
+  'với',
+  'nhưng',
+  'để',
+  'tại',
+  'trong',
+  'hoặc',
+  'thì',
+  'mà',
+  'về',
+  'khi',
+  'nếu',
+  'cho',
+  'từ',
+  'đến',
+  'bằng',
+  'vì',
+  'như',
+  'rằng',
+  'còn',
+]);
+
+function normalizeViToken(token: string): string {
+  return token
+    .trim()
+    .toLowerCase()
+    .replace(/^[.,!?;:…"'()[\]]+|[.,!?;:…"'()[\]]+$/g, '');
+}
+
 /**
- * Dựng phụ đề Karaoke tiếng Việt đồng bộ từng từ nằm chắc chắn bên trên vùng an toàn 20% đáy.
- * Hiển thị theo cửa sổ tối đa 2 dòng ngắn (<= 7 từ/cửa sổ) để luôn rõ nét trên Shorts/TikTok/Reels.
+ * Chia danh sách từ tiếng Việt thành các cụm 5–7 từ cho cửa sổ karaoke,
+ * tránh ngắt dòng/cụm ngay sau từ nối phổ biến ("và", "của", "là", "với", "nhưng", "để", "tại", "trong"...).
+ */
+export function partitionKaraokePages(
+  words: readonly TimelineWord[],
+  targetSize = 7,
+): KaraokePageSlice[] {
+  if (words.length === 0) return [];
+  const pages: KaraokePageSlice[] = [];
+  let cursor = 0;
+
+  while (cursor < words.length) {
+    const remaining = words.length - cursor;
+    if (remaining <= targetSize) {
+      pages.push({ startIdx: cursor, endIdx: words.length });
+      break;
+    }
+
+    let end = cursor + targetSize;
+    // Ưu tiên ngắt sớm tại dấu câu mạnh (, ; . ! ?) trong phạm vi 4..targetSize từ
+    let punctuatedEnd = -1;
+    for (let i = Math.min(words.length - 1, cursor + targetSize - 1); i >= cursor + 3; i -= 1) {
+      if (/[,;:.!?…]$/.test(words[i]?.text ?? '')) {
+        punctuatedEnd = i + 1;
+        break;
+      }
+    }
+    if (punctuatedEnd > cursor + 3 && words.length - punctuatedEnd >= 2) {
+      end = punctuatedEnd;
+    } else {
+      // Nếu từ cuối của cụm là từ nối tiếng Việt -> lùi lại 1 từ (hoặc 2 từ nếu cụm đủ dài) để tránh từ mồ côi
+      let lastNorm = normalizeViToken(words[end - 1]?.text ?? '');
+      while (end - cursor > 4 && VI_TRAILING_CONNECTORS.has(lastNorm)) {
+        end -= 1;
+        lastNorm = normalizeViToken(words[end - 1]?.text ?? '');
+      }
+      // Tránh để lại đúng 1 từ lẻ loi ở trang cuối
+      if (words.length - end === 1 && end - cursor >= 5) {
+        end -= 1;
+      }
+    }
+
+    pages.push({ startIdx: cursor, endIdx: end });
+    cursor = end;
+  }
+
+  return pages;
+}
+
+/**
+ * Tính vùng ngang an toàn cho phụ đề dọc 9:16 (tránh dải nút bên phải 16% của Shorts/TikTok/Reels).
+ */
+export function getCaptionSafeHorizontalBounds(stageWidth: number): {
+  leftX: number;
+  rightX: number;
+  maxBoxW: number;
+  centerX: number;
+} {
+  const leftX = Math.round(stageWidth * 0.055);
+  const rightX = Math.round(stageWidth * 0.84);
+  const maxBoxW = Math.max(320, rightX - leftX);
+  const centerX = Math.round((leftX + rightX) / 2);
+  return { leftX, rightX, maxBoxW, centerX };
+}
+
+/**
+ * Dựng phụ đề Karaoke tiếng Việt đồng bộ từng từ nằm chắc chắn bên trên vùng an toàn 20% đáy
+ * và tránh dải icon 16% cạnh phải của YouTube Shorts / TikTok / Reels.
  */
 export function buildKaraokeCaptionContainer(
   params: KaraokeCaptionParams,
 ): { container: Container; overflow: boolean } {
   const container = new Container();
-  const maxBoxW = 900;
-  const maxTextW = maxBoxW - 64;
-  const centerX = params.stageWidth / 2;
+  const safeHoriz = getCaptionSafeHorizontalBounds(params.stageWidth);
+  const maxBoxW = safeHoriz.maxBoxW;
+  const maxTextW = maxBoxW - 60;
+  const centerX = safeHoriz.centerX;
 
   const words = params.words;
-  const activeIdx = Math.max(
-    0,
-    words.findIndex((w) => params.timeMs >= w.startMs && params.timeMs < w.endMs),
-  );
+  const foundIdx = words.findIndex((w) => params.timeMs >= w.startMs && params.timeMs < w.endMs);
   const effectiveActiveIdx =
-    words.length > 0 && params.timeMs >= (words[words.length - 1]?.endMs ?? 0)
-      ? words.length - 1
-      : activeIdx;
+    foundIdx >= 0
+      ? foundIdx
+      : words.length > 0 && params.timeMs >= (words[words.length - 1]?.endMs ?? 0)
+        ? words.length - 1
+        : 0;
 
-  // Chia câu dài thành các cụm 6-8 từ để đọc cực nhanh & không bao giờ tràn chiều cao an toàn
-  const pageSize = 7;
-  const pageIdx = Math.floor(effectiveActiveIdx / pageSize);
-  const pageStart = pageIdx * pageSize;
-  const visibleWords = words.slice(pageStart, Math.min(words.length, pageStart + pageSize));
+  // Chia câu dài thành các cụm 5–7 từ thân thiện với ngữ pháp tiếng Việt (tránh từ nối mồ côi)
+  const pages = partitionKaraokePages(words, 7);
+  const currentPage =
+    pages.find((p) => effectiveActiveIdx >= p.startIdx && effectiveActiveIdx < p.endIdx) ??
+    pages[0] ?? { startIdx: 0, endIdx: words.length };
+  const pageStart = currentPage.startIdx;
+  const visibleWords = words.slice(currentPage.startIdx, currentPage.endIdx);
 
-  let fontSize = 46;
+  let fontSize = 44;
   let overflow = false;
   let laidOutRows: MeasuredWord[][] = [];
-  let rowHeight = 58;
-  const spaceW = 14;
+  let rowHeight = 56;
+  const spaceW = 13;
 
-  while (fontSize >= 30) {
+  while (fontSize >= 28) {
     const measureStyle = new TextStyle({
       fontFamily: 'Be Vietnam Pro, Plus Jakarta Sans, sans-serif',
       fontSize,
@@ -100,7 +205,7 @@ export function buildKaraokeCaptionContainer(
 
     rowHeight = Math.round(fontSize * 1.34);
     const totalH = rows.length * rowHeight;
-    if (totalH <= 160 || fontSize === 30) {
+    if (totalH <= 160 || fontSize === 28) {
       laidOutRows = rows;
       if (totalH > 160) overflow = true;
       break;
@@ -114,8 +219,8 @@ export function buildKaraokeCaptionContainer(
     return Math.max(best, rowW);
   }, 240);
 
-  const boxW = Math.min(maxBoxW, maxRowW + 64);
-  const boxH = laidOutRows.length * rowHeight + 34;
+  const boxW = Math.min(maxBoxW, maxRowW + 60);
+  const boxH = laidOutRows.length * rowHeight + 32;
   const boxY = params.safeBottom - boxH - 18;
 
   // Khung nền bán trong suốt giữ tương phản cao trên mọi nền sáng/tối
@@ -129,7 +234,7 @@ export function buildKaraokeCaptionContainer(
     const rowW =
       row.reduce((sum, item) => sum + item.width, 0) + Math.max(0, row.length - 1) * spaceW;
     let cursorX = centerX - rowW / 2;
-    const rowY = boxY + 17 + rIdx * rowHeight;
+    const rowY = boxY + 16 + rIdx * rowHeight;
 
     for (const item of row) {
       const fillColor = item.isActive
@@ -163,7 +268,11 @@ export function buildKaraokeCaptionContainer(
       wordText.x = cursorX + item.width / 2;
       wordText.y = rowY + (rowHeight - 6) / 2;
       if (item.isActive) {
-        wordText.scale.set(1.07);
+        // Nhịp pop-in 5 khung (~167ms) mượt & hoàn toàn tất định theo timeMs
+        const elapsedMs = Math.max(0, params.timeMs - item.word.startMs);
+        const popT = Math.min(1, elapsedMs / 167);
+        const popScale = 1.0 + 0.08 * Math.sin(popT * Math.PI * 0.65);
+        wordText.scale.set(popScale);
       }
       container.addChild(wordText);
       cursorX += item.width + spaceW;

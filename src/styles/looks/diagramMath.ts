@@ -19,7 +19,7 @@ void main() {
   vec2 px = gl_FragCoord.xy;
   vec2 normPos = clamp(px / max(uViewportSize, vec2(1.0)), 0.0, 1.0);
 
-  // Chuyển nền về không gian bảng tối obsidian (#0E0E10) trong khi giữ nét & điểm nhấn sắc nét
+  // Shift background toward obsidian board while keeping accents crisp
   float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
   float maxC = max(rgb.r, max(rgb.g, rgb.b));
   float minC = min(rgb.r, min(rgb.g, rgb.b));
@@ -27,11 +27,11 @@ void main() {
 
   vec3 obsidian = vec3(0.055, 0.062, 0.078);
   vec3 coolShift = rgb * vec3(0.84, 0.93, 1.04);
-  // Nền ít bão hòa được kéo sâu về tông bảng tối, giữ nguyên chi tiết có màu nhấn
+  // Pull low-saturation backdrop deeper into dark board tone
   float darkMix = clamp((1.0 - sat * 1.45) * 0.52, 0.10, 0.54);
   rgb = mix(coolShift, mix(obsidian, coolShift * 0.45, luma), darkMix);
 
-  // Lưới tọa độ kỹ thuật Manim (lưới chính & lưới phụ tỉ lệ theo chiều rộng khung hình)
+  // Technical coordinate grid (major and minor lines scaled to viewport width)
   float majorStep = max(24.0, uViewportSize.x / 10.0);
   float minorStep = majorStep * 0.25;
   vec2 majorDist = abs(fract(px / majorStep + 0.5) - 0.5) * majorStep;
@@ -39,16 +39,16 @@ void main() {
 
   float majorLine = 1.0 - smoothstep(0.6, 1.4, min(majorDist.x, majorDist.y));
   float minorLine = 1.0 - smoothstep(0.4, 1.1, min(minorDist.x, minorDist.y));
-  vec3 gridCyan = vec3(0.161, 0.671, 0.792); // #29ABCA
+  vec3 gridCyan = vec3(0.161, 0.671, 0.792);
   rgb = mix(rgb, gridCyan, minorLine * 0.045 + majorLine * 0.115);
 
-  // Đường khung biên mảnh kiểu bảng sơ đồ kỹ thuật
+  // Subtle technical inset border
   vec2 edgeDist = min(normPos, 1.0 - normPos) * uViewportSize;
   float frameInset = max(8.0, uViewportSize.x * 0.022);
   float borderBand = 1.0 - smoothstep(0.5, 1.8, abs(min(edgeDist.x, edgeDist.y) - frameInset));
   rgb = mix(rgb, gridCyan, borderBand * 0.26);
 
-  // Nhẹ nhàng tối góc để tập trung vào biểu đồ & nhân vật trung tâm
+  // Soft corner vignette
   vec2 centered = normPos - 0.5;
   float vig = 1.0 - smoothstep(0.18, 0.58, dot(centered, centered)) * 0.26;
   rgb = clamp(rgb * vig, 0.0, 1.0);

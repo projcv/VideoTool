@@ -101,28 +101,43 @@ export function buildWordTimingsForLine(
 
   const emphasisUnitRegex = /^(?:\d+[\d.,/%]*|triệu|tỷ|tỉ|nghìn|ngàn|đồng|vnd|usd|%|không|đừng|bí|quyết|quan|trọng)$/i;
 
-  const weights = tokens.map((tok) => {
-    const clean = tok.replace(/[.,!?;:…"'()[\]]+/g, '');
+  let insideBoldSpan = false;
+  const parsedTokens = tokens.map((raw) => {
+    const startsBold = raw.startsWith('**');
+    const endsBold = raw.endsWith('**') && raw.length > 2;
+    const isMarked = insideBoldSpan || startsBold || endsBold;
+    if (startsBold && !endsBold) insideBoldSpan = true;
+    else if (endsBold) insideBoldSpan = false;
+
+    const display = raw.replace(/\*\*/g, '');
+    return {
+      display: display.length > 0 ? display : raw,
+      explicitEmphasis: isMarked,
+    };
+  });
+
+  const weights = parsedTokens.map(({ display }) => {
+    const clean = display.replace(/[.,!?;:…"'()[\]]+/g, '');
     let w = Math.max(2, clean.length);
-    if (/[,;:]$/.test(tok)) w += 1.6;
-    else if (/[.!?…]$/.test(tok)) w += 2.4;
+    if (/[,;:]$/.test(display)) w += 1.6;
+    else if (/[.!?…]$/.test(display)) w += 2.4;
     return w;
   });
   const totalWeight = weights.reduce((a, b) => a + b, 0) || 1;
 
   const words: TimelineWord[] = [];
   let cursor = activeStartMs;
-  for (let i = 0; i < tokens.length; i += 1) {
-    const token = tokens[i]!;
-    const clean = token.replace(/[.,!?;:…"'()[\]]+/g, '');
+  for (let i = 0; i < parsedTokens.length; i += 1) {
+    const { display, explicitEmphasis } = parsedTokens[i]!;
+    const clean = display.replace(/[.,!?;:…"'()[\]]+/g, '');
     const sliceMs = (weights[i]! / totalWeight) * activeSpanMs;
     const wStart = i === 0 ? lineStartMs : Math.round(cursor);
-    const wEnd = i === tokens.length - 1 ? lineEndMs : Math.min(lineEndMs, Math.round(cursor + sliceMs));
+    const wEnd = i === parsedTokens.length - 1 ? lineEndMs : Math.min(lineEndMs, Math.round(cursor + sliceMs));
     const isAllCaps = clean.length >= 2 && clean === clean.toUpperCase() && /[A-ZÀ-Ỹ]/.test(clean);
-    const emphasis = emphasisUnitRegex.test(clean) || /\d/.test(clean) || isAllCaps;
+    const emphasis = explicitEmphasis || emphasisUnitRegex.test(clean) || /\d/.test(clean) || isAllCaps;
 
     words.push({
-      text: token,
+      text: display,
       startMs: wStart,
       endMs: Math.max(wStart + 20, wEnd),
       emphasis,

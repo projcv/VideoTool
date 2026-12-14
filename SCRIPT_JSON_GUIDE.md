@@ -2,6 +2,13 @@
 
 > **Nguồn chuẩn đồng bộ tự động:** Tệp này được sinh trực tiếp từ schema, hệ Style Pack và thư viện tài nguyên hiện hành của ứng dụng. Tương thích ngược **100%** với mọi kịch bản **v3.1** cũ; các trường **v3.2** (phong cách `style`, ghi đè `look`/`sceneType`/`weather`/`sfx` theo cảnh, kiểm chứng dữ kiện `claims[]`) đều là **tùy chọn** và có mặc định an toàn (`classic`).
 
+> **Chuẩn sản xuất bắt buộc (`cartoon-studio-production`):** Xem đầy đủ tại `.agents/skills/cartoon-studio-production/SKILL.md`. Mọi kịch bản mới cần tuân thủ **4 Luật Đạo diễn**:
+> 1. **Luật 1 (Hợp đồng hình ảnh theo nhịp):** Mỗi câu thoại đi kèm hình ảnh/đạo cụ/sơ đồ minh họa cụ thể trên màn hình (nhịp 2.5–6 giây/cảnh); không nhắc vật thể hoặc hành động mà không dựng.
+> 2. **Luật 2 (Thế giới sống):** Ưu tiên `sceneQuality: "enhanced"` (3D chiều sâu có người nền, chim bay, hạt khí quyển tất định) hoặc bổ sung đạo cụ/thời tiết cho cảnh ngoại cảnh; cấm sân khấu trống tĩnh.
+> 3. **Luật 3 (Chiều sâu ba lớp thật):** Tách tiền cảnh (`layer: "foreground"` / khung biên 3D), trung cảnh (nhân vật) và hậu cảnh (kiến trúc, vòm trời).
+> 4. **Luật 4 (Nhịp cắt đa góc):** Luân phiên `shotSize` (`establishing/wide/medium/close-up`), `cameraAngle` (`eye-level/low-angle/high-angle/top-down`) và `camera`; không lặp ≥ 3 cảnh tĩnh cùng bố cục.
+> 5. **Diễn xuất & Bản đồ phát âm:** Chân bám đất, không dùng `bounce/hop/spin` ở nhịp buồn/bi kịch, giữ quy tắc 180°; giữ nguyên chính tả gốc trong `lines[].text` (bản đồ phát âm TTS như `Boong → Bong` chỉ áp dụng tự động khi đọc giọng, không sửa phụ đề).
+
 ---
 
 ## 1. Cấu trúc tổng thể của file JSON
@@ -26,16 +33,24 @@ Một file kịch bản JSON trọn gói gồm các khối cấp cao nhất sau:
 | `paper-cut` | Giấy cắt lớp (Paper-cut) — Chất liệu giấy thủ công cắt lớp ấm áp với hạt sợi giấy, ánh sáng mép nổi nhẹ và nhịp rung 2 khung hình tất định. |
 | `diagram-math` | Bảng sơ đồ & Toán học — Nền bảng tối sắc nét với lưới tọa độ xanh Manim (#29ABCA), lý tưởng cho cảnh giải thích nguyên lý, biểu đồ và số liệu. |
 | `riso` | In Risograph 3 bản mực — Hiệu ứng in ấn Risograph gồm 3 bản mực lệch register nhẹ, chấm lưới halftone 45° và hạt giấy mỹ thuật. |
+| `painted-depth` | Tranh vẽ chiều sâu 2.5D — Nhân vật 2D nổi khối trong không gian tranh vẽ 2.5D nhiều lớp: sàn phối cảnh, parallax theo máy quay, ánh sáng đèn ấm và bóng đổ dưới chân. |
+| `crosshatch` | Phác thảo bút mực (Crosshatch) — Nét vẽ bút mực gạch chéo trên giấy sổ tay ngà kem kết hợp màu nước nhẹ, mang phong vị minh họa sách báo. |
 
 - **`topicPack`**: `"personal-finance"` (Tài chính cá nhân & Chi tiêu), `"housing-living"` (Nhà ở, thuê trọ & Không gian sống), `"career-skills"` (Việc làm, nghề nghiệp & Kỹ năng), `"relationships"` (Quan hệ gia đình, bạn bè & Giao tiếp), `"life-hacks"` (Mẹo vặt cuộc sống hàng ngày), `"bite-knowledge"` (Kiến thức ngắn (Lịch sử & Khoa học vui)), `"everyday-tech"` (Công nghệ đời thường & An toàn số), `"budget-travel"` (Du lịch tiết kiệm & Trải nghiệm Việt Nam), `"mental-wellness"` (Sức khỏe tinh thần đời sống)
 - **`storyFormula`**: `"problem-agitate-solve"` (Vấn đề → Xoáy sâu → Giải pháp), `"weird-choice-right"` (Lựa chọn ngược đời → Hóa ra đúng), `"evolution-ladder"` (Thang tiến hóa từng nấc), `"true-process-beats"` (Tiến trình thật → Biến cố → Kết nối), `"myth-vs-fact"` (Lầm tưởng phổ biến vs Sự thật)
 - **`camera`**: `"camera-static-clean"` (Máy quay tiêu chuẩn), `"camera-dynamic-basic"` (Máy quay linh hoạt), `"camera-documentary-drift"` (Trôi máy phim tài liệu), `"camera-punchy-shorts"` (Cắt nhịp mạnh (Punchy Shorts))
 - **`caption`**: `"caption-bold-outline"` (Chữ vàng viền đậm), `"caption-classic-box"` (Hộp nền tối bo tròn), `"caption-minimal-bar"` (Dải chữ tối giản), `"caption-karaoke"` (Karaoke từng từ (Tiếng Việt)), `"caption-paper-tag"` (Nhãn giấy thủ công), `"caption-math-plate"` (Bảng chữ giải thích)
-- **`music.pack`**: `"music-none"` (Không dùng nhạc nền), `"music-lofi-daily"` (Nhịp đời sống nhẹ (Lo-fi)), `"music-upbeat-story"` (Năng lượng tươi sáng), `"music-warm-ambient"` (Trầm ấm phân tích), `"music-dramatic-tension"` (Kịch tính & Bí ẩn)
+- **`music.pack`**: `"music-none"` (Không dùng nhạc nền), `"music-lofi-daily"` (Nhịp đời sống nhẹ (Lo-fi)), `"music-upbeat-story"` (Năng lượng tươi sáng), `"music-warm-ambient"` (Trầm ấm phân tích), `"music-minimal-pulse"` (Nhịp tối giản công nghệ (Pulse)), `"music-dramatic-tension"` (Kịch tính & Bí ẩn)
 
-### 1.2. Loại cảnh (`shots[].sceneType`) & Thời tiết (`shots[].weather`) (tùy chọn v3.2)
+### 1.2. Loại cảnh (`shots[].sceneType`), Thời tiết (`shots[].weather`) & Hệ bối cảnh nâng cao (tùy chọn v3.2)
+- **`style.sceneQuality`**: "standard" (2D Tiêu chuẩn (tương thích dự án cũ)), "enhanced" (Không gian 3D chiều sâu (Three.js + Ánh sáng thực)) (mặc định `"standard"` giữ nguyên 100% khung hình cũ; chọn `"enhanced"` để bật bối cảnh đa lớp, ánh sáng ngày/hoàng hôn/đêm, tỷ lệ mét thực và góc máy phối cảnh).
+- **`style.autoDirect`**: `true` / `false` — tự động chọn góc máy & cỡ cảnh theo nội dung hội thoại/cảm xúc (luôn tôn trọng ghi đè thủ công từng cảnh).
 - **`sceneType`**: "story" (Kể chuyện / Hội thoại), "explainer" (Giải thích nguyên lý), "data" (Biểu đồ / Số liệu), "title" (Mở đầu / Chuyển chương), "transition" (Chuyển nhịp ngắn) (nếu bỏ trống, hệ thống tự suy luận từ `explainer` và số nhân vật).
 - **`weather`**: "none" (Không hiệu ứng thời tiết), "rain" (Mưa rơi), "snow" (Tuyết rơi nhẹ), "leaves" (Lá bay theo gió), "sunbeams" (Tia nắng ấm), "fireworks" (Pháo hoa lễ hội), "night-vignette" (Bóng đêm & ánh đèn ấm)
+- **`timeOfDay`** *(tùy chọn theo từng cảnh)*: "day" (Ban ngày (ánh sáng trong)), "sunset" (Hoàng hôn (nắng vàng ấm)), "night" (Buổi tối (đèn phố & ánh đèn ấm))
+- **`cameraAngle`** *(tùy chọn)*: "eye-level" (Ngang tầm mắt (Eye-level)), "low-angle" (Góc thấp hất lên (Low-angle)), "high-angle" (Góc cao nhìn xuống (High-angle)), "top-down" (Nhìn thẳng từ trên xuống (Top-down))
+- **`shotSize`** *(tùy chọn)*: "establishing" (Toàn cảnh rộng thiết lập (Establishing)), "wide" (Toàn cảnh (Wide)), "medium" (Trung cảnh đối thoại (Medium)), "close-up" (Cận cảnh biểu cảm (Close-up))
+- **`cameraHeightM`** *(tùy chọn, `0.3..12` mét)*: Chiều cao máy quay thực tế (mặc định ~1.55m ở góc ngang tầm mắt).
 - **`sfx[]`** *(tùy chọn, tối đa 8 cue/cảnh)*: `[{ "cue": "swoosh", "atMs": 0, "volume": 0.8 }]`.
 - **`showSpeechBubble`** *(tùy chọn)*: `true` / `false` để bật/tắt bong bóng thoại riêng từng cảnh.
 
@@ -51,14 +66,24 @@ Mỗi nhân vật chỉ cần viết gọn các trường quan trọng ngay ở 
 | `name` | Có | Tên hiển thị tiếng Việt (1–60 ký tự). |
 | `gender` | Khuyến nghị | `"male"` (Nam) hoặc `"female"` (Nữ) — **dùng để tự gắn giọng VieNeu-TTS / Gemini TTS đúng giới tính**. |
 | `ageGroup` | Tùy chọn | 1 trong **5 lứa tuổi** bên dưới (tự đổi vóc dáng, tỷ lệ đầu trẻ em, nếp nhăn trung niên/cao tuổi & màu tóc bạc). |
+| `rigStyle` | Tùy chọn | 1 trong **4 phong cách hoạt hình** bên dưới (`"classic"`, `"stick-sticker"`, `"chibi"`, `"flat-minimal"`) để đổi diện mạo nhân vật theo từng chủ đề video. |
+| `stickerOutline` | Tùy chọn | `true` / `false` — bật viền trắng cắt Sticker dày quanh nhân vật (tự bật mặc định với `"stick-sticker"`). |
 | `voiceId` | Tùy chọn | Để `"auto"` (mặc định) để tự động khớp giọng Nam/Nữ, hoặc điền đúng tên giọng cụ thể của VieNeu-TTS local. |
 | `hairStyle` | Tùy chọn | 1 trong **10 kiểu tóc** bên dưới (cũng nhận trong `parts.hairStyle`). |
 | `facialHair` | Tùy chọn | 1 trong **6 kiểu râu ria** bên dưới (cũng nhận trong `parts.facialHair`). |
-| `accessory` | Tùy chọn | 1 trong **10 phụ kiện** bên dưới — gồm **nón lá, khăn quàng đỏ, mũ tai bèo...** (cũng nhận trong `parts.accessory`). |
-| `topStyle` | Tùy chọn | 1 trong **7 kiểu áo** bên dưới — gồm **áo ba lỗ, áo cộc, áo bà ba, áo dài...** (cũng nhận trong `parts.topStyle`). |
+| `accessory` | Tùy chọn | 1 trong **15 phụ kiện** bên dưới — gồm **nón lá, khăn quàng đỏ, mũ lông lính gác, vương miện, kính bảo hộ...** (cũng nhận trong `parts.accessory`). |
+| `topStyle` | Tùy chọn | 1 trong **11 kiểu áo** bên dưới — gồm **áo ba lỗ, áo bà ba, áo dài, quân phục hoàng gia, áo gi-lê nhà phát minh, áo blouse...** (cũng nhận trong `parts.topStyle`). |
 | `bottomStyle` | Tùy chọn | 1 trong **5 kiểu quần/váy** bên dưới — gồm **quần đùi, quần sọt túi hộp, quần dài...** (cũng nhận trong `parts.bottomStyle`). |
 | `footwearStyle` | Tùy chọn | 1 trong **6 kiểu giày/dép** bên dưới — gồm **dép tổ ong, dép tông, dép quai hậu...** (cũng nhận trong `parts.footwearStyle`). |
 | `skin`, `hair`, `shirt`, `pants`, `shoes`, `accent` | Tùy chọn | Mã màu HEX 6 ký tự (vd: `"#FEF08A"` cho dép tổ ong vàng kem, `"#CBD5E1"` cho tóc & râu bạc). Cũng hỗ trợ `palette: { ... }` và `proportions: { heightScale, headScale, shoulderScale }`. |
+
+### 2.0. 4 Phong cách hoạt hình (`rigStyle`)
+| Mã `rigStyle` | Mô tả |
+| :--- | :--- |
+| `classic` | Hoạt hình Việt 2D (Mặc định) |
+| `stick-sticker` | Stick-Bean Sticker (Shorts Khoa học / Lịch sử) |
+| `chibi` | Chibi dễ thương (Giải trí / Thiếu nhi) |
+| `flat-minimal` | Minh họa phẳng tối giản (Infographic / Tài chính) |
 
 ### 2.1. 5 Lứa tuổi (`ageGroup`)
 | Mã `ageGroup` | Mô tả & đặc điểm hiển thị |
@@ -93,7 +118,7 @@ Mỗi nhân vật chỉ cần viết gọn các trường quan trọng ngay ở 
 | `receding` | Tóc thưa / Hói trán trung niên |
 | `pigtails` | Tóc buộc hai chùm (trẻ em) |
 
-### 2.4. 7 Kiểu áo (`topStyle`)
+### 2.4. 11 Kiểu áo (`topStyle`)
 | Mã `topStyle` | Mô tả |
 | :--- | :--- |
 | `t-shirt` | Áo phông / Áo cộc tay |
@@ -103,6 +128,10 @@ Mỗi nhân vật chỉ cần viết gọn các trường quan trọng ngay ở 
 | `jacket` | Áo khoác ngoài / Áo gió |
 | `ao-ba-ba` | Áo bà ba Nam Bộ |
 | `ao-dai` | Áo dài truyền thống Việt Nam |
+| `royal-guard` | Quân phục Lính gác (đai chéo chữ X) |
+| `inventor-vest` | Áo ghi-lê nhà phát minh + khăn cổ |
+| `lab-coat` | Áo blouse trắng khoa học / bác sĩ |
+| `royal-cape` | Áo choàng quý tộc / hoàng gia |
 
 ### 2.5. 5 Kiểu quần / váy (`bottomStyle`)
 | Mã `bottomStyle` | Mô tả |
@@ -123,7 +152,7 @@ Mỗi nhân vật chỉ cần viết gọn các trường quan trọng ngay ở 
 | `leather-shoes` | Giày tây / Giày da |
 | `barefoot` | Chân trần |
 
-### 2.7. 10 Phụ kiện (`accessory`)
+### 2.7. 15 Phụ kiện (`accessory`)
 | Mã `accessory` | Mô tả |
 | :--- | :--- |
 | `none` | Không phụ kiện |
@@ -136,12 +165,17 @@ Mỗi nhân vật chỉ cần viết gọn các trường quan trọng ngay ở 
 | `tie` | Cà vạt công sở |
 | `scarf` | Khăn choàng cổ |
 | `red-scarf` | Khăn quàng đỏ học sinh |
+| `bearskin-hat` | Mũ lông cao Lính gác Hoàng gia |
+| `crown` | Vương miện vàng hoàng gia |
+| `top-hat` | Mũ chóp cao cổ điển (thế kỷ 19) |
+| `goggles` | Kính bảo hộ nhà phát minh |
+| `spark-hair` | Tóc dựng giật điện (Hài hước / Khoa học) |
 
 ---
 
 ## 3. Bối cảnh dựng sẵn & Bối cảnh tùy biến (`backgrounds[]` / `shot.customBackground`)
 
-### 3.1. 9 bối cảnh có sẵn (`backgroundId`)
+### 3.1. 18 bối cảnh có sẵn (`backgroundId`)
 | Mã `backgroundId` | Mô tả |
 | :--- | :--- |
 | `living-room` | Phòng khách chung cư |
@@ -153,6 +187,15 @@ Mỗi nhân vật chỉ cần viết gọn các trường quan trọng ngay ở 
 | `bedroom` | Phòng trọ buổi tối |
 | `market` | Chợ dân sinh |
 | `studio-board` | Bảng giải thích nguyên lý |
+| `nha-cap-4` | Nhà cấp 4 mái ngói đỏ |
+| `cho-que` | Chợ quê buổi sáng |
+| `tra-da-via-he` | Quán trà đá vỉa hè |
+| `cong-truong` | Cổng trường học Việt Nam |
+| `canh-dong-lua` | Cánh đồng lúa chín |
+| `pho-co` | Phố cổ mái ngói rêu |
+| `phong-tro` | Phòng trọ sinh viên / công nhân |
+| `palace-hall` | Đại sảnh cung điện thảm đỏ |
+| `inventor-workshop` | Phòng thí nghiệm nhà phát minh |
 
 ### 3.2. Tự tạo bối cảnh tùy biến bất kỳ (hỗ trợ nền Vũ trụ `space`)
 Bạn có thể khai báo trong mảng `backgrounds[]` ở đầu file (dùng lại cho nhiều cảnh) hoặc gắn trực tiếp `customBackground` trong từng cảnh:
@@ -176,7 +219,7 @@ Bạn có thể khai báo trong mảng `backgrounds[]` ở đầu file (dùng l�
 
 ## 4. Tự tạo Đồ vật, Động vật, Hành tinh, Phương tiện tùy biến (`objects[]`)
 
-Ngoài **44 vật thể dựng sẵn**, bạn có thể tự thiết kế **mọi đồ vật, con vật, hành tinh, cỗ máy mới** trong mảng `objects[]` ở đầu file JSON (rồi gọi lại bằng `propId` trong `shots[].props[]`), hoặc viết trực tiếp trong `shot.props[].customObject`:
+Ngoài **51 vật thể dựng sẵn**, bạn có thể tự thiết kế **mọi đồ vật, con vật, hành tinh, cỗ máy mới** trong mảng `objects[]` ở đầu file JSON (rồi gọi lại bằng `propId` trong `shots[].props[]`), hoặc viết trực tiếp trong `shot.props[].customObject`:
 
 ### 4.1. Loại vật thể (`kind`)
 | Mã `kind` | Mô tả |
@@ -215,7 +258,7 @@ Ngoài **44 vật thể dựng sẵn**, bạn có thể tự thiết kế **mọ
 Để `"characters": []` nếu muốn làm cảnh vũ trụ, động vật, hoặc sơ đồ nguyên lý thuần thuyết minh.
 
 - `characterId`, `slot` (`"left"` | `"center"` | `"right"`), `facing` (`"left"` | `"right"`), `initialPose`, `initialEmotion`.
-- Tùy biến vị trí, kích thước & tốc độ: `x` (`60..1020`), `y` (`700..1760`), `scale` (`0.55..1.6`), `speed` (`0.2..4`).
+- Tùy biến vị trí, kích thước & tốc độ: `x` (`60..1020`), `y` (`700..1760`), `scale` (`0.55..1.6`), `speed` (`0.2..4`), hoặc đặt chuẩn trên mặt đất phối cảnh bằng `standAt: { "x": 0.35, "depth": 0.72 }` (`0..1`).
 - **Chuyển động nhân vật (`motion`)**:
 | Mã `motion` | Hiệu ứng |
 | :--- | :--- |
@@ -235,16 +278,19 @@ Ngoài **44 vật thể dựng sẵn**, bạn có thể tự thiết kế **mọ
 ### 5.2. Tư thế (`pose`), Cảm xúc (`emotion`), Máy quay (`camera`), Chuyển cảnh (`transition`)
 - **`pose`**: "idle" (Đứng tự nhiên), "talk" (Đang nói chuyện), "point" (Chỉ tay nhấn mạnh), "shrug" (Nhún vai bất lực), "walk-1" (Bước đi trái), "walk-2" (Bước đi phải), "sit" (Ngồi thư giãn), "think" (Chống cằm suy nghĩ)
 - **`emotion`**: "neutral" (Bình thường), "happy" (Vui vẻ), "sad" (Buồn bã), "worried" (Lo lắng), "surprised" (Ngạc nhiên), "angry" (Bức xúc), "thinking" (Suy ngẫm)
-- **`camera`**: "static" (Cố định), "zoom-in" (Phóng to chậm), "zoom-out" (Thu nhỏ dần), "pan-left" (Lia sang trái), "pan-right" (Lia sang phải), "shake" (Rung nhấn mạnh), "drift" (Trôi nhẹ liên tục (Drift)), "push-in" (Đẩy cận nhấn nhịp (Push-in)), "whip-pan" (Lia nhanh chuyển góc (Whip-pan))
+- **`camera`**: "static" (Cố định), "zoom-in" (Phóng to chậm), "zoom-out" (Thu nhỏ dần), "pan-left" (Lia sang trái), "pan-right" (Lia sang phải), "shake" (Rung nhấn mạnh), "drift" (Trôi nhẹ liên tục (Drift)), "push-in" (Đẩy cận nhấn nhịp (Push-in)), "whip-pan" (Lia nhanh chuyển góc (Whip-pan)), "pull-out" (Lùi máy mở rộng cảnh (Pull-out)), "follow" (Bám theo nhân vật (Follow))
 - **`transition`**: "cut" (Cắt trực tiếp), "fade" (Mờ dần (Fade)), "slide" (Trượt ngang (Slide)), "wipe" (Quét màn (Wipe)), "paper-wipe" (Quét mép giấy (Paper Wipe)), "color-flash" (Chớp chuyển tông (Color Flash)), "whip-pan" (Lia nhanh chuyển cảnh (Whip Pan))
 
 ### 5.3. Đạo cụ, Động vật, Hành tinh & Chuyển động nâng cao (`shots[].props[]`, tối đa 16 vật thể/cảnh)
 Mỗi phần tử trong `props[]` hỗ trợ đầy đủ:
-- `propId`: 1 trong **44 mã có sẵn** bên dưới, HOẶC mã tự tạo trong `objects[]`, HOẶC bất kỳ mã kebab-case nào.
+- `propId`: 1 trong **51 mã có sẵn** bên dưới, HOẶC mã tự tạo trong `objects[]`, HOẶC bất kỳ mã kebab-case nào.
 - `layer`: `"mid"` (sau nhân vật) hoặc `"foreground"` (trước nhân vật).
 - `x` (`-200..1280`), `y` (`-200..2120`), `scale` (`0.25..3.5`), `facing` (`"left"` | `"right"`), `rotationDeg` (`-360..360`).
+- `scaleMode` *(tùy chọn)*: "world" (Tỷ lệ thế giới thực (mét + gắn đất)), "handheld" (Vật cầm tay (theo tỷ lệ người)), "tabletop" (Đồ đặt trên bàn), "overlay" (Thẻ minh họa nổi (không bị lỗi tỷ lệ)), "legacy" (Cũ (giữ nguyên pixel thủ công)) — kèm `realSizeM` (`0.05..50` mét) và `standAt: { x, depth }` khi muốn gắn đất theo tỷ lệ thực trong chế độ `enhanced`.
 - `label` *(tùy chọn)*: Nhãn chú thích tiếng Việt gắn gọn dưới vật thể.
 - `color` *(tùy chọn)*: Ghi đè màu chính (`#RRGGBB`, vd đổi màu mèo, ô tô, hành tinh!).
+- `glow` *(tùy chọn)*: `true` để tạo hào quang năng lượng phát sáng nhịp nhàng quanh đạo cụ (rất hợp bình Leyden, tia sét, máy phát điện, bóng đèn); kết hợp `glowColor` (`#RRGGBB`).
+- `stickerOutline` *(tùy chọn)*: `true` để bọc viền trắng cắt Sticker sắc nét quanh đạo cụ (đồng bộ phong cách nhân vật Stick-Sticker).
 - **Tùy chỉnh chuyển động nâng cao**:
   - `motion`: chọn 1 trong **13 chế độ chuyển động**:
 | Mã `motion` | Hiệu ứng chuyển động |
@@ -268,7 +314,7 @@ Mỗi phần tử trong `props[]` hỗ trợ đầy đủ:
   - Khi dùng `"orbit"` (quay quỹ đạo): truyền `orbitCenterX`, `orbitCenterY`, `orbitRadiusX`, `orbitRadiusY`, `orbitStartDeg`.
   - Khi dùng `"run"`, `"fly"`, `"move-to"`, `"arc-jump"`: truyền `toX`, `toY`, `startAtMs`, `durationMs`, và `arcHeight` (độ cao vòng cung nhảy).
 
-### 5.4. Danh sách 44 Vật thể, Động vật, Hành tinh & Phương tiện dựng sẵn (`propId`)
+### 5.4. Danh sách 51 Vật thể, Động vật, Hành tinh & Phương tiện dựng sẵn (`propId`)
 | Mã `propId` | Mô tả |
 | :--- | :--- |
 | `piggy-bank` | Heo đất tiết kiệm |
@@ -315,6 +361,13 @@ Mỗi phần tử trong `props[]` hỗ trợ đầy đủ:
 | `robot` | Rô-bốt mini thông minh |
 | `magnet` | Nam châm chữ U (N-S) |
 | `dna` | Chuỗi xoắn kép DNA |
+| `amber-spark` | Khối hổ phách tĩnh điện phát sáng |
+| `leyden-jar` | Bình tích điện Leyden (phát tia điện) |
+| `volta-pile` | Pin cột Volta (đồng - kẽm) |
+| `coil-generator` | Cuộn dây nam châm phát điện Faraday |
+| `steam-engine` | Đầu máy hơi nước cổ điển |
+| `transformer-box` | Máy biến áp lưới điện |
+| `palace-pedestal` | Bục trưng bày gỗ cổ điển |
 
 ### 5.5. Khối đồ họa giải thích nguyên lý (`shots[].explainer`, tùy chọn)
 - `type`: "counter" (Số liệu tự chạy), "bar-chart" (Biểu đồ cột động), "flow-steps" (Sơ đồ quy trình từng bước), "compare" (Bảng so sánh 2 vế)

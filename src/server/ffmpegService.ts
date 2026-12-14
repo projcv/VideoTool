@@ -16,6 +16,7 @@ import {
   type QaReport,
   type Timeline,
 } from '../shared/schemas';
+import { validateSceneLogic } from '../scene/sceneValidator';
 import { buildSrt } from '../shared/timeline';
 import { buildExtendedQaChecks, resolveProjectStyles } from '../styles';
 import { ensureProjectDirs, resolveInside, writeFileAtomic } from './projectStore';
@@ -418,6 +419,25 @@ async function runQaProbe(params: {
       params.timeline,
       resolveProjectStyles(params.project.script, params.project.style ?? DEFAULT_PROJECT_STYLE),
     ),
+    (() => {
+      const sceneWarnings = validateSceneLogic(params.project.script, params.project.characters, {
+        enhanced: params.project.style?.sceneQuality === 'enhanced',
+      });
+      return {
+        id: 'scene-scale-logic',
+        label: 'Tỷ lệ thế giới & logic bối cảnh',
+        passed: sceneWarnings.length === 0,
+        actual: `${sceneWarnings.length} cảnh báo`,
+        expected: '0 cảnh báo logic bối cảnh',
+      };
+    })(),
+    {
+      id: 'export-hud-clean',
+      label: 'Video xuất sạch mã cảnh debug (SH001)',
+      passed: !params.project.settings.exportShowShotCodeHud,
+      actual: params.project.settings.exportShowShotCodeHud ? 'Đang bật HUD xuất' : 'Sạch HUD',
+      expected: 'Tắt mã cảnh khi xuất bản',
+    },
   ];
 
   return QaReportSchema.parse({

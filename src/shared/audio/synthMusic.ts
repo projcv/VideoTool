@@ -2,7 +2,13 @@ import { createPrng, hashStringToSeed } from '../prng';
 
 export const SHARED_AUDIO_SAMPLE_RATE = 48000;
 
-export type MusicMoodId = 'lofi-daily' | 'upbeat-story' | 'warm-ambient' | 'minimal-pulse' | 'none';
+export type MusicMoodId =
+  | 'lofi-daily'
+  | 'upbeat-story'
+  | 'warm-ambient'
+  | 'minimal-pulse'
+  | 'dramatic-tension'
+  | 'none';
 
 export function normalizeMusicMoodId(rawId?: string): MusicMoodId {
   const clean = (rawId ?? '').trim().toLowerCase().replace(/^music[.-]/, '').replace(/[._\s]+/g, '-');
@@ -10,6 +16,7 @@ export function normalizeMusicMoodId(rawId?: string): MusicMoodId {
   if (clean === 'upbeat-story') return 'upbeat-story';
   if (clean === 'warm-ambient' || clean === 'calm-finance') return 'warm-ambient';
   if (clean === 'minimal-pulse') return 'minimal-pulse';
+  if (clean === 'dramatic-tension') return 'dramatic-tension';
   return 'lofi-daily';
 }
 
@@ -74,6 +81,19 @@ const MOOD_SPECS: Record<Exclude<MusicMoodId, 'none'>, MusicMoodSpec> = {
     bassGain: 0.16,
     padGain: 0.08,
     pulseGain: 0.06,
+  },
+  'dramatic-tension': {
+    bpm: 96,
+    chords: [
+      [146.83, 220.0, 261.63, 349.23], // Dm7 trầm kịch tính
+      [116.54, 174.61, 233.08, 293.66], // Bbmaj
+      [196.0, 233.08, 293.66, 349.23], // Gm7
+      [164.81, 220.0, 277.18, 329.63], // A7 dẫn căng thẳng
+    ],
+    arpGain: 0.095,
+    bassGain: 0.21,
+    padGain: 0.125,
+    pulseGain: 0.07,
   },
 };
 

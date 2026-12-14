@@ -12,6 +12,7 @@ import {
   type AgeGroup,
   type BottomStyle,
   type Character,
+  type CharacterStyle,
   type FacialHair,
   type FootwearStyle,
   type Gender,
@@ -265,6 +266,8 @@ export function generateCharacter(
   params: {
     id: string;
     name: string;
+    rigStyle?: CharacterStyle;
+    stickerOutline?: boolean;
     gender?: Gender;
     ageGroup?: AgeGroup;
     voiceId?: string;
@@ -309,6 +312,8 @@ export function generateCharacter(
     id: params.id,
     name: params.name,
     seed: Math.max(1, Math.floor(Math.abs(seed))),
+    rigStyle: params.rigStyle ?? 'classic',
+    ...(params.stickerOutline !== undefined ? { stickerOutline: params.stickerOutline } : {}),
     gender: resolvedGender,
     ageGroup: resolvedAge,
     voiceId: params.voiceId ?? 'auto',

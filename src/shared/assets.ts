@@ -28,7 +28,7 @@ export interface MusicAssetMeta {
   license: string;
 }
 
-// 8 bối cảnh đời sống Việt Nam đăng ký chuẩn kebab-case
+// 16 bối cảnh đời sống Việt Nam & giải thích đăng ký chuẩn kebab-case
 export const BACKGROUND_MANIFEST: readonly BackgroundAssetMeta[] = [
   {
     id: 'living-room',
@@ -127,6 +127,19 @@ export const BACKGROUND_MANIFEST: readonly BackgroundAssetMeta[] = [
     tags: ['phòng trọ', 'tiết kiệm', 'sinh viên', 'đi làm'],
     palette: { skyTop: '#CBD5E1', skyBottom: '#E2E8F0', wall: '#E0F2FE', floor: '#94A3B8', accent: '#2563EB' },
   },
+  // 2 bối cảnh lịch sử / khoa học 2.5D (Shorts kể chuyện & phát minh)
+  {
+    id: 'palace-hall',
+    label: 'Đại sảnh cung điện thảm đỏ',
+    tags: ['lịch sử', 'cung điện', 'hoàng gia', 'kể chuyện', 'thảm đỏ'],
+    palette: { skyTop: '#7F1D1D', skyBottom: '#991B1B', wall: '#9B111E', floor: '#A16207', accent: '#FACC15' },
+  },
+  {
+    id: 'inventor-workshop',
+    label: 'Phòng thí nghiệm nhà phát minh',
+    tags: ['khoa học', 'phát minh', 'điện', 'lịch sử', 'xưởng gỗ'],
+    palette: { skyTop: '#1E293B', skyBottom: '#334155', wall: '#4A553B', floor: '#5C3A21', accent: '#F59E0B' },
+  },
 ] as const;
 
 // 24 đạo cụ vector (đời sống + giải thích nguyên lý / cơ chế)
@@ -178,6 +191,14 @@ export const PROP_MANIFEST: readonly PropAssetMeta[] = [
   { id: 'robot', label: 'Rô-bốt mini thông minh', defaultScale: 1.1, tags: ['công nghệ', 'ai', 'máy móc'] },
   { id: 'magnet', label: 'Nam châm chữ U (N-S)', defaultScale: 1.0, tags: ['vật lý', 'từ trường', 'khoa học'] },
   { id: 'dna', label: 'Chuỗi xoắn kép DNA', defaultScale: 1.1, tags: ['sinh học', 'khoa học', 'nguyên lý'] },
+  // Đạo cụ lịch sử khoa học & phát minh (Shorts kể chuyện phát minh / vật lý)
+  { id: 'amber-spark', label: 'Khối hổ phách tĩnh điện phát sáng', defaultScale: 1.0, tags: ['điện', 'tĩnh điện', 'hổ phách', 'lịch sử'] },
+  { id: 'leyden-jar', label: 'Bình tích điện Leyden (phát tia điện)', defaultScale: 1.05, tags: ['điện', 'phát minh', 'lịch sử', 'vật lý'] },
+  { id: 'volta-pile', label: 'Pin cột Volta (đồng - kẽm)', defaultScale: 1.05, tags: ['pin', 'điện', 'volta', 'khoa học'] },
+  { id: 'coil-generator', label: 'Cuộn dây nam châm phát điện Faraday', defaultScale: 1.15, tags: ['máy phát điện', 'faraday', 'điện', 'nam châm'] },
+  { id: 'steam-engine', label: 'Đầu máy hơi nước cổ điển', defaultScale: 1.25, tags: ['hơi nước', 'công nghiệp', 'lịch sử', 'máy móc'] },
+  { id: 'transformer-box', label: 'Máy biến áp lưới điện', defaultScale: 1.15, tags: ['điện', 'lưới điện', 'kỹ thuật', 'công nghệ'] },
+  { id: 'palace-pedestal', label: 'Bục trưng bày gỗ cổ điển', defaultScale: 1.05, tags: ['cung điện', 'trưng bày', 'bục gỗ', 'lịch sử'] },
 ] as const;
 
 export const MUSIC_MANIFEST: readonly MusicAssetMeta[] = [
@@ -185,7 +206,19 @@ export const MUSIC_MANIFEST: readonly MusicAssetMeta[] = [
   { id: 'lofi-daily', label: 'Nhịp đời sống nhẹ (Lo-fi)', bpm: 88, mood: 'Gần gũi, kể chuyện', license: 'Procedural CC0 (Tích hợp sẵn)' },
   { id: 'upbeat-story', label: 'Năng lượng tươi sáng', bpm: 112, mood: 'Hài hước, nhanh', license: 'Procedural CC0 (Tích hợp sẵn)' },
   { id: 'calm-finance', label: 'Phân tích trầm ấm', bpm: 78, mood: 'Điềm tĩnh, số liệu', license: 'Procedural CC0 (Tích hợp sẵn)' },
+  { id: 'minimal-pulse', label: 'Nhịp tối giản công nghệ (Pulse)', bpm: 102, mood: 'Hiện đại, rõ nhịp', license: 'Procedural CC0 (Tích hợp sẵn)' },
+  { id: 'dramatic-tension', label: 'Kịch tính & Bí ẩn', bpm: 96, mood: 'Lật kèo, cao trào', license: 'Procedural CC0 (Tích hợp sẵn)' },
 ] as const;
+
+export const SFX_CUE_LABELS: Record<string, string> = {
+  swoosh: 'Gió quét chuyển cảnh (Swoosh)',
+  'whoosh-fast': 'Lia nhanh sắc gọn (Whoosh fast)',
+  'paper-flip': 'Lật / xé trang giấy (Paper flip)',
+  pop: 'Bật thẻ / điểm nhấn (Pop)',
+  chime: 'Chuông hợp âm nhẹ (Chime)',
+  ding: 'Chuông chốt ý (Ding)',
+  click: 'Nhấp gọn số liệu (Click)',
+};
 
 export const BACKGROUND_IDS = BACKGROUND_MANIFEST.map((b) => b.id);
 export const PROP_IDS = PROP_MANIFEST.map((p) => p.id);
@@ -221,6 +254,41 @@ export const CAMERA_LABELS: Record<string, string> = {
   drift: 'Trôi nhẹ liên tục (Drift)',
   'push-in': 'Đẩy cận nhấn nhịp (Push-in)',
   'whip-pan': 'Lia nhanh chuyển góc (Whip-pan)',
+  'pull-out': 'Lùi máy mở rộng cảnh (Pull-out)',
+  follow: 'Bám theo nhân vật (Follow)',
+};
+
+export const SCENE_QUALITY_LABELS: Record<string, string> = {
+  standard: '2D Tiêu chuẩn (tương thích dự án cũ)',
+  enhanced: 'Không gian 3D chiều sâu (Three.js + Ánh sáng thực)',
+};
+
+export const CAMERA_ANGLE_LABELS: Record<string, string> = {
+  'eye-level': 'Ngang tầm mắt (Eye-level)',
+  'low-angle': 'Góc thấp hất lên (Low-angle)',
+  'high-angle': 'Góc cao nhìn xuống (High-angle)',
+  'top-down': 'Nhìn thẳng từ trên xuống (Top-down)',
+};
+
+export const SHOT_SIZE_LABELS: Record<string, string> = {
+  establishing: 'Toàn cảnh rộng thiết lập (Establishing)',
+  wide: 'Toàn cảnh (Wide)',
+  medium: 'Trung cảnh đối thoại (Medium)',
+  'close-up': 'Cận cảnh biểu cảm (Close-up)',
+};
+
+export const TIME_OF_DAY_LABELS: Record<string, string> = {
+  day: 'Ban ngày (ánh sáng trong)',
+  sunset: 'Hoàng hôn (nắng vàng ấm)',
+  night: 'Buổi tối (đèn phố & ánh đèn ấm)',
+};
+
+export const PROP_SCALE_MODE_LABELS: Record<string, string> = {
+  world: 'Tỷ lệ thế giới thực (mét + gắn đất)',
+  handheld: 'Vật cầm tay (theo tỷ lệ người)',
+  tabletop: 'Đồ đặt trên bàn',
+  overlay: 'Thẻ minh họa nổi (không bị lỗi tỷ lệ)',
+  legacy: 'Cũ (giữ nguyên pixel thủ công)',
 };
 
 export const TRANSITION_LABELS: Record<string, string> = {
@@ -318,6 +386,13 @@ export const FACIAL_HAIR_LABELS: Record<string, string> = {
   'long-beard': 'Râu dài (ông lão)',
 };
 
+export const CHARACTER_STYLE_LABELS: Record<string, string> = {
+  classic: 'Hoạt hình Việt 2D (Mặc định)',
+  'stick-sticker': 'Stick-Bean Sticker (Shorts Khoa học / Lịch sử)',
+  chibi: 'Chibi dễ thương (Giải trí / Thiếu nhi)',
+  'flat-minimal': 'Minh họa phẳng tối giản (Infographic / Tài chính)',
+};
+
 export const ACCESSORY_LABELS: Record<string, string> = {
   none: 'Không phụ kiện',
   glasses: 'Kính cận',
@@ -329,6 +404,11 @@ export const ACCESSORY_LABELS: Record<string, string> = {
   tie: 'Cà vạt công sở',
   scarf: 'Khăn choàng cổ',
   'red-scarf': 'Khăn quàng đỏ học sinh',
+  'bearskin-hat': 'Mũ lông cao Lính gác Hoàng gia',
+  crown: 'Vương miện vàng hoàng gia',
+  'top-hat': 'Mũ chóp cao cổ điển (thế kỷ 19)',
+  goggles: 'Kính bảo hộ nhà phát minh',
+  'spark-hair': 'Tóc dựng giật điện (Hài hước / Khoa học)',
 };
 
 export const TOP_STYLE_LABELS: Record<string, string> = {
@@ -339,6 +419,10 @@ export const TOP_STYLE_LABELS: Record<string, string> = {
   jacket: 'Áo khoác ngoài / Áo gió',
   'ao-ba-ba': 'Áo bà ba Nam Bộ',
   'ao-dai': 'Áo dài truyền thống Việt Nam',
+  'royal-guard': 'Quân phục Lính gác (đai chéo chữ X)',
+  'inventor-vest': 'Áo ghi-lê nhà phát minh + khăn cổ',
+  'lab-coat': 'Áo blouse trắng khoa học / bác sĩ',
+  'royal-cape': 'Áo choàng quý tộc / hoàng gia',
 };
 
 export const BOTTOM_STYLE_LABELS: Record<string, string> = {
@@ -424,9 +508,12 @@ export const DEFAULT_SETTINGS: Settings = {
   captionsEnabled: true,
   captionStyle: 'bold-outline',
   showShotCodeHud: true,
+  exportShowShotCodeHud: false,
   exportPreset: 'final-1080p',
   crf: 18,
   encoder: 'libx264',
+  productionProfileId: 'general-shorts',
+  ttsPronunciationMap: { Boong: 'Bong' },
 };
 
 export const STARTER_CHARACTERS: Character[] = [
@@ -434,6 +521,7 @@ export const STARTER_CHARACTERS: Character[] = [
     id: 'minh-nv',
     name: 'Anh Minh',
     seed: 1042,
+    rigStyle: 'classic',
     gender: 'male',
     ageGroup: 'adult',
     voiceId: 'auto',
@@ -463,6 +551,7 @@ export const STARTER_CHARACTERS: Character[] = [
     id: 'lan-nv',
     name: 'Chị Lan',
     seed: 2088,
+    rigStyle: 'classic',
     gender: 'female',
     ageGroup: 'adult',
     voiceId: 'auto',

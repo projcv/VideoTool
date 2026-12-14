@@ -1,26 +1,135 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  /* Semantic Color Tokens */
+  --color-canvas: var(--cs-canvas);
+  --color-surface: var(--cs-surface);
+  --color-surface-raised: var(--cs-surface-raised);
+  --color-surface-subtle: var(--cs-surface-subtle);
+  --color-border: var(--cs-border);
+  --color-border-strong: var(--cs-border-strong);
+  --color-text: var(--cs-text);
+  --color-text-muted: var(--cs-text-muted);
+  --color-text-subtle: var(--cs-text-subtle);
+
+  --color-primary: var(--cs-primary);
+  --color-primary-hover: var(--cs-primary-hover);
+  --color-primary-soft: var(--cs-primary-soft);
+  --color-primary-fg: var(--cs-primary-fg);
+
+  --color-success: var(--cs-success);
+  --color-success-soft: var(--cs-success-soft);
+  --color-warning: var(--cs-warning);
+  --color-warning-soft: var(--cs-warning-soft);
+  --color-danger: var(--cs-danger);
+  --color-danger-soft: var(--cs-danger-soft);
+  --color-info: var(--cs-info);
+  --color-info-soft: var(--cs-info-soft);
+
+  /* Self-hosted Typography (OFL, no CDN) */
+  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Radii */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+
+  /* Elevation Shadows */
+  --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.06);
+  --shadow-md: 0 10px 26px -6px rgb(15 23 42 / 0.14);
+  --shadow-lg: 0 20px 44px -10px rgb(15 23 42 / 0.28);
+
+  /* Motion */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --duration-slow: 260ms;
+}
+
+:root {
+  color-scheme: light;
+  --cs-canvas: #F8FAFC;
+  --cs-surface: #FFFFFF;
+  --cs-surface-raised: #FFFFFF;
+  --cs-surface-subtle: #F1F5F9;
+  --cs-border: #E2E8F0;
+  --cs-border-strong: #CBD5E1;
+  --cs-text: #0F172A;
+  --cs-text-muted: #475569;
+  --cs-text-subtle: #64748B;
+
+  --cs-primary: #2563EB;
+  --cs-primary-hover: #1D4ED8;
+  --cs-primary-soft: #EFF6FF;
+  --cs-primary-fg: #FFFFFF;
+
+  --cs-success: #15803D;
+  --cs-success-soft: #F0FDF4;
+  --cs-warning: #B45309;
+  --cs-warning-soft: #FFFBEB;
+  --cs-danger: #DC2626;
+  --cs-danger-soft: #FEF2F2;
+  --cs-info: #0369A1;
+  --cs-info-soft: #F0F9FF;
+}
+
+.dark {
+  color-scheme: dark;
+  --cs-canvas: #0B0F17;
+  --cs-surface: #111827;
+  --cs-surface-raised: #182234;
+  --cs-surface-subtle: #161F30;
+  --cs-border: #243045;
+  --cs-border-strong: #334155;
+  --cs-text: #F1F5F9;
+  --cs-text-muted: #94A3B8;
+  --cs-text-subtle: #7C8EA6;
+
+  --cs-primary: #3B82F6;
+  --cs-primary-hover: #2563EB;
+  --cs-primary-soft: #172554;
+  --cs-primary-fg: #FFFFFF;
+
+  --cs-success: #22C55E;
+  --cs-success-soft: #052E16;
+  --cs-warning: #F59E0B;
+  --cs-warning-soft: #451A03;
+  --cs-danger: #F87171;
+  --cs-danger-soft: #450A0A;
+  --cs-info: #38BDF8;
+  --cs-info-soft: #082F49;
+}
 
 @layer base {
-  :root {
-    --studio-bg: #0b0e14;
-    --studio-sidebar: #0f131c;
-    --studio-surface: #151a26;
-    --studio-surface-hover: #1b2232;
-    --studio-border: #232b3d;
-    --studio-text: #f1f5f9;
-    --studio-muted: #94a3b8;
-    --studio-primary: #3b82f6;
+  html,
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--cs-canvas);
+    color: var(--cs-text);
+    font-family: var(--font-sans);
   }
 
-  body {
-    font-family: 'Plus Jakarta Sans', 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
-    background-color: var(--studio-bg);
-    color: var(--studio-text);
-    overflow-x: hidden;
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  select:not(:disabled),
+  summary {
+    cursor: pointer;
   }
 
-  code, pre, .font-mono {
-    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  select option,
+  select optgroup {
+    background-color: var(--cs-surface-raised);
+    color: var(--cs-text);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--cs-primary);
+    outline-offset: 2px;
   }
 }
 
@@ -28,38 +137,32 @@
   font-variant-numeric: tabular-nums;
 }
 
-.no-scrollbar {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
+/* PixiJS stage canvases keep fixed internal buffer and scale purely via CSS */
+.pixi-stage-host canvas {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
 }
 
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
+/* Safe-area bottom padding helper for mobile navigation */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
-/* Thanh cuộn tối gọn gàng cho giao diện Studio */
-::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+/* Subtle custom scrollbars for contained scroll panels */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--cs-border-strong) transparent;
 }
 
-::-webkit-scrollbar-track {
-  background: #0b0e14;
-}
-
-::-webkit-scrollbar-thumb {
-  background: #232b3d;
-  border-radius: 4px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #334155;
-}
-
+/* Respect user motion preferences strictly */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

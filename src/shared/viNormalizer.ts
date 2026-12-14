@@ -98,10 +98,45 @@ const ABBREVIATIONS: Array<[RegExp, string]> = [
   [/\bATM\b/gi, 'cây rút tiền'],
 ];
 
+function escapeRegExp(raw: string): string {
+  return raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Áp dụng bản đồ phát âm riêng cho chuỗi đưa vào TTS (ví dụ: Boong -> Bong).
+ * Quy tắc Mục 9 (cartoon-studio-production): CHỈ áp dụng cho văn bản gửi TTS,
+ * tuyệt đối không sửa chính tả gốc ở phụ đề, bóng thoại hay tiêu đề.
+ */
+export function applyPronunciationMap(
+  input: string,
+  pronunciationMap?: Record<string, string>,
+): string {
+  if (!pronunciationMap) return input;
+  const entries = Object.entries(pronunciationMap)
+    .map(([src, dst]) => [src.trim(), dst.trim()] as const)
+    .filter(([src, dst]) => src.length > 0 && dst.length > 0)
+    .sort((a, b) => b[0].length - a[0].length);
+  if (entries.length === 0) return input;
+
+  let text = input;
+  for (const [src, dst] of entries) {
+    const escaped = escapeRegExp(src);
+    const re = new RegExp(`(^|[^\\p{L}\\p{N}_])(${escaped})(?=$|[^\\p{L}\\p{N}_])`, 'giu');
+    text = text.replace(re, (_match, prefix: string) => `${prefix}${dst}`);
+  }
+  return text;
+}
+
 /** Chuẩn hóa toàn diện câu thoại tiếng Việt trước khi tổng hợp giọng nói */
-export function normalizeVietnameseForTts(input: string): string {
+export function normalizeVietnameseForTts(
+  input: string,
+  pronunciationMap?: Record<string, string>,
+): string {
   let text = input.trim().replace(/\s+/g, ' ');
   if (!text) return '';
+
+  // 0. Bản đồ phát âm riêng cho TTS (giữ nguyên chính tả gốc trên phụ đề)
+  text = applyPronunciationMap(text, pronunciationMap);
 
   // 1. Ngày tháng dạng dd/mm/yyyy hoặc dd/mm
   text = text.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g, (_m, d, mo, y) => {

@@ -7,8 +7,10 @@ export {
   type VoiceClipInput,
 } from './mixer';
 export {
+  BUILT_IN_SFX_CUES,
   collectTimelineSfxCues,
   synthesizeSfxCue,
+  type BuiltInSfxCue,
   type MinimalResolvedShotForSfx,
   type ScheduledSfxEvent,
 } from './sfxSynth';

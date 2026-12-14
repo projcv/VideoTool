@@ -1,13 +1,38 @@
-import { Container, Graphics, Text, TextStyle } from 'pixi.js';
+import { Container, Graphics, Sprite, Text, TextStyle, type Renderer, type Texture } from 'pixi.js';
 import { buildCharacterView, updateCharacterView } from '../character/rig';
 import { createPrng, hashStringToSeed } from '../shared/prng';
-import type { CaptionStyleSchema } from '../shared/schemas';
+import type {
+  CameraAngle,
+  CaptionStyleSchema,
+  Pose,
+  SceneQuality,
+  ShotCharacterPlacement,
+  ShotPropPlacement,
+  ShotSize,
+  TimelineWord,
+} from '../shared/schemas';
 import type { ResolvedSceneState } from '../shared/timeline';
 import type { z } from 'zod';
+import type { AutoDirectDecision } from './autoDirect';
 import { buildBackgroundLayer } from './backgrounds';
+import {
+  computeHorizonY,
+  computePerspectiveScaleAtY,
+  DEFAULT_PARALLAX_FACTORS,
+  resolvePerspectiveCamera,
+  resolveStandAtToStage,
+} from './cameraModel';
+import { buildEnhancedBackgroundLayers } from './enhancedBackgrounds';
 import { buildExplainerGraphic } from './explainer';
 import { buildPropView } from './props';
-import type { Pose, ShotCharacterPlacement, ShotPropPlacement, TimelineWord } from '../shared/schemas';
+import { getSceneLightingProfile, getSceneReference } from './refs';
+import {
+  CHARACTER_HEIGHT_SPECS,
+  computePropRenderScale,
+  getWorldPropSpec,
+  REF_GROUND_Y,
+  RIG_ADULT_BASE_PX,
+} from './worldScale';
 import type { StyleResourceCache } from '../styles/cache';
 import { computeCameraTransform } from '../styles/cameras';
 import { buildKaraokeCaptionContainer } from '../styles/captions';
@@ -39,9 +64,20 @@ export interface ComposeSceneOptions {
   frameIndex?: number;
   viewportWidth?: number;
   viewportHeight?: number;
+  renderer?: Renderer;
   styleCache?: StyleResourceCache;
   resolvedShotStyle?: ResolvedShotStyle;
   resolvedShotStylesById?: ReadonlyMap<string, ResolvedShotStyle>;
+  /** Chế độ chất lượng bối cảnh: 'standard' giữ nguyên 100% khung hình cũ, 'enhanced' bật đa lớp + tỷ lệ thực + phối cảnh */
+  sceneQuality?: SceneQuality;
+  /** Quyết định autoDirect theo mã cảnh (khi bật autoDirect) */
+  autoDirectByShotId?: ReadonlyMap<string, AutoDirectDecision>;
+  /** Texture ảnh nền ngoài đã tải sẵn theo đường dẫn imagePath (R7) */
+  externalBgTexturesByPath?: ReadonlyMap<string, Texture>;
+  /** Texture bối cảnh 3D thật kết xuất từ ThreeStageRenderer (lớp sau nhân vật) */
+  threeBackdropTexture?: Texture | null;
+  /** Texture tiền cảnh 3D trong suốt (vd bàn gỗ xưởng phát minh che chân nhân vật) */
+  threeForegroundTexture?: Texture | null;
 }
 
 export interface ComposeResult {
@@ -528,6 +564,49 @@ function buildCaptionLayer(
   return { container, overflow };
 }
 
+function hexToColorNum(hex: string, fallback = 0xffffff): number {
+  const clean = hex.replace('#', '');
+  const n = Number.parseInt(clean, 16);
+  return Number.isNaN(n) ? fallback : n;
+}
+
+/** Pha nhẹ màu trắng với ambientTint theo lighting profile (giữ nhân vật hòa sáng tự nhiên mà không bị bệt tối) */
+function computeSoftAmbientTint(tintHex: string, strength: number): number {
+  const k = Math.max(0, Math.min(0.45, strength));
+  if (k <= 0.01) return 0xffffff;
+  const target = hexToColorNum(tintHex, 0xffffff);
+  const tr = (target >> 16) & 0xff;
+  const tg = (target >> 8) & 0xff;
+  const tb = target & 0xff;
+  const r = Math.round(255 + (tr - 255) * k);
+  const g = Math.round(255 + (tg - 255) * k);
+  const b = Math.round(255 + (tb - 255) * k);
+  return (r << 16) | (g << 8) | b;
+}
+
+/** Vẽ bóng tiếp đất theo góc chiếu mặt trời (lighting.sunAzimuthDeg) & độ cao nhấc chân khỏi đất */
+function drawDirectionalGroundShadow(
+  g: Graphics,
+  x: number,
+  groundY: number,
+  liftPx: number,
+  radiusX: number,
+  radiusY: number,
+  sunAzimuthDeg: number,
+  shadowAlpha: number,
+): void {
+  const heightFactor = Math.max(0.35, 1 - Math.max(0, liftPx) / 260);
+  const rad = ((sunAzimuthDeg - 90) * Math.PI) / 180;
+  const skewX = Math.cos(rad) * 18 * heightFactor;
+  const rx = radiusX * heightFactor;
+  const ry = radiusY * heightFactor;
+  const a = shadowAlpha * heightFactor;
+  // Vòng bóng mềm rộng
+  g.ellipse(x + skewX, groundY + 4, rx * 1.25, ry * 1.2).fill({ color: 0x0f172a, alpha: a * 0.42 });
+  // Lõi bóng tiếp đất (contact AO) ngay dưới đế chân/vật
+  g.ellipse(x + skewX * 0.35, groundY + 2, rx * 0.85, ry * 0.78).fill({ color: 0x0f172a, alpha: a * 0.72 });
+}
+
 /** Dựng và vẽ trọn vẹn các lớp cảnh hoạt hình + sơ đồ nguyên lý 1080×1920 hoàn toàn tất định */
 export function composeSceneOnStage(
   stage: Container,
@@ -544,194 +623,718 @@ export function composeSceneOnStage(
     child.destroy({ children: true });
   }
 
+  const isEnhanced = options.sceneQuality === 'enhanced' || Boolean(state.shot.externalBackground);
+
   let overflowCount = 0;
 
   // Container thế giới chịu tác động của Camera & Transition
   const world = new Container();
   stage.addChild(world);
 
-  // Lớp 1: Background (hỗ trợ 9 bối cảnh sẵn + bối cảnh tùy biến kể cả vũ trụ có sao lấp lánh)
-  const bgLayer = buildBackgroundLayer(state.shot.backgroundId, state.customBackground, state.timeMs);
-  world.addChild(bgLayer);
-
-  // Lớp 2: Mid Props & Foreground Props (44 vật thể/động vật/hành tinh sẵn + customObjects đa hình khối + chuyển động nâng cao)
-  const midPropsLayer = new Container();
-  const fgPropsLayer = new Container();
-  const shotTimeSec = state.shotLocalTimeMs / 1000;
-  for (const prop of state.shot.props) {
-    const resolvedCustomObj = prop.customObject ?? state.customObjects[prop.propId];
-    const isMovingFast =
-      prop.motion === 'run' ||
-      prop.motion === 'fly' ||
-      prop.motion === 'arc-jump' ||
-      prop.motion === 'move-to' ||
-      prop.motion === 'orbit';
-    const pv = buildPropView(prop.propId, {
-      label: prop.label,
-      color: prop.color,
-      customObject: resolvedCustomObj,
-      timeSec: shotTimeSec,
-      isMovingFast,
-      speed: prop.speed ?? 1,
-    });
-    applyPropMotion(pv, prop, state.shotLocalTimeMs, state.timelineShot.durationMs, options.seed);
-    if (prop.layer === 'foreground') {
-      fgPropsLayer.addChild(pv);
-    } else {
-      midPropsLayer.addChild(pv);
-    }
-  }
-  world.addChild(midPropsLayer);
-
-  // Lớp 3: Characters (hỗ trợ đi bộ, chạy nhanh, xoay tròn, nhảy bật từ JSON)
-  const charsLayer = new Container();
-  let activeSpeakerX = STAGE_W / 2;
-  let activeSpeakerName = state.activeSpeakerName;
-
-  for (const chState of state.characters) {
-    const rig = buildCharacterView(chState.character);
-    const trChar = computeCharacterTransform(
-      chState.placement,
-      chState.pose,
-      state.shotLocalTimeMs,
-      state.timelineShot.durationMs,
-    );
-    rig.root.x = trChar.x;
-    rig.root.y = trChar.y;
-    rig.root.rotation = trChar.rotation;
-    updateCharacterView(rig, {
-      pose: trChar.pose,
-      emotion: chState.emotion,
-      mouthShape: chState.mouthShape,
-      timeMs: state.timeMs,
-      isSpeaking: chState.isSpeaking,
-      facing: trChar.facing,
-      walkBlend: trChar.walkBlend,
-    });
-    rig.root.scale.set(rig.root.scale.x * trChar.scale, rig.root.scale.y * trChar.scale);
-    charsLayer.addChild(rig.root);
-
-    if (chState.isSpeaking) {
-      activeSpeakerX = trChar.x;
-      activeSpeakerName = chState.character.name;
-    }
-  }
-  world.addChild(charsLayer);
-
-  // Lớp 4: Foreground Props
-  world.addChild(fgPropsLayer);
-
   // Giải mã thông tin phong cách cảnh trước để dùng đồng bộ cho Camera, Look & Chuyển cảnh liên-look
   const resolvedShot =
     options.resolvedShotStyle ?? options.resolvedShotStylesById?.get(state.shot.id);
   const activeLook = resolvedShot?.lookAdapter;
 
-  // Tính toán Camera thuần theo shotProgress + gói camera + seeded PRNG (classic giữ nguyên 100% v3.1)
-  const { camX, camY, camScale, camRotation } = computeCameraTransform({
-    camera: state.camera,
-    cameraPackId: resolvedShot?.cameraPackId,
-    shotProgress: state.shotProgress,
-    shotLocalTimeMs: state.shotLocalTimeMs,
-    seed: options.seed,
-    shotId: state.shot.id,
-  });
+  let activeSpeakerX = STAGE_W / 2;
+  let activeSpeakerName = state.activeSpeakerName;
+  let camX = 0;
+  let camY = 0;
+  let camScale = 1;
+  let camRotation = 0;
 
-  world.pivot.set(STAGE_W / 2, STAGE_H / 2);
-  world.position.set(STAGE_W / 2 + camX, STAGE_H / 2 + camY);
-  world.scale.set(camScale);
-  if (camRotation !== 0) {
-    world.rotation = camRotation;
-  }
+  if (!isEnhanced) {
+    // =========================================================================
+    // CHẾ ĐỘ CHUẨN (STANDARD): GIỮ NGUYÊN 100% ĐƯỜNG DẪN V3.1/V3.2 GOLDEN FRAMES
+    // =========================================================================
+    // Lớp 1: Background
+    const bgLayer = buildBackgroundLayer(state.shot.backgroundId, state.customBackground, state.timeMs);
+    world.addChild(bgLayer);
 
-  const effectiveTransition = resolvedShot?.effectiveTransition ?? state.transition;
-  const frameIndex = options.frameIndex ?? Math.round((state.timeMs * 30) / 1000);
-  const frameStyleCtx = activeLook
-    ? {
-        lookId: activeLook.manifest.id,
-        sceneType: resolvedShot!.sceneType,
-        frameIndex,
-        boilStep: Math.floor(frameIndex / 2),
-        timeMs: state.timeMs,
-        shotLocalTimeMs: state.shotLocalTimeMs,
-        shotDurationMs: state.timelineShot.durationMs,
-        seed: options.seed,
-        stageWidth: options.viewportWidth ?? STAGE_W,
-        stageHeight: options.viewportHeight ?? STAGE_H,
-        cache: options.styleCache,
+    // Lớp 2: Mid Props & Foreground Props
+    const midPropsLayer = new Container();
+    const fgPropsLayer = new Container();
+    const shotTimeSec = state.shotLocalTimeMs / 1000;
+    for (const prop of state.shot.props) {
+      const resolvedCustomObj = prop.customObject ?? state.customObjects[prop.propId];
+      const isMovingFast =
+        prop.motion === 'run' ||
+        prop.motion === 'fly' ||
+        prop.motion === 'arc-jump' ||
+        prop.motion === 'move-to' ||
+        prop.motion === 'orbit';
+      const pv = buildPropView(prop.propId, {
+        label: prop.label,
+        color: prop.color,
+        customObject: resolvedCustomObj,
+        timeSec: shotTimeSec,
+        isMovingFast,
+        speed: prop.speed ?? 1,
+        glow: prop.glow,
+        glowColor: prop.glowColor,
+        stickerOutline: prop.stickerOutline,
+      });
+      applyPropMotion(pv, prop, state.shotLocalTimeMs, state.timelineShot.durationMs, options.seed);
+      if (prop.layer === 'foreground') {
+        fgPropsLayer.addChild(pv);
+      } else {
+        midPropsLayer.addChild(pv);
       }
-    : undefined;
+    }
+    world.addChild(midPropsLayer);
 
-  const drawStyleCtx = frameStyleCtx ? activeLook?.getDrawContext?.(frameStyleCtx) : undefined;
-  if (drawStyleCtx?.dropShadow) {
-    // Bóng đổ cắt giấy tinh tế đặt ngay dưới chân nhân vật cho phong cách paper-cut (classic bỏ qua 100%)
-    const paperShadows = new Graphics();
+    // Lớp 3: Characters
+    const charsLayer = new Container();
     for (const chState of state.characters) {
+      const rig = buildCharacterView(chState.character);
       const trChar = computeCharacterTransform(
         chState.placement,
         chState.pose,
         state.shotLocalTimeMs,
         state.timelineShot.durationMs,
       );
-      paperShadows
-        .ellipse(
-          trChar.x + drawStyleCtx.dropShadow.offsetX,
-          trChar.y + drawStyleCtx.dropShadow.offsetY,
-          84 * trChar.scale,
-          20 * trChar.scale,
-        )
-        .fill({ color: drawStyleCtx.dropShadow.color, alpha: drawStyleCtx.dropShadow.alpha });
+      rig.root.x = trChar.x;
+      rig.root.y = trChar.y;
+      rig.root.rotation = trChar.rotation;
+      updateCharacterView(rig, {
+        pose: trChar.pose,
+        emotion: chState.emotion,
+        mouthShape: chState.mouthShape,
+        timeMs: state.timeMs,
+        isSpeaking: chState.isSpeaking,
+        facing: trChar.facing,
+        walkBlend: trChar.walkBlend,
+      });
+      rig.root.scale.set(rig.root.scale.x * trChar.scale, rig.root.scale.y * trChar.scale);
+      charsLayer.addChild(rig.root);
+
+      if (chState.isSpeaking) {
+        activeSpeakerX = trChar.x;
+        activeSpeakerName = chState.character.name;
+      }
     }
-    world.addChildAt(paperShadows, Math.min(2, world.children.length));
-  }
+    world.addChild(charsLayer);
 
-  if (drawStyleCtx?.paperRimWidth && drawStyleCtx.paperRimColor !== undefined) {
-    // Khung giấy cắt mảnh bao viền toàn cảnh tạo chiều sâu hộp giấy thủ công
-    const paperFrame = new Graphics();
-    const rim = drawStyleCtx.paperRimWidth;
-    paperFrame
-      .rect(rim / 2, rim / 2, STAGE_W - rim, STAGE_H - rim)
-      .stroke({ width: rim, color: drawStyleCtx.paperRimColor, alpha: 0.72 });
-    world.addChild(paperFrame);
-  }
+    // Lớp 4: Foreground Props
+    world.addChild(fgPropsLayer);
 
-  if (activeLook?.manifest.id === 'painted-depth') {
-    // Tầng 3 (2.5D): Tách parallax nhiều lớp theo chuyển động máy quay + sàn phối cảnh + bụi sáng đèn ấm
-    bgLayer.x = -camX * 0.45;
-    bgLayer.y = -camY * 0.35;
-    midPropsLayer.x = -camX * 0.18;
-    fgPropsLayer.x = camX * 0.22;
-    fgPropsLayer.y = camY * 0.15;
-
-    const { floorAndHaze, lightMotes } = buildPaintedDepthStageLayers({
-      stageWidth: STAGE_W,
-      stageHeight: STAGE_H,
-      timeMs: state.timeMs,
+    const camRes = computeCameraTransform({
+      camera: state.camera,
+      cameraPackId: resolvedShot?.cameraPackId,
+      shotProgress: state.shotProgress,
+      shotLocalTimeMs: state.shotLocalTimeMs,
       seed: options.seed,
       shotId: state.shot.id,
+      focusX: activeSpeakerX,
     });
-    floorAndHaze.x = -camX * 0.25;
-    world.addChildAt(floorAndHaze, Math.min(1, world.children.length));
-    world.addChild(lightMotes);
-  }
+    camX = camRes.camX;
+    camY = camRes.camY;
+    camScale = camRes.camScale;
+    camRotation = camRes.camRotation;
 
-  // Lớp 4.2: Hiệu ứng thời tiết & môi trường tất định theo cảnh (mặc định 'none' -> bỏ qua 100%)
-  const activeWeather = resolvedShot?.weather ?? state.shot.weather ?? 'none';
-  if (activeWeather !== 'none') {
-    const weatherLayer = buildWeatherFxLayer({
-      weather: activeWeather,
-      stageWidth: STAGE_W,
-      stageHeight: STAGE_H,
-      timeMs: state.timeMs,
+    world.pivot.set(STAGE_W / 2, STAGE_H / 2);
+    world.position.set(STAGE_W / 2 + camX, STAGE_H / 2 + camY);
+    world.scale.set(camScale);
+    if (camRotation !== 0) {
+      world.rotation = camRotation;
+    }
+
+    const frameIndex = options.frameIndex ?? Math.round((state.timeMs * 30) / 1000);
+    const frameStyleCtx = activeLook
+      ? {
+          lookId: activeLook.manifest.id,
+          sceneType: resolvedShot!.sceneType,
+          frameIndex,
+          boilStep: Math.floor(frameIndex / 2),
+          timeMs: state.timeMs,
+          shotLocalTimeMs: state.shotLocalTimeMs,
+          shotDurationMs: state.timelineShot.durationMs,
+          seed: options.seed,
+          stageWidth: options.viewportWidth ?? STAGE_W,
+          stageHeight: options.viewportHeight ?? STAGE_H,
+          cache: options.styleCache,
+        }
+      : undefined;
+
+    const drawStyleCtx = frameStyleCtx ? activeLook?.getDrawContext?.(frameStyleCtx) : undefined;
+    if (drawStyleCtx?.dropShadow) {
+      const paperShadows = new Graphics();
+      for (const chState of state.characters) {
+        const trChar = computeCharacterTransform(
+          chState.placement,
+          chState.pose,
+          state.shotLocalTimeMs,
+          state.timelineShot.durationMs,
+        );
+        paperShadows
+          .ellipse(
+            trChar.x + drawStyleCtx.dropShadow.offsetX,
+            trChar.y + drawStyleCtx.dropShadow.offsetY,
+            84 * trChar.scale,
+            20 * trChar.scale,
+          )
+          .fill({ color: drawStyleCtx.dropShadow.color, alpha: drawStyleCtx.dropShadow.alpha });
+      }
+      world.addChildAt(paperShadows, Math.min(2, world.children.length));
+    }
+
+    if (drawStyleCtx?.paperRimWidth && drawStyleCtx.paperRimColor !== undefined) {
+      const paperFrame = new Graphics();
+      const rim = drawStyleCtx.paperRimWidth;
+      paperFrame
+        .rect(rim / 2, rim / 2, STAGE_W - rim, STAGE_H - rim)
+        .stroke({ width: rim, color: drawStyleCtx.paperRimColor, alpha: 0.72 });
+      world.addChild(paperFrame);
+    }
+
+    if (activeLook?.manifest.id === 'painted-depth') {
+      bgLayer.x = -camX * 0.45;
+      bgLayer.y = -camY * 0.35;
+      midPropsLayer.x = -camX * 0.18;
+      fgPropsLayer.x = camX * 0.22;
+      fgPropsLayer.y = camY * 0.15;
+
+      const { floorAndHaze, lightMotes } = buildPaintedDepthStageLayers({
+        stageWidth: STAGE_W,
+        stageHeight: STAGE_H,
+        timeMs: state.timeMs,
+        seed: options.seed,
+        shotId: state.shot.id,
+      });
+      floorAndHaze.x = -camX * 0.25;
+      world.addChildAt(floorAndHaze, Math.min(1, world.children.length));
+      world.addChild(lightMotes);
+    }
+
+    const activeWeather = resolvedShot?.weather ?? state.shot.weather ?? 'none';
+    if (activeWeather !== 'none') {
+      const weatherLayer = buildWeatherFxLayer({
+        weather: activeWeather,
+        stageWidth: STAGE_W,
+        stageHeight: STAGE_H,
+        timeMs: state.timeMs,
+        seed: options.seed,
+        shotId: state.shot.id,
+      });
+      if (weatherLayer) {
+        world.addChild(weatherLayer);
+      }
+    }
+
+    if (activeLook?.applyWorldPostProcess && frameStyleCtx) {
+      activeLook.applyWorldPostProcess(world, frameStyleCtx);
+    }
+  } else {
+    // =========================================================================
+    // CHẾ ĐỘ NÂNG CAO (ENHANCED): BỐI CẢNH ĐA LỚP + TỶ LỆ THỰC + GÓC MÁY PHỐI CẢNH
+    // =========================================================================
+    const sceneRef = getSceneReference(state.shot.backgroundId, state.customBackground);
+    const autoDecision = options.autoDirectByShotId?.get(state.shot.id);
+    const cameraAngle: CameraAngle = state.shot.cameraAngle ?? autoDecision?.cameraAngle ?? 'eye-level';
+    const shotSize: ShotSize = state.shot.shotSize ?? autoDecision?.shotSize ?? 'wide';
+    const effectiveCameraMove = state.shot.camera !== 'static' ? state.shot.camera : (autoDecision?.cameraMove ?? state.camera);
+    const timeOfDay = state.shot.timeOfDay ?? state.customBackground?.timeOfDay ?? sceneRef.defaultTimeOfDay;
+    const { profile: lighting } = getSceneLightingProfile(sceneRef, timeOfDay);
+    const extBg = state.shot.externalBackground;
+    const extTex = extBg ? options.externalBgTexturesByPath?.get(extBg.imagePath) : undefined;
+
+    const horizonY =
+      extBg?.horizonY ??
+      computeHorizonY({
+        cameraAngle,
+        cameraHeightM: state.shot.cameraHeightM,
+        sceneHorizonOverride: sceneRef.horizonByAngle,
+      });
+
+    // 1. Dựng lớp nền 3D thật (Three.js), ảnh nền ngoài R7, hoặc fallback đa tầng 2.5D khi chạy headless
+    const skyHolder = new Container();
+    const farHolder = new Container();
+    const midHolder = new Container();
+    const groundHolder = new Container();
+    const dynamicHolder = new Container();
+    const fgOverlayHolder = new Container();
+
+    const useThree3D = Boolean(!extBg && options.threeBackdropTexture);
+    let groundTopY = Math.round(Math.max(820, Math.min(1440, horizonY + 215)));
+
+    if (extBg && extTex) {
+      const spr = new Sprite(extTex);
+      const targetW = STAGE_W + 320;
+      const targetH = STAGE_H + 320;
+      const texW = Math.max(1, extTex.width);
+      const texH = Math.max(1, extTex.height);
+      const coverScale = Math.max(targetW / texW, targetH / texH);
+      spr.anchor.set(0.5);
+      spr.position.set(STAGE_W / 2, STAGE_H / 2);
+      spr.scale.set(coverScale);
+      midHolder.addChild(spr);
+
+      // Chỉnh màu khí quyển nhẹ theo timeOfDay (sunset ấm / night trầm xanh) để nhân vật hòa vào ảnh ngoài
+      if (timeOfDay !== 'day') {
+        const gradeG = new Graphics();
+        gradeG.rect(-160, -160, STAGE_W + 320, STAGE_H + 320).fill({
+          color: hexToColorNum(lighting.ambientTint, 0x1e293b),
+          alpha: timeOfDay === 'night' ? 0.34 : 0.2,
+        });
+        midHolder.addChild(gradeG);
+      }
+    } else if (useThree3D && options.threeBackdropTexture) {
+      // Bối cảnh 3D thật kết xuất trực tiếp ở tỷ lệ 1:1, không double-zoom hay cắt viền
+      const bg3dSprite = new Sprite(options.threeBackdropTexture);
+      bg3dSprite.width = STAGE_W;
+      bg3dSprite.height = STAGE_H;
+      world.addChild(bg3dSprite);
+    } else {
+      const enhancedBg = buildEnhancedBackgroundLayers({
+        backgroundId: state.shot.backgroundId,
+        customBackground: state.customBackground,
+        timeOfDay,
+        cameraAngle,
+        horizonY,
+        timeMs: state.timeMs,
+        seed: options.seed,
+        renderer: options.renderer,
+        styleCache: options.styleCache,
+        viewportWidth: options.viewportWidth ?? STAGE_W,
+      });
+      groundTopY = enhancedBg.groundTopY;
+      skyHolder.addChild(enhancedBg.skyLayer);
+      farHolder.addChild(enhancedBg.farLayer);
+      midHolder.addChild(enhancedBg.midLayer);
+      groundHolder.addChild(enhancedBg.nearGroundLayer);
+      dynamicHolder.addChild(enhancedBg.dynamicLayer);
+      fgOverlayHolder.addChild(enhancedBg.fgOverlayLayer);
+    }
+
+    if (!useThree3D) {
+      world.addChild(skyHolder, farHolder, midHolder, dynamicHolder, groundHolder);
+    }
+
+    // Nếu cận cảnh (close-up), phủ một lớp mờ khí quyển cực nhẹ phía sau nhân vật để tách nền tinh tế
+    if (shotSize === 'close-up') {
+      const dofVeil = new Graphics();
+      dofVeil.rect(-160, -160, STAGE_W + 320, STAGE_H + 320).fill({
+        color: hexToColorNum(lighting.hazeColor, 0x0f172a),
+        alpha: useThree3D ? 0.08 : 0.14,
+      });
+      world.addChild(dofVeil);
+    }
+
+    // 2. Lớp bóng tiếp đất theo hướng mặt trời + Lớp diễn viên & đạo cụ có Y-sorting theo chiều sâu
+    const groundShadows = new Graphics();
+    const actorsLayer = new Container();
+    actorsLayer.sortableChildren = true;
+    const overlayPropsLayer = new Container();
+    const fgPropsLayer = new Container();
+
+    const primaryZone = sceneRef.standZones[0]!;
+    const softAmbientTint = computeSoftAmbientTint(lighting.ambientTint, lighting.ambientStrength);
+
+    // 3. Đặt nhân vật chuẩn tỷ lệ + phối cảnh theo độ sâu + bóng đổ định hướng
+    let activeSpeakerHeadY = 980;
+    const placedCharRecords: Array<{ x: number; yFeet: number; scale: number }> = [];
+
+    for (const chState of state.characters) {
+      const rig = buildCharacterView(chState.character);
+      const pl = chState.placement;
+
+      // Giải mã tọa độ chân nhân vật qua standAt (ưu tiên) hoặc x/y trực tiếp
+      let resolvedBaseX = pl.x ?? SLOT_X[pl.slot];
+      let resolvedBaseY = pl.y ?? REF_GROUND_Y;
+      let perspectiveScale = 1;
+
+      if (pl.standAt) {
+        const st = resolveStandAtToStage({
+          standAt: pl.standAt,
+          zone: primaryZone,
+          horizonY,
+          cameraAngle,
+        });
+        resolvedBaseX = st.x;
+        resolvedBaseY = st.yFeet;
+        perspectiveScale = st.perspectiveScale;
+      } else {
+        // Giữ chân nhân vật chạm đất hợp lý khi góc máy high-angle/low-angle thay đổi mặt đất
+        if (cameraAngle !== 'top-down' && resolvedBaseY < groundTopY + 40) {
+          resolvedBaseY = Math.max(groundTopY + 55, primaryZone.minY + 60);
+        }
+        perspectiveScale = computePerspectiveScaleAtY({
+          yFeet: resolvedBaseY,
+          horizonY,
+          cameraAngle,
+        });
+        if (useThree3D) {
+          perspectiveScale = Math.max(0.84, Math.min(1.16, perspectiveScale));
+        }
+      }
+
+      // Chạy hàm chuyển động nhân vật dựa trên vị trí gốc đã chuẩn hóa
+      const placementForMotion: ShotCharacterPlacement = {
+        ...pl,
+        x: resolvedBaseX,
+        y: resolvedBaseY,
+      };
+      const trChar = computeCharacterTransform(
+        placementForMotion,
+        chState.pose,
+        state.shotLocalTimeMs,
+        state.timelineShot.durationMs,
+      );
+
+      // Áp dụng hệ số chuẩn chiều cao thực theo nhóm tuổi (enhancedRigCorrection) & phối cảnh
+      const ageSpec = CHARACTER_HEIGHT_SPECS[chState.character.ageGroup] ?? CHARACTER_HEIGHT_SPECS.adult;
+      const finalScale = trChar.scale * perspectiveScale * ageSpec.enhancedRigCorrection;
+      const liftPx = Math.max(0, resolvedBaseY - trChar.y);
+
+      // Bóng tiếp đất định hướng (trừ khi cảnh abstract không có sàn)
+      if (sceneRef.category !== 'abstract') {
+        drawDirectionalGroundShadow(
+          groundShadows,
+          trChar.x,
+          resolvedBaseY,
+          liftPx,
+          72 * finalScale,
+          19 * finalScale,
+          lighting.sunAzimuthDeg,
+          lighting.shadowAlpha,
+        );
+      }
+
+      rig.root.x = trChar.x;
+      rig.root.y = trChar.y;
+      rig.root.rotation = trChar.rotation;
+      updateCharacterView(rig, {
+        pose: trChar.pose,
+        emotion: chState.emotion,
+        mouthShape: chState.mouthShape,
+        timeMs: state.timeMs,
+        isSpeaking: chState.isSpeaking,
+        facing: trChar.facing,
+        walkBlend: trChar.walkBlend,
+      });
+      rig.root.scale.set(rig.root.scale.x * finalScale, rig.root.scale.y * finalScale);
+
+      // Giữ viền trắng sticker (#FFFFFF) sắc nét, không nhuộm xỉn màu nhân vật có viền sticker
+      const hasStickerOutline =
+        chState.character.stickerOutline ?? chState.character.rigStyle === 'stick-sticker';
+      if (softAmbientTint !== 0xffffff && !hasStickerOutline) {
+        rig.root.tint = softAmbientTint;
+      }
+
+      rig.root.zIndex = Math.round(resolvedBaseY);
+      actorsLayer.addChild(rig.root);
+
+      const estHeightPx =
+        RIG_ADULT_BASE_PX * (ageSpec.realHeightM / 1.7) * chState.character.proportions.heightScale * finalScale;
+      placedCharRecords.push({ x: trChar.x, yFeet: resolvedBaseY, scale: finalScale });
+
+      if (chState.isSpeaking) {
+        activeSpeakerX = trChar.x;
+        activeSpeakerName = chState.character.name;
+        activeSpeakerHeadY = trChar.y - estHeightPx * 0.84;
+      }
+    }
+
+    // 4. Đặt đạo cụ sạch sẽ, chính xác vị trí (không bọc hộp kính tối mờ, không làm lệch đạo cụ đặt tay)
+    const shotTimeSec = state.shotLocalTimeMs / 1000;
+    for (const prop of state.shot.props) {
+      const resolvedCustomObj = prop.customObject ?? state.customObjects[prop.propId];
+      const spec = getWorldPropSpec(prop.propId);
+      const isMovingFast =
+        prop.motion === 'run' ||
+        prop.motion === 'fly' ||
+        prop.motion === 'arc-jump' ||
+        prop.motion === 'move-to' ||
+        prop.motion === 'orbit';
+
+      let baseX = prop.x;
+      let baseY = prop.y;
+      let pScale = 1;
+
+      if (prop.standAt) {
+        const st = resolveStandAtToStage({
+          standAt: prop.standAt,
+          zone: primaryZone,
+          horizonY,
+          cameraAngle,
+        });
+        baseX = st.x;
+        baseY = st.yFeet;
+        pScale = st.perspectiveScale;
+      } else {
+        pScale = computePerspectiveScaleAtY({ yFeet: baseY, horizonY, cameraAngle });
+      }
+
+      const explicitWorldScale = Boolean(
+        prop.standAt ||
+          prop.scaleMode === 'world' ||
+          prop.scaleMode === 'tabletop' ||
+          prop.scaleMode === 'handheld',
+      );
+
+      const scaleRes = computePropRenderScale({
+        propId: prop.propId,
+        enhanced: true,
+        requestedScaleMode: prop.scaleMode,
+        realSizeM: prop.realSizeM,
+        userScale: prop.scale,
+        perspectiveScale: pScale,
+      });
+
+      const pv = buildPropView(prop.propId, {
+        label: prop.label,
+        color: prop.color,
+        customObject: resolvedCustomObj,
+        timeSec: shotTimeSec,
+        isMovingFast,
+        speed: prop.speed ?? 1,
+        glow: prop.glow,
+        glowColor: prop.glowColor,
+        stickerOutline: prop.stickerOutline,
+      });
+
+      if (scaleRes.effectiveScaleMode === 'overlay' && !explicitWorldScale) {
+        // Hiển thị đạo cụ minh họa nổi sạch sẽ không bọc khung hộp tối gây rối bối cảnh 3D
+        const adjustedProp: ShotPropPlacement = {
+          ...prop,
+          x: baseX,
+          y: baseY,
+          scale: prop.scale ?? 1,
+        };
+        applyPropMotion(pv, adjustedProp, state.shotLocalTimeMs, state.timelineShot.durationMs, options.seed);
+        overlayPropsLayer.addChild(pv);
+      } else {
+        // Chỉ áp dụng quy đổi mét + dịch tâm chân đế khi đạo cụ khai báo standAt/scaleMode tường minh
+        const finalPropScale = explicitWorldScale
+          ? scaleRes.renderScale
+          : (prop.scale ?? 1) * (0.88 + 0.12 * Math.max(0.75, Math.min(1.2, pScale)));
+        const drawCenterY =
+          explicitWorldScale &&
+          spec.groundBound &&
+          (scaleRes.effectiveScaleMode === 'world' || scaleRes.effectiveScaleMode === 'tabletop')
+            ? baseY - spec.rawBottomOffsetPx * finalPropScale
+            : baseY;
+        const adjustedProp: ShotPropPlacement = {
+          ...prop,
+          x: baseX,
+          y: drawCenterY,
+          scale: finalPropScale,
+        };
+        applyPropMotion(pv, adjustedProp, state.shotLocalTimeMs, state.timelineShot.durationMs, options.seed);
+
+        // Giữ nguyên sắc rực rỡ cho đạo cụ phát sáng hoặc có viền trắng sticker
+        if (softAmbientTint !== 0xffffff && !prop.glow && !prop.stickerOutline) {
+          pv.tint = softAmbientTint;
+        }
+
+        if (spec.groundBound && sceneRef.category !== 'abstract' && !prop.glow && prop.layer !== 'foreground') {
+          const liftPx = Math.max(0, drawCenterY - pv.y);
+          drawDirectionalGroundShadow(
+            groundShadows,
+            pv.x,
+            baseY,
+            liftPx,
+            Math.min(160, Math.max(32, scaleRes.renderedHeightPx * 0.34)),
+            Math.min(36, Math.max(9, scaleRes.renderedHeightPx * 0.09)),
+            lighting.sunAzimuthDeg,
+            lighting.shadowAlpha * 0.85,
+          );
+        }
+
+        if (prop.layer === 'foreground') {
+          fgPropsLayer.addChild(pv);
+        } else {
+          pv.zIndex = Math.round(baseY);
+          actorsLayer.addChild(pv);
+        }
+      }
+    }
+
+    actorsLayer.sortChildren();
+
+    // 5. Tính toán góc máy phối cảnh + cỡ cảnh (shotSize) + chuyển động máy quay (cameraMove)
+    const focusXForCamera = state.characters.length > 0 ? activeSpeakerX : STAGE_W / 2;
+    const perspCam = resolvePerspectiveCamera({
+      cameraAngle,
+      shotSize,
+      cameraHeightM: state.shot.cameraHeightM,
+      sceneHorizonOverride: sceneRef.horizonByAngle,
+      focusX: focusXForCamera,
+      focusEyeY: activeSpeakerHeadY,
+      hasExplainer: Boolean(state.shot.explainer),
+    });
+
+    const moveRes = computeCameraTransform({
+      camera: effectiveCameraMove,
+      cameraPackId: resolvedShot?.cameraPackId,
+      shotProgress: state.shotProgress,
+      shotLocalTimeMs: state.shotLocalTimeMs,
       seed: options.seed,
       shotId: state.shot.id,
+      focusX: focusXForCamera,
     });
-    if (weatherLayer) {
-      world.addChild(weatherLayer);
-    }
-  }
 
-  if (activeLook?.applyWorldPostProcess && frameStyleCtx) {
-    activeLook.applyWorldPostProcess(world, frameStyleCtx);
+    if (useThree3D) {
+      // Bối cảnh 3D đã tự xử lý PerspectiveCamera thật: kẹp lớp bàn gỗ 3D tiền cảnh giữa nhân vật & đạo cụ trên bàn!
+      const actorsStage = new Container();
+      actorsStage.addChild(groundShadows, actorsLayer);
+
+      const fgPropsStage = new Container();
+      fgPropsStage.addChild(fgPropsLayer, overlayPropsLayer);
+
+      // Đồng bộ nhịp chuyển động 2D thật mượt với camera 3D (không làm mờ hay cắt viền nền 3D)
+      const hasFgDesk = Boolean(options.threeForegroundTexture);
+      const sizeScale2D =
+        shotSize === 'establishing'
+          ? 0.92
+          : shotSize === 'medium'
+            ? hasFgDesk
+              ? 1.06
+              : 1.12
+            : shotSize === 'close-up'
+              ? hasFgDesk
+                ? 1.12
+                : 1.24
+              : 1.0;
+      const moveScaleDelta = (moveRes.camScale - 1) * 0.55;
+      camScale = sizeScale2D * (1 + moveScaleDelta);
+      camX = moveRes.camX * 0.45 + (hasFgDesk ? 0 : perspCam.framingOffsetX * 0.28);
+      camY = moveRes.camY * 0.35 + (hasFgDesk ? 0 : perspCam.framingOffsetY * 0.25);
+      camRotation = moveRes.camRotation * 0.5;
+
+      actorsStage.pivot.set(STAGE_W / 2, STAGE_H * 0.72);
+      actorsStage.position.set(STAGE_W / 2 + camX, STAGE_H * 0.72 + camY);
+      actorsStage.scale.set(camScale);
+      if (camRotation !== 0) actorsStage.rotation = camRotation;
+
+      fgPropsStage.pivot.set(STAGE_W / 2, STAGE_H * 0.72);
+      fgPropsStage.position.set(STAGE_W / 2 + camX, STAGE_H * 0.72 + camY);
+      fgPropsStage.scale.set(camScale);
+      if (camRotation !== 0) fgPropsStage.rotation = camRotation;
+
+      world.addChild(actorsStage);
+      if (options.threeForegroundTexture) {
+        const fg3dSprite = new Sprite(options.threeForegroundTexture);
+        fg3dSprite.width = STAGE_W;
+        fg3dSprite.height = STAGE_H;
+        world.addChild(fg3dSprite);
+      }
+      world.addChild(fgPropsStage);
+    } else {
+      world.addChild(groundShadows, actorsLayer, fgPropsLayer, overlayPropsLayer, fgOverlayHolder);
+
+      // Tổng hợp khung hình 2.5D: cỡ cảnh (perspCam) × chuyển động máy quay (moveRes)
+      camScale = perspCam.framingScale * moveRes.camScale;
+      camX = perspCam.framingOffsetX + moveRes.camX;
+      camY = perspCam.framingOffsetY + moveRes.camY;
+      camRotation = moveRes.camRotation;
+
+      // Áp dụng Parallax đa lớp thực tế theo chuyển động ngang/dọc của máy quay
+      const pFactor = extBg ? extBg.parallaxStrength : 1;
+      const parallaxOffsetX = moveRes.camX + perspCam.framingOffsetX * 0.35;
+      const parallaxOffsetY = moveRes.camY + perspCam.framingOffsetY * 0.25;
+
+      skyHolder.x = -parallaxOffsetX * (1 - DEFAULT_PARALLAX_FACTORS.sky) * pFactor;
+      skyHolder.y = -parallaxOffsetY * (1 - DEFAULT_PARALLAX_FACTORS.sky) * 0.5 * pFactor;
+      farHolder.x = -parallaxOffsetX * (1 - DEFAULT_PARALLAX_FACTORS.far) * pFactor;
+      farHolder.y = -parallaxOffsetY * (1 - DEFAULT_PARALLAX_FACTORS.far) * 0.5 * pFactor;
+      midHolder.x = -parallaxOffsetX * (1 - DEFAULT_PARALLAX_FACTORS.mid) * pFactor;
+      midHolder.y = -parallaxOffsetY * (1 - DEFAULT_PARALLAX_FACTORS.mid) * 0.5 * pFactor;
+      dynamicHolder.x = midHolder.x;
+      dynamicHolder.y = midHolder.y;
+      fgOverlayHolder.x = parallaxOffsetX * (DEFAULT_PARALLAX_FACTORS.foreground - 1) * pFactor;
+      fgOverlayHolder.y = parallaxOffsetY * (DEFAULT_PARALLAX_FACTORS.foreground - 1) * 0.5 * pFactor;
+
+      world.pivot.set(STAGE_W / 2, STAGE_H / 2);
+      world.position.set(STAGE_W / 2 + camX, STAGE_H / 2 + camY);
+      world.scale.set(camScale);
+      if (camRotation !== 0) {
+        world.rotation = camRotation;
+      }
+    }
+
+    // 6. Tương thích đầy đủ với tất cả 6 Look Packs (paper-cut, riso, crosshatch, painted-depth, diagram-math, classic)
+    const frameIndex = options.frameIndex ?? Math.round((state.timeMs * 30) / 1000);
+    const frameStyleCtx = activeLook
+      ? {
+          lookId: activeLook.manifest.id,
+          sceneType: resolvedShot!.sceneType,
+          frameIndex,
+          boilStep: Math.floor(frameIndex / 2),
+          timeMs: state.timeMs,
+          shotLocalTimeMs: state.shotLocalTimeMs,
+          shotDurationMs: state.timelineShot.durationMs,
+          seed: options.seed,
+          stageWidth: options.viewportWidth ?? STAGE_W,
+          stageHeight: options.viewportHeight ?? STAGE_H,
+          cache: options.styleCache,
+        }
+      : undefined;
+
+    const drawStyleCtx = frameStyleCtx ? activeLook?.getDrawContext?.(frameStyleCtx) : undefined;
+    if (drawStyleCtx?.dropShadow) {
+      const paperShadows = new Graphics();
+      for (const rec of placedCharRecords) {
+        paperShadows
+          .ellipse(
+            rec.x + drawStyleCtx.dropShadow.offsetX,
+            rec.yFeet + drawStyleCtx.dropShadow.offsetY,
+            84 * rec.scale,
+            20 * rec.scale,
+          )
+          .fill({ color: drawStyleCtx.dropShadow.color, alpha: drawStyleCtx.dropShadow.alpha });
+      }
+      if (useThree3D) {
+        groundShadows.addChild(paperShadows);
+      } else {
+        world.addChildAt(paperShadows, Math.min(5, world.children.length));
+      }
+    }
+
+    if (drawStyleCtx?.paperRimWidth && drawStyleCtx.paperRimColor !== undefined) {
+      const paperFrame = new Graphics();
+      const rim = drawStyleCtx.paperRimWidth;
+      paperFrame
+        .rect(rim / 2, rim / 2, STAGE_W - rim, STAGE_H - rim)
+        .stroke({ width: rim, color: drawStyleCtx.paperRimColor, alpha: 0.72 });
+      world.addChild(paperFrame);
+    }
+
+    if (activeLook?.manifest.id === 'painted-depth') {
+      const { floorAndHaze, lightMotes } = buildPaintedDepthStageLayers({
+        stageWidth: STAGE_W,
+        stageHeight: STAGE_H,
+        timeMs: state.timeMs,
+        seed: options.seed,
+        shotId: state.shot.id,
+        horizonY,
+      });
+      // Khi đang dùng sàn 3D thật, KHÔNG đè tấm sàn giả 2D lên trên — chỉ giữ hạt bụi ánh sáng điện ảnh!
+      if (!useThree3D) {
+        floorAndHaze.x = -(moveRes.camX + perspCam.framingOffsetX * 0.35) * 0.22;
+        world.addChildAt(floorAndHaze, Math.min(5, world.children.length));
+      }
+      world.addChild(lightMotes);
+    }
+
+    const activeWeather = resolvedShot?.weather ?? state.shot.weather ?? 'none';
+    if (activeWeather !== 'none') {
+      const weatherLayer = buildWeatherFxLayer({
+        weather: activeWeather,
+        stageWidth: STAGE_W,
+        stageHeight: STAGE_H,
+        timeMs: state.timeMs,
+        seed: options.seed,
+        shotId: state.shot.id,
+      });
+      if (weatherLayer) {
+        world.addChild(weatherLayer);
+      }
+    }
+
+    if (activeLook?.applyWorldPostProcess && frameStyleCtx) {
+      activeLook.applyWorldPostProcess(world, frameStyleCtx);
+    }
   }
 
   // Lớp 4.5: Đồ họa giải thích nguyên lý (biểu đồ, sơ đồ luồng, bộ đếm, so sánh) trong vùng an toàn
@@ -780,6 +1383,7 @@ export function composeSceneOnStage(
   }
 
   // Lớp 6.5: Chuyển cảnh (bao gồm 3 chuyển cảnh liên-look: paper-wipe, color-flash, whip-pan + wipe; cut/fade/slide giữ nguyên v3.1)
+  const effectiveTransition = resolvedShot?.effectiveTransition ?? state.transition;
   const transitionResult = applyTransitionEffect(stage, world, {
     transition: effectiveTransition,
     shotIndex: state.timelineShot.index,

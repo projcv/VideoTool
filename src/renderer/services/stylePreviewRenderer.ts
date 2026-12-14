@@ -143,6 +143,8 @@ export async function renderStyleGalleryPreviews(): Promise<Record<string, strin
           music: { pack: 'music-lofi-daily', volume: 0.16, seed: 1 },
           sfx: false,
           paletteHarmony: 'inherit-primary',
+          sceneQuality: 'standard',
+          autoDirect: false,
         });
         renderer.renderAtTime(sampleTimeMs, baseTimeline, baseScript, STARTER_CHARACTERS, {
           showSafeArea: false,

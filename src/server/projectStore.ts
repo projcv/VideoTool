@@ -337,4 +337,79 @@ export class ProjectStore {
     }
     return filePath;
   }
+
+  /** Lưu ảnh nền ngoài (PNG/JPEG/WEBP) an toàn trong projects/<id>/backgrounds/ với kiểm tra magic-bytes & giới hạn 10MB */
+  saveExternalBackground(
+    projectId: string,
+    params: { fileName: string; dataBase64: string; mimeType: string },
+  ): { fileName: string; imagePath: string; sizeBytes: number } {
+    const allowedMimes: Record<string, { ext: string; check: (b: Buffer) => boolean }> = {
+      'image/png': {
+        ext: 'png',
+        check: (b) => b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47,
+      },
+      'image/jpeg': {
+        ext: 'jpg',
+        check: (b) => b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+      },
+      'image/webp': {
+        ext: 'webp',
+        check: (b) =>
+          b.length >= 12 &&
+          b.subarray(0, 4).toString('ascii') === 'RIFF' &&
+          b.subarray(8, 12).toString('ascii') === 'WEBP',
+      },
+    };
+
+    const spec = allowedMimes[params.mimeType.toLowerCase()];
+    if (!spec) {
+      throw new Error('Chỉ hỗ trợ ảnh nền định dạng PNG, JPG/JPEG hoặc WEBP.');
+    }
+
+    const buffer = Buffer.from(params.dataBase64, 'base64');
+    if (buffer.length < 16 || buffer.length > 10 * 1024 * 1024) {
+      throw new Error('Dung lượng ảnh nền không hợp lệ (tối đa 10 MB).');
+    }
+    if (!spec.check(buffer)) {
+      throw new Error('Nội dung tệp ảnh không khớp định dạng PNG/JPEG/WEBP hợp lệ.');
+    }
+
+    const stem = params.fileName
+      .replace(/\.[^.]+$/, '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/gi, 'd')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40) || 'bg';
+
+    const shortHash = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 10);
+    const safeFileName = `${stem}-${shortHash}.${spec.ext}`;
+
+    const root = this.getProjectRoot(projectId);
+    const bgPath = resolveInside(root, 'backgrounds', safeFileName);
+    writeFileAtomic(bgPath, buffer);
+
+    return {
+      fileName: safeFileName,
+      imagePath: `/api/projects/${encodeURIComponent(projectId)}/backgrounds/${encodeURIComponent(safeFileName)}`,
+      sizeBytes: buffer.length,
+    };
+  }
+
+  resolveBackgroundFile(projectId: string, fileName: string): { filePath: string; contentType: string } {
+    if (!/^[a-z0-9][a-z0-9._-]{0,120}\.(png|jpg|jpeg|webp)$/i.test(fileName)) {
+      throw new Error('Tên tệp ảnh nền không hợp lệ.');
+    }
+    const root = this.getProjectRoot(projectId);
+    const filePath = resolveInside(root, 'backgrounds', fileName);
+    if (!fs.existsSync(filePath)) {
+      throw new Error(`Không tìm thấy ảnh nền ${fileName}`);
+    }
+    const ext = path.extname(fileName).toLowerCase();
+    const contentType =
+      ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+    return { filePath, contentType };
+  }
 }

@@ -68,18 +68,20 @@ export const MY_LOOK_ADAPTER: LookAdapter = {
     cardFill: 0x0f172a,
     cardAlpha: 0.94,
     cardBorder: 0x38bdf8,
-    cardBorderWidth: 3,
-    titleColor: '#F8FAFC',
-    subtitleColor: '#94A3B8',
-    labelColor: '#E2E8F0',
-    valueColor: '#38BDF8',
+    cardBorderAlpha: 0.9,
+    cardRadius: 18,
+    shadowColor: 0x020617,
+    shadowAlpha: 0.4,
+    titleColor: 0xf8fafc,
+    labelColor: 0xe2e8f0,
     trackFill: 0x1e293b,
-    accentHex: '#38BDF8',
-    cornerRadius: 18,
+    seriesColors: [0x38bdf8, 0x22c55e, 0xf59e0b, 0xf472b6, 0xa855f7],
+    fontUi: 'Be Vietnam Pro, Plus Jakarta Sans, sans-serif',
+    fontMono: 'JetBrains Mono, monospace',
   },
   applyWorldPostProcess(world: Container, ctx: FrameStyleContext): void {
-    // LUÔN tái sử dụng Filter qua ctx.resourceCache để không rò rỉ VRAM!
-    const filter = ctx.resourceCache.getOrCreateFilter('look:my-custom-look:main', () =>
+    // LUÔN tái sử dụng Filter qua ctx.cache để không rò rỉ VRAM!
+    const filter = ctx.cache.getOrCreate('look:my-custom-look:main', () =>
       new Filter({
         glProgram: new GlProgram({ vertex: VERTEX_SRC, fragment: FRAGMENT_SRC }),
         resources: {
@@ -98,13 +100,13 @@ export const MY_LOOK_ADAPTER: LookAdapter = {
 
 > **Quy tắc bắt buộc khi viết GLSL cho PixiJS v8**:
 > - Luôn tính tất cả nhiễu/hạt từ `vTextureCoord`, `uSeed` hoặc `uTimeMs` (lấy từ `ctx.timeMs` / `ctx.shotLocalTimeMs` — tuyệt đối không dùng thời gian hệ thống).
-> - Không tạo `new Filter(...)` trực tiếp trong hàm render mà không bọc `ctx.resourceCache.getOrCreateFilter(...)`.
+> - Không tạo `new Filter(...)` trực tiếp trong hàm render mà không bọc `ctx.cache.getOrCreate(...)`.
 > - Đảm bảo tốc độ preview tại `540×960` đạt **≥ 24 fps** và tỉ lệ so với `classic` nằm trong ngân sách (`Tầng 1–2 ≤ 1.5x`, `Tầng 3 ≤ 2.5x`).
 
 ### Bước 2: Đăng ký trong `src/styles/registry.ts`
 
 1. Import `MY_LOOK_ADAPTER` vào `src/styles/registry.ts`.
-2. Gọi `this.registerLook(MY_LOOK_ADAPTER)` trong `registerBuiltInPacks()`.
+2. Gọi `this.registerLook(MY_LOOK_ADAPTER)` trong `constructor()` của `StylePackRegistry`.
 3. Export từ `src/styles/index.ts`.
 
 ### Bước 3: Đồng bộ tài liệu `SCRIPT_JSON_GUIDE.md`
@@ -129,4 +131,4 @@ npm test && npm run lint && npm run build
 
 - **Topic / Story Formula / Camera / Caption / Music / FX**: đăng ký `StylePackManifest` mới trong `src/styles/registry.ts` (khai báo rõ `conflictsWith`, `requires`, `limitations` để UI Studio cảnh báo tức thì).
 - **Weather FX mới**: thêm mã mới vào `WeatherFxSchema` (`src/shared/schemas.ts`), bổ sung nhánh vẽ dùng `createPrng` trong `src/styles/fx/weather.ts`, rồi đồng bộ `SCRIPT_JSON_GUIDE.md`.
-- **SFX mới**: thêm mã vào `SfxCueSchema` (`src/shared/schemas.ts`) và bổ sung bộ tổng hợp 48kHz trong `src/shared/audio/sfxSynth.ts` (tự động hoạt động giống hệt nhau trên cả trình duyệt Preview và FFmpeg Server).
+- **SFX mới**: thêm mã vào `BUILT_IN_SFX_CUES` (`src/shared/audio/sfxSynth.ts`), `SFX_CUE_LABELS` (`src/shared/assets.ts`) và bộ tổng hợp 48kHz trong `synthesizeSfxCue()` (hợp đồng cảnh dùng `ShotSfxCueSchema` trong `src/shared/schemas.ts`, tự động hoạt động giống hệt nhau trên cả trình duyệt Preview và FFmpeg Server).

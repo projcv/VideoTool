@@ -15,9 +15,21 @@ export interface MinimalResolvedShotForSfx {
   isLookSwitch: boolean;
 }
 
+export const BUILT_IN_SFX_CUES = [
+  'swoosh',
+  'whoosh-fast',
+  'paper-flip',
+  'pop',
+  'chime',
+  'ding',
+  'click',
+] as const;
+
+export type BuiltInSfxCue = (typeof BUILT_IN_SFX_CUES)[number];
+
 /**
  * Tổng hợp âm thanh hiệu ứng (SFX) tất định bằng PCM thuần TS ở 48kHz.
- * Hỗ trợ: swoosh, whoosh-fast, paper-flip, pop, chime, click.
+ * Hỗ trợ: swoosh, whoosh-fast, paper-flip, pop, chime, ding, click.
  */
 export function synthesizeSfxCue(
   cue: string,
@@ -37,6 +49,23 @@ export function synthesizeSfxCue(
       const freq = 240 + 520 * Math.exp(-p * 7);
       const env = Math.sin(Math.min(1, p * 8) * Math.PI * 0.5) * Math.exp(-p * 9.5);
       buf[i] = Math.sin(twoPi * freq * t) * env * 0.65;
+    }
+    return buf;
+  }
+
+  if (norm === 'ding') {
+    // Chuông báo sáng gọn (C6 + họa âm sáng) dùng khi chốt ý hoặc bật điểm nhấn
+    const len = Math.round(sampleRate * 0.3);
+    const buf = new Float32Array(len);
+    for (let i = 0; i < len; i += 1) {
+      const t = i / sampleRate;
+      const p = i / len;
+      const env = Math.min(1, p * 40) * Math.exp(-p * 7.2);
+      const tone =
+        Math.sin(twoPi * 1046.5 * t) * 0.62 +
+        Math.sin(twoPi * 2093.0 * t) * 0.26 +
+        Math.sin(twoPi * 3135.96 * t) * 0.12;
+      buf[i] = tone * env * 0.48;
     }
     return buf;
   }

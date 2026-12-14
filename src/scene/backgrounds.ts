@@ -501,6 +501,64 @@ export function buildBackgroundLayer(backgroundId: string, customBg?: CustomBack
       g.rect(680, 830, 130, 44).fill({ color: 0xef4444 });
       break;
     }
+
+    case 'palace-hall': {
+      // Đại sảnh cung điện thảm đỏ: tường đỏ hoàng gia, khung tranh mạ vàng, đèn nến tường, sàn ca-rô & thảm đỏ
+      g.rect(0, 0, 1080, 1320).fill({ color: 0x991b1b });
+      // Cột gỗ vàng nâu hai bên tường + phào chân tường kem
+      g.rect(110, 0, 74, 1260).fill({ color: 0x713f12 }).stroke({ width: 5, color: OUTLINE });
+      g.rect(896, 0, 74, 1260).fill({ color: 0x713f12 }).stroke({ width: 5, color: OUTLINE });
+      g.rect(0, 1180, 1080, 140).fill({ color: 0xd6bfa2 }).stroke({ width: 5, color: OUTLINE });
+      // Khung tranh cổ điển mạ vàng chính giữa tường
+      g.roundRect(270, 180, 540, 340, 8).fill({ color: 0x854d0e }).stroke({ width: 14, color: 0xca8a04 });
+      g.rect(294, 204, 492, 292).fill({ color: 0x3f6212 });
+      g.poly([294, 496, 460, 330, 620, 420, 786, 300, 786, 496]).fill({ color: 0x1a2e05, alpha: 0.72 });
+      // 2 đèn nến tường tỏa ánh sáng ấm
+      for (const sx of [146, 932]) {
+        g.circle(sx, 260, 76).fill({ color: 0xfef08a, alpha: 0.2 });
+        g.roundRect(sx - 20, 250, 14, 52, 4).fill({ color: 0xfef9c3 });
+        g.roundRect(sx + 6, 250, 14, 52, 4).fill({ color: 0xfef9c3 });
+        g.circle(sx - 13, 240, 11).fill({ color: 0xfacc15 });
+        g.circle(sx + 13, 240, 11).fill({ color: 0xfacc15 });
+      }
+      // Sàn ca-rô vàng nâu + thảm đỏ viền vàng hoàng gia
+      g.rect(0, 1320, 1080, 600).fill({ color: 0xa16207 });
+      for (let r = 0; r < 6; r += 1) {
+        for (let c = 0; c < 8; c += 1) {
+          if ((r + c) % 2 === 0) {
+            g.rect(c * 140, 1320 + r * 100, 140, 100).fill({ color: 0x713f12, alpha: 0.65 });
+          }
+        }
+      }
+      g.poly([120, 1320, 960, 1320, 1080, 1920, 0, 1920]).fill({ color: 0xdc2626 }).stroke({ width: 12, color: 0xfacc15 });
+      break;
+    }
+
+    case 'inventor-workshop': {
+      // Phòng thí nghiệm nhà phát minh: tường sọc cổ điển, cửa sổ rèm xanh, đồng hồ tròn, bóng đèn treo & bàn gỗ
+      g.rect(0, 0, 1080, 1320).fill({ color: 0x4b533b });
+      for (let sx = 0; sx < 1080; sx += 54) {
+        g.rect(sx, 0, 26, 1320).fill({ color: 0x3b422d, alpha: 0.55 });
+      }
+      // Cửa sổ kính bên phải có rèm xanh cổ điển
+      g.roundRect(620, 240, 380, 440, 8).fill({ color: 0x1e293b }).stroke({ width: 10, color: 0x451a03 });
+      g.moveTo(810, 240).lineTo(810, 680).stroke({ width: 8, color: 0x451a03 });
+      g.moveTo(620, 460).lineTo(1000, 460).stroke({ width: 8, color: 0x451a03 });
+      g.poly([600, 220, 710, 220, 675, 720, 585, 720]).fill({ color: 0x1d4ed8 }).stroke({ width: 5, color: OUTLINE });
+      g.poly([910, 220, 1020, 220, 1035, 720, 945, 720]).fill({ color: 0x1d4ed8 }).stroke({ width: 5, color: OUTLINE });
+      // Đồng hồ tròn cổ điển treo tường bên trái
+      g.circle(230, 420, 94).fill({ color: 0xfef9c3 }).stroke({ width: 12, color: 0x451a03 });
+      g.moveTo(230, 420).lineTo(230, 360).stroke({ width: 7, color: 0x111827, cap: 'round' });
+      g.moveTo(230, 420).lineTo(278, 442).stroke({ width: 6, color: 0x111827, cap: 'round' });
+      // Bóng đèn sợi đốt treo trần tỏa ánh sáng vàng ấm
+      g.moveTo(470, 0).lineTo(470, 250).stroke({ width: 6, color: 0x1e293b });
+      g.circle(470, 290, 150).fill({ color: 0xfde047, alpha: 0.16 });
+      g.circle(470, 286, 36).fill({ color: 0xfef08a }).stroke({ width: 5, color: OUTLINE });
+      // Bàn thí nghiệm gỗ nâu ấm phía dưới
+      g.rect(0, 1280, 1080, 640).fill({ color: 0x6b4423 }).stroke({ width: 6, color: OUTLINE });
+      g.rect(0, 1280, 1080, 38).fill({ color: 0x854d0e });
+      break;
+    }
   }
 
   container.addChild(g);

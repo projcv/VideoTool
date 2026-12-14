@@ -1,0 +1,13 @@
+# Tiến độ triển khai nâng cấp Bối cảnh, Tỷ lệ Thế giới & Góc máy (v3.3)
+
+| Mốc | Nội dung | Trạng thái | Tệp chính |
+| :--- | :--- | :--- | :--- |
+| **R0** | Kiểm toán hiện trạng 16 bối cảnh, tỷ lệ đạo cụ, rò rỉ HUD `SH001`, định nghĩa PA1 | Hoàn thành | `docs/SCENE_REALISM_AUDIT.md` |
+| **R1** | Hệ tỷ lệ thế giới (`worldScale`), mô hình phối cảnh (`cameraModel`), đạo diễn tự động (`autoDirect`), kiểm lỗi logic (`sceneValidator`), mở rộng Zod schema & nhãn tiếng Việt | Hoàn thành | `src/scene/worldScale.ts`, `src/scene/cameraModel.ts`, `src/scene/autoDirect.ts`, `src/scene/sceneValidator.ts`, `src/shared/schemas.ts`, `src/shared/assets.ts`, `src/shared/scriptSpec.ts` |
+| **R2** | Bộ hồ sơ tham chiếu vật lý (`SceneReference`) cho 16 bối cảnh dựng sẵn + 7 custom styles & tài liệu `REFERENCE.md` | Hoàn thành | `src/scene/refs/types.ts`, `src/scene/refs/index.ts`, `docs/scene-refs/REFERENCE.md` |
+| **R3** | Tiếp đất, bóng đổ hướng nắng, thẻ khung cho `overlay` props, tỷ lệ chiều sâu và lọc cảnh báo | Hoàn thành | `src/scene/composer.ts` |
+| **R4** | Dựng lại toàn bộ 16 bối cảnh đa lớp 6 tầng (`sky/far/mid/nearGround/dynamic/fgOverlay`), 3 thời điểm `day/sunset/night`, 4 góc máy & LRU `RenderTexture` baking (tối đa 16 texture cho GPU 4GB) | Hoàn thành | `src/scene/enhancedBackgrounds.ts`, `src/styles/cache.ts`, `src/styles/looks/paintedDepth.ts` |
+| **R5** | Phối cảnh camera, `shotSize`, `pull-out`/`follow`, thị sai đa lớp thật (`0.08/0.24/0.54/1.0/1.26`), tích hợp `autoDirect` | Hoàn thành | `src/styles/cameras.ts`, `src/scene/composer.ts`, `src/render/frameRenderer.ts` |
+| **R6** | Tối ưu cache bộ đệm `StyleResourceCache`, tách Preview HUD (`showShotCodeHud`) vs Export HUD (`exportShowShotCodeHud: false`) | Hoàn thành | `src/styles/cache.ts`, `src/renderer/services/exporter.ts`, `src/server/ffmpegService.ts` |
+| **R7** | Tải ảnh nền ngoài (PNG/JPG/WEBP ≤ 10MB, kiểm tra magic bytes & path confinement) + `horizonY`, `pxPerMeter`, `parallaxStrength`, `licenseNote` | Hoàn thành | `src/server/projectStore.ts`, `server.ts`, `src/renderer/services/apiClient.ts`, `src/renderer/services/externalBgLoader.ts`, `src/renderer/features/script/ShotDetailEditor.tsx` |
+| **R8** | Giao diện điều khiển (`StyleStudioSection`, `ShotDetailEditor`, `PreviewView`, `ExportView`), **Thư viện bối cảnh 16 mẫu** (`SceneGalleryDialog`) xuất ảnh PNG so sánh, bộ kiểm thử `sceneRealism.test.ts`, đồng bộ `SCRIPT_JSON_GUIDE.md` & tài liệu kiến trúc | Hoàn thành | `src/renderer/features/preview/SceneGalleryDialog.tsx`, `src/scene/__tests__/sceneRealism.test.ts`, `SCRIPT_JSON_GUIDE.md`, `docs/DECISIONS.md`, `PROJECT_ARCHITECTURE.md`, `THIRD_PARTY_NOTICES.md` |

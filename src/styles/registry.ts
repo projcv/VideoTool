@@ -209,7 +209,7 @@ const BASELINE_PACK_MANIFESTS: StylePackManifest[] = [
     },
   }),
 
-  // ======================== MUSIC PACKS (5) ========================
+  // ======================== MUSIC PACKS (6) ========================
   StylePackManifestSchema.parse({
     id: 'music-none',
     kind: 'music',
@@ -252,13 +252,24 @@ const BASELINE_PACK_MANIFESTS: StylePackManifest[] = [
     license: { spdx: 'CC0-1.0', attribution: 'Cartoon Studio procedural synth' },
   }),
   StylePackManifestSchema.parse({
+    id: 'music-minimal-pulse',
+    kind: 'music',
+    name: 'Nhịp tối giản công nghệ (Pulse)',
+    description: 'Nhịp điện tử tối giản, sắc nét cho công nghệ đời thường, mẹo số và giải thích nhanh (102 BPM).',
+    slot: 'exclusive',
+    pairsWellWith: ['everyday-tech', 'riso', 'diagram-math'],
+    params: { bpm: 102, legacyMusicId: 'minimal-pulse' },
+    preview: { accentHex: '#6366F1', badge: 'v3.2' },
+    license: { spdx: 'CC0-1.0', attribution: 'Cartoon Studio procedural synth' },
+  }),
+  StylePackManifestSchema.parse({
     id: 'music-dramatic-tension',
     kind: 'music',
     name: 'Kịch tính & Bí ẩn',
     description: 'Nhịp trầm dồn nhẹ cho câu chuyện bước ngoặt, lịch sử hoặc lật kèo sự thật (96 BPM).',
     slot: 'exclusive',
     conflictsWith: ['mental-wellness'],
-    params: { bpm: 96, legacyMusicId: 'calm-finance' },
+    params: { bpm: 96, legacyMusicId: 'dramatic-tension' },
     preview: { accentHex: '#A855F7', badge: 'v3.2' },
     license: { spdx: 'CC0-1.0', attribution: 'Cartoon Studio procedural synth' },
   }),
@@ -272,6 +283,9 @@ const BASELINE_PACK_MANIFESTS: StylePackManifest[] = [
     slot: 'exclusive',
     pairsWellWith: ['problem-agitate-solve', 'music-warm-ambient', 'classic'],
     params: {
+      toneVi: 'Thẳng thắn, thực tế, gần gũi với thu nhập Việt Nam (đơn vị nghìn/triệu đồng).',
+      promptDirectives:
+        'Dùng ít nhất 1 biểu đồ bar-chart hoặc compare minh họa con số chi tiêu; ưu tiên ví dụ đời thực Việt Nam (tiền trọ, cơm văn phòng, quỹ dự phòng).',
       disclaimerNote:
         'Chỉ chia sẻ thói quen/kỹ năng quản lý chi tiêu đời sống; KHÔNG đưa lời khuyên đầu tư hay cam kết lợi nhuận; ghi chú thông tin mang tính tham khảo.',
     },
@@ -286,9 +300,12 @@ const BASELINE_PACK_MANIFESTS: StylePackManifest[] = [
     slot: 'exclusive',
     pairsWellWith: ['problem-agitate-solve', 'music-lofi-daily'],
     params: {
+      toneVi: 'Ấm áp, thiết thực, đậm trải nghiệm người đi thuê trọ/mua nhà lần đầu.',
+      promptDirectives:
+        'Ưu tiên bối cảnh phong-tro, nha-cap-4, living-room hoặc apartment; chỉ rõ từng đầu mục chi phí hoặc checklist dễ áp dụng ngay.',
       disclaimerNote: 'Không tư vấn tranh chấp pháp lý hợp đồng chuyên sâu; tập trung kinh nghiệm thực tế đời sống.',
     },
-    preview: { accentHex: '#38BDF8', sampleBackgroundId: 'living-room' },
+    preview: { accentHex: '#38BDF8', sampleBackgroundId: 'phong-tro' },
     license: { spdx: 'INTERNAL', attribution: 'Cartoon Studio topic pack' },
   }),
   StylePackManifestSchema.parse({
@@ -299,6 +316,9 @@ const BASELINE_PACK_MANIFESTS: StylePackManifest[] = [
     slot: 'exclusive',
     pairsWellWith: ['evolution-ladder', 'music-upbeat-story'],
     params: {
+      toneVi: 'Khích lệ, mạch lạc, có ví dụ tình huống đối thoại nơi làm việc.',
+      promptDirectives:
+        'Kết hợp cảnh hội thoại tại office/tra-da-via-he với cảnh sơ đồ flow-steps 3 bước nâng kỹ năng rõ ràng.',
       disclaimerNote: 'Tránh cam kết thu nhập tuyệt đối; nêu rõ bối cảnh ví dụ minh họa.',
     },
     preview: { accentHex: '#60A5FA', sampleBackgroundId: 'office' },
@@ -312,6 +332,9 @@ const BASELINE_PACK_MANIFESTS: StylePackManifest[] = [
     slot: 'exclusive',
     pairsWellWith: ['true-process-beats', 'music-lofi-daily'],
     params: {
+      toneVi: 'Chân thành, đồng cảm, giàu cảm xúc đời thường.',
+      promptDirectives:
+        'Tận dụng tương tác 2 nhân vật với biểu cảm đa dạng (worried → thinking → happy) tại cafe, tra-da-via-he hoặc nha-cap-4.',
       disclaimerNote: 'Ngôn ngữ tích cực, tôn trọng, tránh kích động tranh cãi cực đoan.',
     },
     preview: { accentHex: '#F472B6', sampleBackgroundId: 'cafe' },
@@ -325,6 +348,9 @@ const BASELINE_PACK_MANIFESTS: StylePackManifest[] = [
     slot: 'exclusive',
     pairsWellWith: ['weird-choice-right', 'camera-punchy-shorts', 'music-upbeat-story'],
     params: {
+      toneVi: 'Nhanh gọn, bất ngờ ở 3 giây đầu, kết thúc bằng bước làm thử ngay tối nay.',
+      promptDirectives:
+        'Nêu rõ lý do cơ chế hoạt động ngắn gọn bằng 1 cảnh explainer; hạn chế lan man, giữ mỗi câu thoại dưới 28 từ.',
       disclaimerNote: 'Không hướng dẫn thao tác nguy hiểm điện/hóa chất; ưu tiên mẹo an toàn, dễ kiểm chứng.',
     },
     preview: { accentHex: '#FBBF24', sampleBackgroundId: 'living-room' },
@@ -338,6 +364,9 @@ const BASELINE_PACK_MANIFESTS: StylePackManifest[] = [
     slot: 'exclusive',
     pairsWellWith: ['myth-vs-fact', 'caption-math-plate', 'music-warm-ambient'],
     params: {
+      toneVi: 'Tò mò, sáng rõ, ví von trực quan dễ hình dung cho khán giả phổ thông.',
+      promptDirectives:
+        'Chuyển mượt sang look diagram-math khi trình bày sơ đồ/so sánh; gom mọi mốc năm & số liệu vào mảng claims[] với verified: false.',
       disclaimerNote:
         'Mọi mốc năm, số liệu, tên nhân vật phải ghi vào claims[] với verified: false để người dùng kiểm chứng nguồn; tuyệt đối không tự bịa URL/nguồn.',
     },
@@ -350,8 +379,11 @@ const BASELINE_PACK_MANIFESTS: StylePackManifest[] = [
     name: 'Công nghệ đời thường & An toàn số',
     description: 'Dùng điện thoại thông minh an toàn, tránh lừa đảo mạng và tận dụng công cụ hữu ích.',
     slot: 'exclusive',
-    pairsWellWith: ['myth-vs-fact', 'camera-dynamic-basic'],
+    pairsWellWith: ['myth-vs-fact', 'camera-dynamic-basic', 'music-minimal-pulse'],
     params: {
+      toneVi: 'Hiện đại, dễ hiểu với cả người không rành công nghệ, tránh thuật ngữ khó.',
+      promptDirectives:
+        'Minh họa trực quan bằng prop smartphone/laptop và 1 biểu đồ bar-chart hoặc flow-steps thao tác cài đặt cụ thể.',
       disclaimerNote: 'Tránh hướng dẫn bẻ khóa hay xâm phạm quyền riêng tư; tập trung sử dụng an toàn, hiệu quả.',
     },
     preview: { accentHex: '#818CF8', sampleBackgroundId: 'office' },
@@ -365,9 +397,12 @@ const BASELINE_PACK_MANIFESTS: StylePackManifest[] = [
     slot: 'exclusive',
     pairsWellWith: ['evolution-ladder', 'music-upbeat-story'],
     params: {
+      toneVi: 'Hào hứng, giàu hình ảnh địa phương Việt Nam, rõ chi phí tham khảo.',
+      promptDirectives:
+        'Tận dụng các bối cảnh Việt Nam như pho-co, cho-que, canh-dong-lua, street và 1 bảng chi phí tham khảo (bar-chart).',
       disclaimerNote: 'Mọi giá vé/chi phí phải ghi rõ mang tính tham khảo theo thời điểm và đưa vào claims[].',
     },
-    preview: { accentHex: '#34D399', sampleBackgroundId: 'street' },
+    preview: { accentHex: '#34D399', sampleBackgroundId: 'pho-co' },
     license: { spdx: 'INTERNAL', attribution: 'Cartoon Studio topic pack' },
   }),
   StylePackManifestSchema.parse({
@@ -379,10 +414,13 @@ const BASELINE_PACK_MANIFESTS: StylePackManifest[] = [
     conflictsWith: ['music-upbeat-story', 'music-dramatic-tension', 'camera-punchy-shorts'],
     pairsWellWith: ['true-process-beats', 'music-warm-ambient', 'camera-documentary-drift'],
     params: {
+      toneVi: 'Chậm rãi, dịu nhẹ, không phán xét, có khoảng thở giữa các câu thoại.',
+      promptDirectives:
+        'Dùng camera drift/zoom-in êm, tránh shake/whip-pan; ưu tiên bối cảnh canh-dong-lua, cafe, living-room kèm thời tiết sunbeams hoặc rain nhẹ.',
       disclaimerNote:
         'KHÔNG chẩn đoán y khoa, không thay thế bác sĩ hay chuyên gia tâm lý; chỉ chia sẻ thói quen thư giãn và cân bằng đời sống.',
     },
-    preview: { accentHex: '#2DD4BF', sampleBackgroundId: 'park' },
+    preview: { accentHex: '#2DD4BF', sampleBackgroundId: 'canh-dong-lua' },
     license: { spdx: 'INTERNAL', attribution: 'Cartoon Studio topic pack' },
   }),
 
@@ -394,6 +432,16 @@ const BASELINE_PACK_MANIFESTS: StylePackManifest[] = [
     description: 'Mở đầu bằng tình huống quen thuộc, chỉ ra hệ quả bằng số liệu và chốt giải pháp áp dụng ngay.',
     slot: 'exclusive',
     pairsWellWith: ['personal-finance', 'housing-living'],
+    params: {
+      beatStructure: [
+        'Beat 1 (Hook 0–5s): Nêu đúng nỗi đau quen thuộc bằng câu hỏi trực diện.',
+        'Beat 2 (Xoáy sâu): Bóc tách hệ quả thật bằng biểu đồ/số liệu (sceneType: "data").',
+        'Beat 3 (Bước ngoặt): Chỉ ra nguyên nhân cốt lõi ít người để ý.',
+        'Beat 4 (Giải pháp 3 bước): Lộ trình hành động gọn gàng (flow-steps).',
+        'Beat 5 (Chốt & CTA): Tóm gọn 1 câu dễ nhớ và gợi bình luận.',
+      ].join('\n'),
+      pacingNote: 'Nhịp 145–165 từ/phút, chuyển sang look sơ đồ ở Beat 2 và Beat 4.',
+    },
     preview: { accentHex: '#3B82F6', badge: 'Mặc định' },
     license: { spdx: 'INTERNAL', attribution: 'Cartoon Studio story formula' },
   }),
@@ -404,6 +452,16 @@ const BASELINE_PACK_MANIFESTS: StylePackManifest[] = [
     description: 'Hook 3 giây bằng hành động tưởng vô lý → Bị chê cười → Diễn biến bất ngờ → Lý giải trực quan.',
     slot: 'exclusive',
     pairsWellWith: ['life-hacks', 'bite-knowledge'],
+    params: {
+      beatStructure: [
+        'Beat 1 (Hook ngược đời): Nhân vật làm điều ai cũng thấy kỳ quặc.',
+        'Beat 2 (Phản biện): Người đối diện nghi ngờ / chê tốn công.',
+        'Beat 3 (Lật kèo): Kết quả thực tế vượt trội ngoài dự đoán.',
+        'Beat 4 (Giải mã nguyên lý): Dùng biểu đồ compare hoặc bar-chart giải thích vì sao đúng.',
+        'Beat 5 (Áp dụng ngay): Gợi ý khán giả thử ngay trong 3 phút.',
+      ].join('\n'),
+      pacingNote: 'Hook cực gọn dưới 15 từ, dùng SFX pop/ding ở thời điểm lật kèo.',
+    },
     preview: { accentHex: '#F59E0B' },
     license: {
       spdx: 'MIT',
@@ -418,6 +476,16 @@ const BASELINE_PACK_MANIFESTS: StylePackManifest[] = [
     description: 'Cách làm sơ khai → Gặp trở ngại → Nâng cấp dần 3–4 nấc → Bước ngoặt ẩn → Kết quả hoàn chỉnh.',
     slot: 'exclusive',
     pairsWellWith: ['career-skills', 'budget-travel'],
+    params: {
+      beatStructure: [
+        'Beat 1 (Mức sơ khai): Cách ai cũng từng làm và điểm nghẽn gặp phải.',
+        'Beat 2 (Nấc 1): Điều chỉnh nhỏ đầu tiên mang lại cải thiện tức thì.',
+        'Beat 3 (Nấc 2): Nâng cấp có hệ thống (minh họa bằng bar-chart / flow-steps).',
+        'Beat 4 (Nấc 3 — Bước ngoặt ẩn): Thói quen ít người biết tạo khác biệt lớn.',
+        'Beat 5 (Tổng kết thang tiến hóa): So sánh trước & sau rõ ràng.',
+      ].join('\n'),
+      pacingNote: 'Mỗi nấc 1 cảnh riêng biệt, kết thúc câu tròn ý trước khi chuyển cảnh.',
+    },
     preview: { accentHex: '#22C55E' },
     license: {
       spdx: 'MIT',
@@ -432,6 +500,16 @@ const BASELINE_PACK_MANIFESTS: StylePackManifest[] = [
     description: 'Khởi đầu tĩnh → Dựng bối cảnh → Chuyển hóa → Nhịp cao trào → Khoảng lặng biến cố → Kết ấm áp.',
     slot: 'exclusive',
     pairsWellWith: ['relationships', 'mental-wellness'],
+    params: {
+      beatStructure: [
+        'Beat 1 (Khởi đầu tĩnh): Mở cảnh đời thường gần gũi với bối cảnh Việt Nam.',
+        'Beat 2 (Dựng bối cảnh & Mâu thuẫn nhỏ): Tình huống khiến nhân vật trăn trở.',
+        'Beat 3 (Khoảng lặng nhận ra): Một chi tiết nhỏ hoặc câu nói giúp nhìn lại.',
+        'Beat 4 (Chuyển hóa): Thay đổi cách ứng xử/thói quen thực tế.',
+        'Beat 5 (Kết nối ấm áp): Kết thúc lắng đọng, truyền cảm hứng tích cực.',
+      ].join('\n'),
+      pacingNote: 'Ưu tiên chuyển cảnh fade/paper-wipe, nhịp đọc vừa phải 135–150 từ/phút.',
+    },
     preview: { accentHex: '#EC4899' },
     license: {
       spdx: 'MIT',
@@ -446,6 +524,16 @@ const BASELINE_PACK_MANIFESTS: StylePackManifest[] = [
     description: 'Đặt câu hỏi phá vỡ hiểu nhầm quen thuộc → So sánh trực quan (compare) → Cách hiểu đúng áp dụng ngay.',
     slot: 'exclusive',
     pairsWellWith: ['bite-knowledge', 'everyday-tech'],
+    params: {
+      beatStructure: [
+        'Beat 1 (Lầm tưởng phổ biến): Trình bày niềm tin sai mà đa số mọi người hay nghe.',
+        'Beat 2 (Phản chứng dữ liệu): Đưa biểu đồ bar-chart chỉ ra điểm bất hợp lý.',
+        'Beat 3 (So sánh trực diện): Dùng explainer type "compare" đặt Lầm tưởng cạnh Sự thật.',
+        'Beat 4 (Cách làm đúng): Tóm gọn 3 nguyên tắc đúng dễ nhớ (flow-steps).',
+        'Beat 5 (Chốt & Ghi chú kiểm chứng): Nhắc lại điểm cốt lõi và khuyến nghị an toàn.',
+      ].join('\n'),
+      pacingNote: 'Đưa mọi số liệu khoa học/thống kê vào claims[] với verified: false.',
+    },
     preview: { accentHex: '#29ABCA' },
     license: { spdx: 'INTERNAL', attribution: 'Cartoon Studio story formula' },
   }),

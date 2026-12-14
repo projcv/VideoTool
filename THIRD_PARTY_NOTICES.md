@@ -13,24 +13,22 @@ The visual direction, shader architecture, multi-look choreography, and story-fo
    - All PixiJS v8 GLSL fragment shaders and TypeScript renderers in `src/styles/looks/` were implemented from scratch in-house to run single-pass within 4GB VRAM budgets and maintain strict frame determinism.
 
 2. **`fahniazz/claude-shorts-skills`** — *MIT License*
-   - Reference for short-form vertical (9:16) storytelling cadence, topic pack taxonomy, story formulas (`problem-agitate-solve`, `hook-3points-cta`, `myth-vs-fact`, `mini-story-twist`, `true-process-beats`), Vietnamese karaoke caption timing, and factual claims review (`claims[]`).
+   - Reference for short-form vertical (9:16) storytelling cadence, topic pack taxonomy, story formulas (`problem-agitate-solve`, `weird-choice-right`, `evolution-ladder`, `true-process-beats`, `myth-vs-fact`), Vietnamese karaoke caption timing, and factual claims review (`claims[]`).
 
 ---
 
 ## 2. Procedural Audio & SFX (100% In-House, Zero External Media)
 
-- **Background Music (`src/shared/audio/synthMusic.ts`)**: All 5 procedural music moods (`lofi-daily`, `upbeat-story`, `warm-ambient`, `minimal-pulse`, `none`) are synthesized mathematically in pure TypeScript at **48 kHz PCM** using seeded deterministic oscillators and envelopes. **License**: Internal / Royalty-Free.
-- **Sound Effects (`src/shared/audio/sfxSynth.ts`)**: All 6 cues (`pop`, `chime`, `click`, `paper-flip`, `swoosh`, `whoosh-fast`) are synthesized deterministically in pure TypeScript at **48 kHz PCM**. **License**: Internal / Royalty-Free.
+- **Background Music (`src/shared/audio/synthMusic.ts`)**: All 6 procedural music presets (`lofi-daily`, `upbeat-story`, `warm-ambient`, `minimal-pulse`, `dramatic-tension`, `none`) are synthesized mathematically in pure TypeScript at **48 kHz PCM** using seeded deterministic oscillators and envelopes. **License**: Internal / Royalty-Free.
+- **Sound Effects (`src/shared/audio/sfxSynth.ts`)**: All 7 cues (`pop`, `chime`, `ding`, `click`, `paper-flip`, `swoosh`, `whoosh-fast`) are synthesized deterministically in pure TypeScript at **48 kHz PCM**. **License**: Internal / Royalty-Free.
 
 ---
 
-## 3. Vietnamese Typography (SIL Open Font License 1.1)
+## 3. Vietnamese Typography (Self-Hosted, Zero CDN — SIL Open Font License 1.1)
 
-Loaded via Google Fonts in `index.html`:
-- **Be Vietnam Pro** — SIL Open Font License 1.1 (OFL-1.1)
-- **Plus Jakarta Sans** — SIL Open Font License 1.1 (OFL-1.1)
-- **Noto Serif** — SIL Open Font License 1.1 (OFL-1.1)
-- **JetBrains Mono** — SIL Open Font License 1.1 (OFL-1.1)
+Self-hosted in `/public/fonts/` (`latin` + `vietnamese` WOFF2 subsets, declared via `/public/fonts/fonts.css`):
+- **Be Vietnam Pro** (400, 500, 600, 700) — SIL Open Font License 1.1 (OFL-1.1)
+- **JetBrains Mono** (400, 500, 600) — SIL Open Font License 1.1 (OFL-1.1)
 
 ---
 
@@ -47,3 +45,12 @@ Loaded via Google Fonts in `index.html`:
 | `vite`, `vitest`, `tsx`, `typescript` | MIT / Apache-2.0 | Dev server, test runner, bundler & typechecker |
 | `@google/genai` | Apache-2.0 | Optional server-side Gemini TTS fallback |
 | `FFmpeg` / `ffprobe` (external CLI binary, user-installed) | LGPL / GPL (invoked as external subprocess) | Video H.264/AAC encoding, loudnorm & QA probing |
+
+---
+
+## 5. Scene Realism, Procedural Backgrounds & External Images (v3.3)
+
+- **Zero New Dependencies**: The v3.3 scene realism, world-scale, perspective camera, and 16 multi-layer procedural background engines (`src/scene/`) were built entirely in-house with TypeScript + PixiJS v8 — **no additional npm packages** were added.
+- **Architectural Scale References (`docs/scene-refs/REFERENCE.md`, `src/scene/refs/`)**: All real-world dimensional anchors (Vietnamese residential doors, ceiling heights, furniture, vehicles, and lighting profiles) are factual measurements compiled internally under **CC0 / Public Domain**; no third-party copyrighted reference photos are bundled in the repository.
+- **User-Uploaded External Backgrounds (R7)**: Users may optionally upload their own `PNG`, `JPG`, or `WEBP` background images per shot (stored locally inside each project's `backgrounds/` directory). Users are responsible for ensuring they hold valid copyright, CC0, or commercial usage rights for any images they upload, and may record provenance in `externalBackground.licenseNote`.
+

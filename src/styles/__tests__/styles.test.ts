@@ -2,16 +2,21 @@ import { Container } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 import { buildBackgroundLayer } from '../../scene/backgrounds';
 import {
+  BUILT_IN_SFX_CUES,
   collectTimelineSfxCues,
   computeDeterministicDuckingCurve,
   mixProjectAudioPcm48k,
   SHARED_AUDIO_SAMPLE_RATE,
   synthesizeDeterministicMusic,
+  synthesizeSfxCue,
 } from '../../shared/audio';
 import {
+  BACKGROUND_IDS,
   BACKGROUND_MANIFEST,
   createStarterProject,
   DEFAULT_SETTINGS,
+  MUSIC_MANIFEST,
+  PROP_IDS,
   STARTER_SCRIPT,
 } from '../../shared/assets';
 import {
@@ -45,9 +50,11 @@ import {
   computeCameraTransform,
   computeTransitionProgress,
   defaultStyleRegistry,
+  getCaptionSafeHorizontalBounds,
   getTransitionDurationMs,
   inferSceneType,
   normalizeStylePackId,
+  partitionKaraokePages,
   resolveProjectStyles,
   SAMPLE_SCRIPTS_V32,
   STYLE_COMBO_PRESETS,
@@ -356,12 +363,12 @@ describe('Golden Frames (Phương án A+B) — Khóa tính bất biến của g�
 });
 
 describe('Giai đoạn 3 — Thư viện Style Pack đầy đủ, Combo mẫu & Cảnh báo tương thích tức thì', () => {
-  it('đăng ký đủ danh mục 9 chủ đề, 5 công thức, 4 camera, 6 caption, 5 nhạc và 6 thời tiết', () => {
+  it('đăng ký đủ danh mục 9 chủ đề, 5 công thức, 4 camera, 6 caption, 6 nhạc và 6 thời tiết', () => {
     expect(defaultStyleRegistry.listByKind('topic')).toHaveLength(9);
     expect(defaultStyleRegistry.listByKind('storyFormula')).toHaveLength(5);
     expect(defaultStyleRegistry.listByKind('camera')).toHaveLength(4);
     expect(defaultStyleRegistry.listByKind('caption')).toHaveLength(6);
-    expect(defaultStyleRegistry.listByKind('music')).toHaveLength(5);
+    expect(defaultStyleRegistry.listByKind('music')).toHaveLength(6);
     expect(defaultStyleRegistry.listByKind('fx')).toHaveLength(6);
   });
 
@@ -848,9 +855,9 @@ describe('Giai đoạn 7 — Phụ đề Karaoke tiếng Việt từng từ theo
   });
 });
 
-describe('Giai đoạn 8 — 3 kịch bản mẫu v3.2 hoàn chỉnh (≥ 60 giây · Đa Look · claims[])', () => {
-  it('cả 3 kịch bản mẫu v3.2 đều nạp hợp lệ, giải mã 0 lỗi, có claims[] và đạt thời lượng ≥ 60 giây', () => {
-    expect(SAMPLE_SCRIPTS_V32).toHaveLength(3);
+describe('Giai đoạn 8 — 4 kịch bản mẫu v3.2 hoàn chỉnh (≥ 60 giây · Đa Look · claims[])', () => {
+  it('cả 4 kịch bản mẫu v3.2 đều nạp hợp lệ, giải mã 0 lỗi, có claims[] và đạt thời lượng ≥ 60 giây', () => {
+    expect(SAMPLE_SCRIPTS_V32).toHaveLength(4);
     const baseProject = createStarterProject();
 
     for (const preset of SAMPLE_SCRIPTS_V32) {
@@ -896,8 +903,8 @@ describe('Giai đoạn 9 — Look Tầng 2–3 (painted-depth, crosshatch), 7 b�
     expect(crosshatch.manifest.license.spdx).toBe('MIT');
   });
 
-  it('đủ 16 bối cảnh dựng sẵn (9 cũ + 7 bối cảnh Việt Nam mới) và vẽ sạch không lỗi', () => {
-    expect(BACKGROUND_MANIFEST).toHaveLength(16);
+  it('đủ 18 bối cảnh dựng sẵn (9 cũ + 7 bối cảnh Việt Nam + 2 bối cảnh lịch sử/phòng chế tạo) và vẽ sạch không lỗi', () => {
+    expect(BACKGROUND_MANIFEST).toHaveLength(18);
     const vnIds = [
       'nha-cap-4',
       'cho-que',
@@ -970,13 +977,88 @@ describe('Giai đoạn 10 — QA mở rộng (Nhịp đọc WPM & Kiểm duyệt
     expect(checks.find((c) => c.id === 'unverified-claims')?.passed).toBe(false);
 
     // Sau khi người dùng đánh dấu đã xác minh -> QA đạt
+    const firstClaim = unverifiedScript.claims![0]!;
     const verifiedScript = ScriptSchema.parse({
       ...unverifiedScript,
-      claims: [{ ...unverifiedScript.claims[0]!, verified: true }],
+      claims: [{ ...firstClaim, verified: true }],
     });
     const verifiedChecks = buildExtendedQaChecks(verifiedScript, tl, resolveProjectStyles(verifiedScript, base.style));
     expect(verifiedChecks.find((c) => c.id === 'unverified-claims')?.passed).toBe(true);
   });
+
+  it('mọi kịch bản mẫu v3.2 đều trỏ tới storyFormula, topicPack, music, backgroundId và propId hợp lệ trong hệ thống', () => {
+    const bgSet = new Set(BACKGROUND_IDS);
+    const propSet = new Set(PROP_IDS);
+
+    for (const preset of SAMPLE_SCRIPTS_V32) {
+      expect(defaultStyleRegistry.getManifest(preset.topicPack)?.kind).toBe('topic');
+      expect(defaultStyleRegistry.getManifest(preset.storyFormula)?.kind).toBe('storyFormula');
+      const style = preset.script.style!;
+      expect(defaultStyleRegistry.getManifest(style.music.pack)?.kind).toBe('music');
+      for (const shot of preset.script.shots) {
+        expect(bgSet.has(shot.backgroundId)).toBe(true);
+        for (const p of shot.props) {
+          expect(propSet.has(p.propId)).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('nhạc dramatic-tension / minimal-pulse và 7 SFX (kể cả ding) tổng hợp tất định và khác biệt', () => {
+    expect(MUSIC_MANIFEST.some((m) => m.id === 'dramatic-tension')).toBe(true);
+    expect(MUSIC_MANIFEST.some((m) => m.id === 'minimal-pulse')).toBe(true);
+    expect(defaultStyleRegistry.getManifest('music-minimal-pulse')?.kind).toBe('music');
+    expect(defaultStyleRegistry.getManifest('music-dramatic-tension')?.kind).toBe('music');
+
+    const tensionA = synthesizeDeterministicMusic({ musicPackId: 'music-dramatic-tension', durationMs: 2500, seed: 11 });
+    const tensionB = synthesizeDeterministicMusic({ musicPackId: 'music-dramatic-tension', durationMs: 2500, seed: 11 });
+    const lofi = synthesizeDeterministicMusic({ musicPackId: 'music-lofi-daily', durationMs: 2500, seed: 11 });
+    expect(tensionA).toEqual(tensionB);
+    let diff = 0;
+    for (let i = 0; i < Math.min(tensionA.length, lofi.length); i += 1) {
+      diff += Math.abs(tensionA[i]! - lofi[i]!);
+    }
+    expect(diff).toBeGreaterThan(50);
+
+    expect(BUILT_IN_SFX_CUES).toContain('ding');
+    for (const cue of BUILT_IN_SFX_CUES) {
+      const pcm = synthesizeSfxCue(cue, 77);
+      expect(pcm.length).toBeGreaterThan(1000);
+      const peak = pcm.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      expect(peak).toBeGreaterThan(0.05);
+    }
+  });
+
+  it('phụ đề Karaoke tiếng Việt tránh ngắt sau từ nối, giữ vùng an toàn 16% phải và nhận **từ khóa**', () => {
+    const words = buildWordTimingsForLine(
+      'Tiết kiệm **đều đặn** mỗi tháng và của gia đình luôn rất quan trọng',
+      0,
+      4200,
+    );
+    expect(words.some((w) => w.text === 'đều' && w.emphasis)).toBe(true);
+    expect(words.some((w) => w.text === 'đặn' && w.emphasis)).toBe(true);
+    expect(words.every((w) => !w.text.includes('**'))).toBe(true);
+
+    const pages = partitionKaraokePages(words, 7);
+    expect(pages.length).toBeGreaterThanOrEqual(2);
+    const firstPageLastWord = words[pages[0]!.endIdx - 1]!.text.toLowerCase();
+    expect(['và', 'của', 'là', 'với', 'nhưng', 'để', 'tại', 'trong']).not.toContain(firstPageLastWord);
+
+    const bounds = getCaptionSafeHorizontalBounds(1080);
+    expect(bounds.rightX).toBeLessThanOrEqual(Math.round(1080 * 0.84));
+    expect(bounds.centerX + bounds.maxBoxW / 2).toBeLessThanOrEqual(bounds.rightX);
+  });
+
+  it('buildScriptPromptSpec nhúng dàn nhịp công thức kể chuyện, hướng dẫn chủ đề và đủ 18 bối cảnh', () => {
+    const project = createStarterProject();
+    const spec = buildScriptPromptSpec(project, { shotCount: 8 });
+    expect(spec).toContain('18 mã bối cảnh sẵn');
+    expect(spec).toContain('Dàn nhịp công thức kể chuyện');
+    expect(spec).toContain('Định hướng triển khai chủ đề');
+    expect(spec).toContain('tra-da-via-he');
+    expect(spec).toContain('"ding"');
+  });
 });
+
 
 

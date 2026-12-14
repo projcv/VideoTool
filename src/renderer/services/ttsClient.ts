@@ -238,7 +238,8 @@ export async function synthesizeSingleLine(params: {
   });
   const voice = params.voiceOverride && params.voiceOverride !== 'auto' ? params.voiceOverride : resolved.localVoice;
   const speed = settings.ttsSpeed || 1.0;
-  const normalizedText = normalizeVietnameseForTts(text);
+  const pronunciationMap = settings.ttsPronunciationMap;
+  const normalizedText = normalizeVietnameseForTts(text, pronunciationMap);
 
   // 1. Thử VieNeu-TTS local nếu người dùng bật ưu tiên local
   if (settings.ttsPreferLocal && settings.ttsBaseUrl.trim()) {
@@ -247,6 +248,7 @@ export async function synthesizeSingleLine(params: {
       voice,
       speed,
       provider: 'vieneu-local',
+      pronunciationMap,
     });
     if (cacheCheck.hit && cacheCheck.meta) {
       return { meta: cacheCheck.meta, cacheHit: true, usedFallback: false };
@@ -263,7 +265,7 @@ export async function synthesizeSingleLine(params: {
         );
         const saved = await studioApi.saveLocalTtsWav(
           project.id,
-          { shotId, lineIndex, text, voice, speed, wavBase64 },
+          { shotId, lineIndex, text, voice, speed, wavBase64, pronunciationMap },
           signal,
         );
         return { meta: saved.meta, cacheHit: false, usedFallback: false };
@@ -291,6 +293,7 @@ export async function synthesizeSingleLine(params: {
       voice: geminiVoice,
       speed,
       emotion,
+      pronunciationMap,
     },
     signal,
   );
