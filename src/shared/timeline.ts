@@ -24,14 +24,14 @@ export function makeLineKey(shotId: string, lineIndex: number): string {
   return `${shotId}-${lineIndex}`;
 }
 
-/** Ước lượng thời lượng đọc tiếng Việt (~3 từ/giây theo đặc tả) khi chưa tổng hợp TTS */
+/** Ước lượng thời lượng đọc tiếng Việt (~2.6 từ/giây ≈ 156 từ/phút, chuẩn 85–220 từ/phút) khi chưa tổng hợp TTS */
 export function estimateLineDurationMs(text: string, speed = 1.0): number {
   const words = text
     .trim()
     .split(/\s+/)
     .filter(Boolean).length;
   const safeSpeed = Math.max(0.5, Math.min(2.0, speed));
-  const baseMs = Math.round(((words / 2.95) * 1000) / safeSpeed) + 450;
+  const baseMs = Math.round(((words / 2.6) * 1000) / safeSpeed) + 450;
   return Math.max(1400, baseMs);
 }
 

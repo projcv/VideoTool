@@ -50,6 +50,7 @@ export const PRODUCTION_PROFILES: Record<ProductionProfileId, ProductionProfile>
       'Không lặp ≥ 3 cảnh liên tiếp cùng cỡ cảnh, góc máy và máy tĩnh.',
       'Không để lời thoại nhắc vật thể/hành động cụ thể mà khung hình không hiển thị.',
       'Không để bản đồ phát âm TTS làm sai chính tả phụ đề hoặc tiêu đề.',
+      'Không nhồi lời thoại vượt quá 220 từ/phút hoặc quá thưa dưới 85 từ/phút.',
     ],
     promptDirectives: [
       'Tuân thủ trọn vẹn 4 Luật Đạo diễn (cartoon-studio-production):',
@@ -58,6 +59,8 @@ export const PRODUCTION_PROFILES: Record<ProductionProfileId, ProductionProfile>
       '  • Luật 3 (Chiều sâu 3 lớp thật): tận dụng bối cảnh 3D nhiều tầng, thêm vật khung tiền cảnh (layer="foreground") khi hợp lý để tạo parallax rõ rệt.',
       '  • Luật 4 (Nhịp cắt đa góc): luân phiên shotSize (establishing/wide/medium/close-up), cameraAngle (eye-level/low-angle/high-angle) và camera; tuyệt đối không lặp 3 cảnh liên tiếp cùng bố cục tĩnh.',
       '  • Diễn xuất chạm đất & 180°: giữ vị trí trái/phải nhân vật nhất quán trong cùng bối cảnh, hai nhân vật đối thoại quay mặt vào nhau, cấm bounce/hop ở cảnh xúc động hoặc buồn.',
+      '  • Tốc độ lời thoại chuẩn 85–220 từ/phút (vùng vàng 120–165 từ/phút): viết câu ngắn gọn ~8–18 từ, có dấu phẩy/chấm ngắt nghỉ tự nhiên để giọng đọc chậm rãi, rõ chữ.',
+      '  • Cấu trúc Mở đầu & Kết thúc bắt buộc: SH001 có lời chào/giới thiệu chủ đề ngắn gọn ngay 2–3 giây đầu; cảnh cuối cùng kết thúc bằng câu chốt + lời kêu gọi "đăng ký kênh để đón xem tập mới nhất".',
     ],
   },
   'boong-storytelling': {
@@ -80,15 +83,17 @@ export const PRODUCTION_PROFILES: Record<ProductionProfileId, ProductionProfile>
     forbiddenRules: [
       'Cấm hài quá đà hoặc phép màu phi thực tế ở cảnh bi kịch/nhân văn.',
       'Bắt buộc áp bản đồ phát âm Boong → Bong cho TTS, giữ nguyên chữ Boong trong phụ đề.',
-      'Không cắt vụn mạch truyện làm mất cao trào; luôn có hook trong 2 giây đầu.',
+      'Không cắt vụn mạch truyện làm mất cao trào; luôn có mở đầu giới thiệu/hook trong 2 giây đầu.',
+      'Không viết mật độ thoại ngoài chuẩn 85–220 từ/phút khiến giọng đọc bị gấp hoặc rời rạc.',
     ],
     promptDirectives: [
       'Áp dụng Hồ sơ Kể chuyện & Văn học (Phụ lục B — Boong Style):',
-      '  • Hook trong 2 giây đầu (SH001) nêu thẳng tình huống đắt giá hoặc câu hỏi gợi tò mò.',
+      '  • Mở đầu giới thiệu & Hook trong 2–3 giây đầu (SH001): chào ngắn gọn, giới thiệu chủ đề và nêu thẳng tình huống đắt giá hoặc câu hỏi gợi tò mò.',
+      '  • Tốc độ lời thoại chuẩn 85–220 từ/phút (vùng vàng 120–165 từ/phút): ngắt câu tự nhiên để giọng kể trầm ấm, chậm rãi và rõ chữ.',
       '  • Trung thực hình ảnh theo nghĩa đen từng câu thoại (Luật 1): nhắc tới bát cháo, chiếc xe đẩy, con đường làng, mái ngói... phải dựng rõ đạo cụ/bối cảnh tương ứng.',
       '  • Diễn xuất tiết chế ở nhịp bi kịch/nhân văn: dùng emotion sad/worried/neutral và pose idle/think/talk chạm đất, CẤM dùng motion bounce/hop/spin trong cảnh xúc động.',
       '  • Chuyển sắc ánh sáng mạnh khi đổi không gian hoặc tâm trạng (timeOfDay: day ↔ sunset ↔ night) kèm đa góc máy (establishing → wide → medium → close-up).',
-      '  • Kết thúc bằng một góc nhìn đọng lại + câu hỏi kéo bình luận; giữ nguyên chính tả "Boong" trong thoại/phụ đề (bộ TTS tự đọc thành "Bong").',
+      '  • Kết thúc bằng một góc nhìn đọng lại + lời kêu gọi "đăng ký kênh để đón xem tập mới nhất"; giữ nguyên chính tả "Boong" trong thoại/phụ đề (bộ TTS tự đọc thành "Bong").',
     ],
   },
   'explainer-top-n': {
@@ -110,9 +115,12 @@ export const PRODUCTION_PROFILES: Record<ProductionProfileId, ProductionProfile>
     forbiddenRules: [
       'Cấm cảnh đứng nói chung chung không có đạo cụ hoặc biểu đồ minh họa đi kèm.',
       'Không nhồi quá 5 mục trong 1 explainer block; chữ ngắn gọn dưới 2 dòng.',
+      'Không đẩy tốc độ lời thoại vượt quá 220 từ/phút hoặc tụt dưới 85 từ/phút.',
     ],
     promptDirectives: [
       'Áp dụng Hồ sơ Giải thích nhanh / Top N Shorts (Trung thực từng mệnh đề):',
+      '  • Mở đầu giới thiệu (SH001) ngắn gọn, nêu ngay chủ đề và điều hấp dẫn khán giả sắp khám phá; cảnh cuối cùng kết thúc bằng câu chốt + lời kêu gọi "đăng ký kênh để đón xem tập mới nhất".',
+      '  • Tốc độ lời thoại chuẩn 85–220 từ/phút (khuyên dùng 120–165 từ/phút) để lời giải thích chậm rãi, rõ ràng, không bị đọc lướt.',
       '  • Mỗi câu thoại/mệnh đề phải gắn đúng 1 hình ảnh/đạo cụ/biểu đồ (props, customObjects, explainer) xuất hiện đúng nhịp nói — cấm cảnh nói suông.',
       '  • Luân phiên cảnh nhân vật (shotSize: medium/close-up) với cảnh minh họa nguyên lý (0 nhân vật + explainer hoặc đạo cụ glow/motion).',
       '  • Đổi góc máy và bối cảnh rõ rệt giữa các mục đếm ngược hoặc các bước nguyên lý (Luật 4); bật sceneQuality="enhanced" để có chiều sâu 3D.',
@@ -541,6 +549,105 @@ export function auditProductionStandards(params: {
           fixAction: 'open-script',
         },
   );
+
+  // -------------------------------------------------------------------------
+  // Chuẩn nhịp nói 85–220 từ/phút (tối ưu 120–165 từ/phút cho giọng đọc chậm rõ)
+  // -------------------------------------------------------------------------
+  const totalWords = script.shots.reduce(
+    (sum, s) =>
+      sum +
+      s.lines.reduce(
+        (lineSum, l) => lineSum + l.text.trim().split(/\s+/).filter(Boolean).length,
+        0,
+      ),
+    0,
+  );
+  const effectiveDurationMin = Math.max(actualMs, 1000) / 60000;
+  const avgWpm = Math.round(totalWords / effectiveDurationMin);
+  items.push(
+    avgWpm >= 85 && avgWpm <= 220
+      ? {
+          id: 'law-pacing-wpm',
+          law: 'Nhịp đọc',
+          title: 'Tốc độ lời thoại (85–220 từ/phút)',
+          severity: 'pass',
+          summary: `Nhịp nói trung bình ~${avgWpm} từ/phút (${totalWords} từ) — nằm chuẩn trong khoảng 85–220 từ/phút.`,
+          details: [],
+          shotIds: [],
+        }
+      : {
+          id: 'law-pacing-wpm',
+          law: 'Nhịp đọc',
+          title: 'Tốc độ lời thoại (85–220 từ/phút)',
+          severity: 'warning',
+          summary:
+            avgWpm > 220
+              ? `Nhịp nói ~${avgWpm} từ/phút (nhanh hơn ngưỡng tối đa 220 từ/phút — giọng dễ bị gấp).`
+              : `Nhịp nói ~${avgWpm} từ/phút (chậm hơn ngưỡng tối thiểu 85 từ/phút — lời thoại hơi thưa).`,
+          details: [
+            'Yêu cầu chuẩn: 85–220 từ/phút (tối ưu 120–165 từ/phút), mỗi câu 8–18 từ có dấu phẩy/chấm ngắt nghỉ để giọng đọc chậm rãi và rõ chữ.',
+          ],
+          shotIds: [],
+          fixAction: 'open-script',
+        },
+  );
+
+  // -------------------------------------------------------------------------
+  // Cấu trúc Mở đầu giới thiệu (SH001) & Kết thúc đăng ký kênh (SH cuối)
+  // -------------------------------------------------------------------------
+  const firstShot = script.shots[0];
+  const lastShot = script.shots[script.shots.length - 1];
+  const lastShotText = (lastShot?.lines ?? []).map((l) => l.text).join(' ').toLowerCase();
+  const hasSubscribeOutro =
+    /(đăng\s*ký\s*kênh|đăng\s*kí\s*kênh|subscribe|theo\s*dõi\s*kênh|đón\s*xem\s*tập\s*mới)/i.test(lastShotText);
+  const firstShotText = (firstShot?.lines ?? []).map((l) => l.text).join(' ').toLowerCase();
+  const hasIntroOpening =
+    firstShotText.trim().length >= 15 &&
+    /(chào|hôm\s*nay|cùng\s*tìm\s*hiểu|cùng\s*khám\s*phá|giới\s*thiệu|bạn\s*có\s*biết|liệu|tại\s*sao|vì\s*sao|bí\s*mật|chào\s*mừng)/i.test(
+      firstShotText,
+    );
+
+  if (hasIntroOpening && hasSubscribeOutro) {
+    items.push({
+      id: 'law-intro-outro-structure',
+      law: 'Cấu trúc',
+      title: 'Mở đầu giới thiệu & Kết thúc đăng ký kênh',
+      severity: 'pass',
+      summary: 'Đầy đủ phần mở đầu giới thiệu ở SH001 và lời kêu gọi đăng ký kênh đón xem tập mới nhất ở cảnh kết.',
+      details: [],
+      shotIds: [],
+    });
+  } else {
+    const missingDetails: string[] = [];
+    const flaggedIds: string[] = [];
+    if (!hasIntroOpening && firstShot) {
+      missingDetails.push(
+        `Cảnh mở đầu (${firstShot.id}) nên có lời chào/giới thiệu chủ đề ngắn gọn (vd: "Xin chào các bạn, hôm nay chúng ta cùng khám phá...").`,
+      );
+      flaggedIds.push(firstShot.id);
+    }
+    if (!hasSubscribeOutro && lastShot) {
+      missingDetails.push(
+        `Cảnh kết thúc (${lastShot.id}) chưa có lời kêu gọi đăng ký kênh (vd: "Hãy bấm đăng ký kênh để đón xem tập mới nhất nhé!").`,
+      );
+      flaggedIds.push(lastShot.id);
+    }
+    items.push({
+      id: 'law-intro-outro-structure',
+      law: 'Cấu trúc',
+      title: 'Mở đầu giới thiệu & Kết thúc đăng ký kênh',
+      severity: 'warning',
+      summary:
+        !hasSubscribeOutro && !hasIntroOpening
+          ? 'Thiếu mở đầu giới thiệu ở SH001 và lời kêu gọi đăng ký kênh ở cảnh kết.'
+          : !hasSubscribeOutro
+            ? 'Cảnh kết chưa có lời kêu gọi đăng ký kênh để đón xem tập mới nhất.'
+            : 'Cảnh mở đầu SH001 nên bổ sung câu chào giới thiệu chủ đề rõ hơn.',
+      details: missingDetails,
+      shotIds: Array.from(new Set(flaggedIds)),
+      fixAction: 'open-script',
+    });
+  }
 
   const passedCount = items.filter((i) => i.severity === 'pass').length;
   const warningCount = items.filter((i) => i.severity === 'warning').length;

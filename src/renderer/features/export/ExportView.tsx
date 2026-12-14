@@ -476,40 +476,56 @@ export function ExportView({
                   )}
                 </FormField>
 
-                <FormField label="Kiểu phụ đề nhúng">
+                <FormField label="Phụ đề trên video">
                   {({ id }) => (
                     <Select
                       id={id}
-                      disabled={!project.settings.captionsEnabled}
-                      value={project.settings.captionStyle}
+                      value={project.settings.captionsEnabled ? project.settings.captionStyle : 'off'}
                       onChange={(e) => {
-                        const captionStyle = e.target.value as CaptionStyle;
+                        const raw = e.target.value;
+                        if (raw === 'off') {
+                          onUpdateProject((prev) => ({
+                            ...prev,
+                            settings: { ...prev.settings, captionsEnabled: false },
+                          }));
+                          return;
+                        }
+                        const captionStyle = raw as CaptionStyle;
                         onUpdateProject((prev) => ({
                           ...prev,
-                          settings: { ...prev.settings, captionStyle },
+                          settings: { ...prev.settings, captionsEnabled: true, captionStyle },
                           style: { ...prev.style, caption: `caption-${captionStyle}` },
                         }));
                       }}
-                      options={CaptionStyleSchema.options.map((c) => ({
-                        value: c,
-                        label: CAPTION_STYLE_LABELS[c] ?? c,
-                      }))}
+                      options={[
+                        { value: 'off', label: 'Tắt phụ đề — Không hiển thị chữ trên video' },
+                        ...CaptionStyleSchema.options.map((c) => ({
+                          value: c,
+                          label: CAPTION_STYLE_LABELS[c] ?? c,
+                        })),
+                      ]}
                     />
                   )}
                 </FormField>
               </div>
 
-              <Switch
-                checked={project.settings.captionsEnabled}
-                onChange={(checked) =>
-                  onUpdateProject((prev) => ({
-                    ...prev,
-                    settings: { ...prev.settings, captionsEnabled: checked },
-                  }))
-                }
-                label="Nhúng phụ đề trực tiếp vào khung hình video"
-                description="Đồng thời luôn xuất thêm tệp phụ đề rời (.srt) để bạn đăng lên YouTube Shorts / TikTok."
-              />
+              <div className="p-3 rounded-[var(--radius-md)] border border-border bg-surface-subtle/50">
+                <Switch
+                  checked={project.settings.captionsEnabled}
+                  onChange={(checked) =>
+                    onUpdateProject((prev) => ({
+                      ...prev,
+                      settings: { ...prev.settings, captionsEnabled: checked },
+                    }))
+                  }
+                  label="Hiển thị phụ đề trực tiếp trên khung hình video"
+                  description={
+                    project.settings.captionsEnabled
+                      ? 'Đang BẬT — nhúng phụ đề tiếng Việt vào video và xuất kèm tệp .srt rời.'
+                      : 'Đang TẮT — video xuất ra sạch hoàn toàn, không hiển thị chữ phụ đề (vẫn xuất kèm tệp .srt rời).'
+                  }
+                />
+              </div>
 
               {/* Tùy chọn nâng cao thu gọn mặc định */}
               <Accordion

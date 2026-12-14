@@ -93,7 +93,7 @@ export const RemotionExplainerOverlay: React.FC<RemotionExplainerOverlayProps> =
           textAlign: 'center',
         }}
       >
-        {block.title}
+        {block.title.normalize('NFC')}
       </div>
 
       {/* 1. BIỂU ĐỒ CỘT NGANG (BAR-CHART) */}
@@ -121,7 +121,7 @@ export const RemotionExplainerOverlay: React.FC<RemotionExplainerOverlayProps> =
                       color: titleColor,
                     }}
                   >
-                    <span>{item.label}</span>
+                    <span>{item.label.normalize('NFC')}</span>
                     <span style={{ color: fill, fontFamily: fontMono }}>
                       {formatNumberVi(item.value * barSpring)}
                       {block.unit ? ` ${block.unit}` : ''}
@@ -183,7 +183,7 @@ export const RemotionExplainerOverlay: React.FC<RemotionExplainerOverlayProps> =
                 }}
               >
                 <div style={{ fontSize: 24, fontWeight: 700, color: labelColor, marginBottom: 10 }}>
-                  {item.label}
+                  {item.label.normalize('NFC')}
                 </div>
                 <div
                   style={{
@@ -249,7 +249,7 @@ export const RemotionExplainerOverlay: React.FC<RemotionExplainerOverlayProps> =
                   >
                     {idx + 1}
                   </div>
-                  <div style={{ fontSize: 24, fontWeight: 700, color: titleColor }}>{item.label}</div>
+                  <div style={{ fontSize: 24, fontWeight: 700, color: titleColor }}>{item.label.normalize('NFC')}</div>
                 </div>
                 {item.value > 0 && (
                   <div style={{ fontSize: 22, fontWeight: 700, color: col, fontFamily: fontMono, flexShrink: 0 }}>
@@ -289,7 +289,7 @@ export const RemotionExplainerOverlay: React.FC<RemotionExplainerOverlayProps> =
             </div>
             {targetItem?.label && (
               <div style={{ fontSize: 26, fontWeight: 600, color: labelColor, marginTop: 14 }}>
-                {targetItem.label}
+                {targetItem.label.normalize('NFC')}
               </div>
             )}
           </div>

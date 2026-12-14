@@ -46,8 +46,15 @@ export class DeterministicFrameRenderer {
 
   async init(dims: RendererDimensions): Promise<HTMLCanvasElement> {
     this.dims = dims;
-    // Chờ tải xong phông tiếng Việt trước khung hình đầu tiên
-    if (typeof document !== 'undefined' && document.fonts?.ready) {
+    // Chờ tải xong phông tiếng Việt (đủ các trọng số 400–800) trước khung hình đầu tiên
+    if (typeof document !== 'undefined' && document.fonts) {
+      await Promise.allSettled([
+        document.fonts.load('400 28px "Be Vietnam Pro"', 'Tiếng Việt đầy đủ dấu ế ắ ố ữ'),
+        document.fonts.load('600 28px "Be Vietnam Pro"', 'Tiếng Việt đầy đủ dấu ế ắ ố ữ'),
+        document.fonts.load('700 32px "Be Vietnam Pro"', 'Tiếng Việt đầy đủ dấu ế ắ ố ữ'),
+        document.fonts.load('800 38px "Be Vietnam Pro"', 'Tiếng Việt đầy đủ dấu ế ắ ố ữ'),
+        document.fonts.load('700 28px "JetBrains Mono"', '0123456789%'),
+      ]);
       await document.fonts.ready;
     }
 

@@ -56,6 +56,7 @@ const REMOTION_WATCH_DIRS = [
   'src/character',
   'src/styles',
   'src/shared',
+  'public/fonts',
 ];
 
 function computeDevSourceSignature(): string {

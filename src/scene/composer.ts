@@ -387,11 +387,11 @@ function buildCaptionLayer(
   const isMathPlate = stylePreset === 'math-plate';
   const isKaraoke = stylePreset === 'karaoke';
 
+  const normalizedText = text.normalize('NFC');
+
   while (fontSize >= 28) {
     const textStyle = new TextStyle({
-      fontFamily: isMathPlate
-        ? 'Noto Serif, Georgia, Be Vietnam Pro, serif'
-        : 'Be Vietnam Pro, Plus Jakarta Sans, sans-serif',
+      fontFamily: 'Be Vietnam Pro, Plus Jakarta Sans, sans-serif',
       fontSize,
       fontWeight: '800',
       fill:
@@ -413,7 +413,7 @@ function buildCaptionLayer(
       align: 'center',
       lineHeight: Math.round(fontSize * 1.26),
     });
-    capText = new Text({ text, style: textStyle });
+    capText = new Text({ text: normalizedText, style: textStyle });
     if (capText.height <= 190 || fontSize === 28) {
       if (capText.height > 190) overflow = true;
       break;

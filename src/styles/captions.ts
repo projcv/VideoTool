@@ -173,10 +173,11 @@ export function buildKaraokeCaptionContainer(
     const hasDom = typeof document !== 'undefined';
     const measured: MeasuredWord[] = visibleWords.map((w, localIdx) => {
       const globalIdx = pageStart + localIdx;
-      let width = Math.max(fontSize * 0.65, w.text.length * fontSize * 0.56);
+      const nfcWord = w.text.normalize('NFC');
+      let width = Math.max(fontSize * 0.65, nfcWord.length * fontSize * 0.56);
       let height = Math.round(fontSize * 1.25);
       if (hasDom) {
-        const probe = new Text({ text: w.text, style: measureStyle });
+        const probe = new Text({ text: nfcWord, style: measureStyle });
         width = probe.width;
         height = probe.height;
         probe.destroy();
@@ -264,7 +265,7 @@ export function buildKaraokeCaptionContainer(
       }
 
       const wordText = new Text({
-        text: item.word.text,
+        text: item.word.text.normalize('NFC'),
         style: new TextStyle({
           fontFamily: 'Be Vietnam Pro, Plus Jakarta Sans, sans-serif',
           fontSize,

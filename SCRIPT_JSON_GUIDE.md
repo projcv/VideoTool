@@ -8,6 +8,8 @@
 > 3. **Luật 3 (Chiều sâu ba lớp thật):** Tách tiền cảnh (`layer: "foreground"` / khung biên 3D), trung cảnh (nhân vật) và hậu cảnh (kiến trúc, vòm trời).
 > 4. **Luật 4 (Nhịp cắt đa góc):** Luân phiên `shotSize` (`establishing/wide/medium/close-up`), `cameraAngle` (`eye-level/low-angle/high-angle/top-down`) và `camera`; không lặp ≥ 3 cảnh tĩnh cùng bố cục.
 > 5. **Diễn xuất & Bản đồ phát âm:** Chân bám đất, không dùng `bounce/hop/spin` ở nhịp buồn/bi kịch, giữ quy tắc 180°; giữ nguyên chính tả gốc trong `lines[].text` (bản đồ phát âm TTS như `Boong → Bong` chỉ áp dụng tự động khi đọc giọng, không sửa phụ đề).
+> 6. **Tốc độ lời thoại chuẩn (85–220 từ/phút):** Thiết kế tổng số từ theo thời lượng mục tiêu nằm trọn trong **85–220 từ/phút** (vùng vàng **120–165 từ/phút**), viết câu ngắn ~8–18 từ có dấu phẩy/chấm ngắt nghỉ để giọng đọc chậm rãi, rõ chữ.
+> 7. **Cấu trúc Mở đầu & Kết thúc bắt buộc:** Cảnh đầu tiên (`SH001`) luôn có **phần mở đầu giới thiệu** ngắn gọn, chào người xem và dẫn nhập vào chủ đề; cảnh cuối cùng kết thúc bằng câu chốt và lời kêu gọi **"đăng ký kênh để đón xem tập mới nhất"**.
 
 ---
 
@@ -376,8 +378,10 @@ Mỗi phần tử trong `props[]` hỗ trợ đầy đủ:
 
 ### 5.6. Lời thoại (`shots[].lines[]`, bắt buộc 1–10 câu/cảnh)
 - `speaker`: Mã `id` nhân vật nói (hệ thống tự dùng giọng Nam/Nữ tương ứng của nhân vật đó).
-- `text`: Nội dung tiếng Việt tự nhiên (1–400 ký tự).
+- `text`: Nội dung tiếng Việt tự nhiên (1–400 ký tự), câu ngắn gọn ~8–18 từ có dấu câu ngắt nghỉ rõ ràng để đảm bảo **tốc độ đọc 85–220 từ/phút** (tối ưu **120–165 từ/phút**).
 - `emotion`, `pose` *(tùy chọn)*.
+- **Cảnh `SH001` (Mở đầu giới thiệu):** Luôn mở bằng lời chào ngắn gọn và giới thiệu ngay chủ đề video trong 2–3 giây đầu.
+- **Cảnh cuối cùng (Kết thúc):** Luôn kết lại bằng câu chốt súc tích kèm lời kêu gọi **"đăng ký kênh để đón xem tập mới nhất"**.
 
 ---
 
@@ -387,6 +391,8 @@ Mỗi phần tử trong `props[]` hỗ trợ đầy đủ:
 2. Mọi `id` nhân vật, bối cảnh, vật thể (`objects[].id`, `propId`) phải viết **chữ thường không dấu dạng `kebab-case`**.
 3. Mã cảnh `shots[].id` đúng dạng `SH001`, `SH002`... không trùng lặp.
 4. Luôn ghi rõ `gender: "male"` hoặc `"female"` cho từng nhân vật để TTS tự gán giọng chuẩn giới tính.
+5. Giữ tổng mật độ lời thoại trong chuẩn **85–220 từ/phút** (khuyên dùng **120–165 từ/phút**) để video có nhịp chậm rãi, nói rõ chữ.
+6. Bắt buộc có **phần mở đầu giới thiệu** ở `SH001` và **lời kêu gọi đăng ký kênh để đón xem tập mới nhất** ở cảnh kết thúc.
 
 ---
 
@@ -564,13 +570,13 @@ Mỗi phần tử trong `props[]` hỗ trợ đầy đủ:
       "lines": [
         {
           "speaker": "chu-bay",
-          "text": "Chú Bảy mặc áo ba lỗ dép tổ ong mà vẫn dẫn mọi người đi ngắm Trái Đất và Mặt Trăng quay quỹ đạo nhé!",
+          "text": "Xin chào các bạn! Hôm nay chú Bảy sẽ cùng mọi người khám phá Trái Đất và Mặt Trăng quay quanh quỹ đạo nhé!",
           "emotion": "happy",
           "pose": "point"
         },
         {
           "speaker": "chi-linh",
-          "text": "Tuyệt vời quá! Mình còn tùy biến được lứa tuổi, râu ria, áo dài, nón lá và cho động vật chạy nhảy luôn đúng không chú?",
+          "text": "Tuyệt vời quá! Mình còn tùy biến được lứa tuổi, trang phục Việt Nam và cho động vật chuyển động sinh động nữa đúng không chú?",
           "emotion": "surprised",
           "pose": "talk"
         }
@@ -578,7 +584,7 @@ Mỗi phần tử trong `props[]` hỗ trợ đầy đủ:
     },
     {
       "id": "SH002",
-      "title": "Động vật chạy, chim bay & giải thích nguyên lý",
+      "title": "Động vật chạy, chim bay & lời kết đăng ký kênh",
       "backgroundId": "studio-board",
       "camera": "static",
       "transition": "slide",
@@ -634,9 +640,15 @@ Mỗi phần tử trong `props[]` hỗ trợ đầy đủ:
       "lines": [
         {
           "speaker": "chi-linh",
-          "text": "Nhờ hệ thống mới, mọi nhân vật người Việt, đồ vật, động vật và hành tinh đều tùy biến trọn gói từ một file JSON.",
+          "text": "Mọi nhân vật, đồ vật và hành tinh đều có thể tùy biến trọn gói từ một tệp JSON rất gọn gàng.",
           "emotion": "happy",
           "pose": "talk"
+        },
+        {
+          "speaker": "chu-bay",
+          "text": "Nếu thấy thú vị, các bạn hãy bấm đăng ký kênh để đón xem tập mới nhất nhé!",
+          "emotion": "happy",
+          "pose": "point"
         }
       ]
     }

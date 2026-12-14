@@ -140,7 +140,7 @@ export const RemotionCaptionOverlay: React.FC<RemotionCaptionOverlayProps> = ({
                     '0 3px 0 #0b0e14, -2px -2px 0 #0b0e14, 2px -2px 0 #0b0e14, -2px 2px 0 #0b0e14, 2px 2px 0 #0b0e14',
                 }}
               >
-                {word.text}
+                {word.text.normalize('NFC')}
               </span>
             );
           })}
@@ -200,9 +200,7 @@ export const RemotionCaptionOverlay: React.FC<RemotionCaptionOverlayProps> = ({
         style={{
           ...boxStyle,
           maxWidth: '100%',
-          fontFamily: isMathPlate
-            ? "'Noto Serif', Georgia, 'Be Vietnam Pro', serif"
-            : "'Be Vietnam Pro', 'Plus Jakarta Sans', sans-serif",
+          fontFamily: "'Be Vietnam Pro', 'Plus Jakarta Sans', sans-serif",
           fontSize: 40,
           fontWeight: 800,
           lineHeight: 1.3,
@@ -210,7 +208,7 @@ export const RemotionCaptionOverlay: React.FC<RemotionCaptionOverlayProps> = ({
           wordBreak: 'break-word',
         }}
       >
-        {activeLine.text}
+        {activeLine.text.normalize('NFC')}
       </div>
     </div>
   );

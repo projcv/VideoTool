@@ -683,10 +683,23 @@ export function PreviewView({
           )}
         </FormField>
 
+        <Switch
+          checked={project.settings.captionsEnabled}
+          onChange={(checked) =>
+            onUpdateProject((prev) => ({
+              ...prev,
+              settings: { ...prev.settings, captionsEnabled: checked },
+            }))
+          }
+          label="Hiển thị phụ đề trên video"
+          description={project.settings.captionsEnabled ? 'Đang bật phụ đề nhúng.' : 'Đang tắt — xem và xuất video không phụ đề.'}
+        />
+
         <FormField label="Thử đổi kiểu phụ đề">
           {({ id }) => (
             <Select
               id={id}
+              disabled={!project.settings.captionsEnabled}
               value={quickCaptionOverride ?? ''}
               onChange={(e) => setQuickCaptionOverride((e.target.value as CaptionStyle) || null)}
               options={[

@@ -831,6 +831,24 @@ export function CreateView({
             />
           </div>
 
+          <div className="p-3 rounded-[var(--radius-md)] border border-border bg-surface-subtle/50">
+            <Switch
+              checked={project.settings.captionsEnabled}
+              onChange={(checked) =>
+                onUpdateProject((prev) => ({
+                  ...prev,
+                  settings: { ...prev.settings, captionsEnabled: checked },
+                }))
+              }
+              label="Hiển thị phụ đề trực tiếp trên video khi xuất"
+              description={
+                project.settings.captionsEnabled
+                  ? 'Đang BẬT — video xuất ra sẽ có phụ đề tiếng Việt ở phần dưới khung hình (kèm tệp .srt rời).'
+                  : 'Đang TẮT — xuất video sạch không hiển thị chữ phụ đề trên khung hình (vẫn xuất kèm tệp .srt rời).'
+              }
+            />
+          </div>
+
           <div className="flex flex-wrap items-center gap-3">
             {pipelineRunning ? (
               <Button variant="danger" size="lg" leftIcon={<X className="w-4 h-4" />} onClick={onCancelPipeline}>

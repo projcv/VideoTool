@@ -190,4 +190,81 @@ describe('Bộ skill cartoon-studio-production gắn trực tiếp vào dự án
     }
     built.dispose();
   });
+
+  it('không còn dùng Noto Serif / Georgia thiếu dấu tiếng Việt trong theme sơ đồ và nhúng đủ rule 85–220 từ/phút + mở đầu giới thiệu + kết thúc đăng ký kênh', async () => {
+    const { DIAGRAM_MATH_EXPLAINER_THEME } = await import('../../styles/looks/diagramMath');
+    const { CROSSHATCH_EXPLAINER_THEME } = await import('../../styles/looks/crosshatch');
+    const { parseAndValidateScriptJson } = await import('../scriptSpec');
+
+    expect(DIAGRAM_MATH_EXPLAINER_THEME.fontUi).toContain('Be Vietnam Pro');
+    expect(DIAGRAM_MATH_EXPLAINER_THEME.fontUi).not.toMatch(/Noto Serif|Georgia/i);
+    expect(CROSSHATCH_EXPLAINER_THEME.fontUi).toContain('Be Vietnam Pro');
+    expect(CROSSHATCH_EXPLAINER_THEME.fontUi).not.toMatch(/Noto Serif|Georgia/i);
+
+    const project = createStarterProject();
+    const promptTxt = buildScriptPromptSpec(project, { shotCount: 10 });
+    expect(promptTxt).toContain('85–220 từ/phút');
+    expect(promptTxt).toContain('mở đầu giới thiệu');
+    expect(promptTxt).toContain('đăng ký kênh để đón xem tập mới nhất');
+
+    const tl = buildTimeline(project.script, {}, project.settings);
+    const starterAudit = auditProductionStandards({
+      script: project.script,
+      characters: project.characters,
+      timeline: tl,
+      style: project.style,
+      profileId: 'general-shorts',
+    });
+    expect(starterAudit.items.find((i) => i.id === 'law-pacing-wpm')?.severity).toBe('pass');
+    expect(starterAudit.items.find((i) => i.id === 'law-intro-outro-structure')?.severity).toBe('pass');
+
+    // Cảnh báo khi kịch bản thiếu CTA đăng ký kênh ở cảnh kết và nói quá nhanh (> 220 từ/phút)
+    const rushedBundle = {
+      meta: { topic: 'Thử nghiệm tốc độ nói', language: 'vi', targetDurationMs: 15000, seed: 42 },
+      shots: [
+        {
+          ...project.script.shots[0]!,
+          id: 'SH001',
+          lines: [
+            {
+              speaker: 'minh-nv',
+              text: 'Đây là đoạn thoại thử nghiệm rất dài được nhồi rất nhiều từ ngữ liên tục không nghỉ để kiểm tra hệ thống cảnh báo tốc độ nói vượt quá ngưỡng hai trăm hai mươi từ trên phút.',
+              emotion: 'neutral',
+              pose: 'talk',
+            },
+          ],
+        },
+        {
+          ...project.script.shots[1]!,
+          id: 'SH002',
+          lines: [
+            {
+              speaker: 'lan-nv',
+              text: 'Đoạn thứ hai cũng tiếp tục nhồi thêm thật nhiều từ ngữ nữa để tổng số từ trong mười lăm giây vượt xa mức tối đa cho phép khiến giọng đọc bị gấp gáp khó nghe.',
+              emotion: 'neutral',
+              pose: 'talk',
+            },
+          ],
+        },
+        {
+          ...project.script.shots[2]!,
+          id: 'SH003',
+          lines: [
+            {
+              speaker: 'minh-nv',
+              text: 'Kết thúc video ở đây mà không hề nhắc gì tới việc theo dõi hay bấm nút nào cả.',
+              emotion: 'happy',
+              pose: 'talk',
+            },
+          ],
+        },
+      ],
+    };
+
+    const validated = parseAndValidateScriptJson(JSON.stringify(rushedBundle), project);
+    expect(validated.ok).toBe(true);
+    expect(validated.warnings.some((w) => w.includes('85–220 từ/phút'))).toBe(true);
+    expect(validated.warnings.some((w) => w.includes('đăng ký kênh'))).toBe(true);
+  });
 });
+

@@ -67,6 +67,55 @@ import {
 } from '../styles';
 
 export const SCRIPT_GUIDE_VERSION = '3.2';
+export const SCRIPT_WPM_MIN = 85;
+export const SCRIPT_WPM_MAX = 220;
+export const SCRIPT_WPM_SWEET_MIN = 120;
+export const SCRIPT_WPM_SWEET_MAX = 165;
+
+export interface ScriptPacingStructureSummary {
+  totalWords: number;
+  estimatedWpm: number;
+  withinWpmRange: boolean;
+  hasIntroOpening: boolean;
+  hasSubscribeOutro: boolean;
+}
+
+export function analyzeScriptPacingAndStructure(script: Script): ScriptPacingStructureSummary {
+  const totalWords = script.shots.reduce(
+    (sum, s) =>
+      sum +
+      s.lines.reduce(
+        (lineSum, l) => lineSum + l.text.trim().split(/\s+/).filter(Boolean).length,
+        0,
+      ),
+    0,
+  );
+  const targetMinutes = Math.max(10000, script.meta.targetDurationMs || 60000) / 60000;
+  const estimatedWpm = Math.round(totalWords / targetMinutes);
+  const firstShotText = (script.shots[0]?.lines ?? []).map((l) => l.text).join(' ').toLowerCase();
+  const lastShotText = (script.shots[script.shots.length - 1]?.lines ?? [])
+    .map((l) => l.text)
+    .join(' ')
+    .toLowerCase();
+
+  const hasIntroOpening =
+    firstShotText.trim().length >= 15 &&
+    /(chào|hôm\s*nay|cùng\s*tìm\s*hiểu|cùng\s*khám\s*phá|giới\s*thiệu|bạn\s*có\s*biết|liệu|tại\s*sao|vì\s*sao|bí\s*mật|chào\s*mừng)/i.test(
+      firstShotText,
+    );
+  const hasSubscribeOutro =
+    /(đăng\s*ký\s*kênh|đăng\s*kí\s*kênh|subscribe|theo\s*dõi\s*kênh|đón\s*xem\s*tập\s*mới)/i.test(
+      lastShotText,
+    );
+
+  return {
+    totalWords,
+    estimatedWpm,
+    withinWpmRange: estimatedWpm >= SCRIPT_WPM_MIN && estimatedWpm <= SCRIPT_WPM_MAX,
+    hasIntroOpening,
+    hasSubscribeOutro,
+  };
+}
 
 /**
  * Schema rút gọn/tùy biến linh hoạt cho mỗi nhân vật khai báo trực tiếp trong file JSON kịch bản.
@@ -345,13 +394,13 @@ function buildFullExampleBundle(topic: string, shotCount: number, seed: number) 
         lines: [
           {
             speaker: 'chu-bay',
-            text: 'Chú Bảy mặc áo ba lỗ dép tổ ong mà vẫn dẫn mọi người đi ngắm Trái Đất và Mặt Trăng quay quỹ đạo nhé!',
+            text: 'Xin chào các bạn! Hôm nay chú Bảy sẽ cùng mọi người khám phá Trái Đất và Mặt Trăng quay quanh quỹ đạo nhé!',
             emotion: 'happy',
             pose: 'point',
           },
           {
             speaker: 'chi-linh',
-            text: 'Tuyệt vời quá! Mình còn tùy biến được lứa tuổi, râu ria, áo dài, nón lá và cho động vật chạy nhảy luôn đúng không chú?',
+            text: 'Tuyệt vời quá! Mình còn tùy biến được lứa tuổi, trang phục Việt Nam và cho động vật chuyển động sinh động nữa đúng không chú?',
             emotion: 'surprised',
             pose: 'talk',
           },
@@ -359,7 +408,7 @@ function buildFullExampleBundle(topic: string, shotCount: number, seed: number) 
       },
       {
         id: 'SH002',
-        title: 'Động vật chạy, chim bay & giải thích nguyên lý',
+        title: 'Động vật chạy, chim bay & lời kết đăng ký kênh',
         backgroundId: 'studio-board',
         camera: 'static',
         transition: 'slide',
@@ -407,9 +456,15 @@ function buildFullExampleBundle(topic: string, shotCount: number, seed: number) 
         lines: [
           {
             speaker: 'chi-linh',
-            text: 'Nhờ hệ thống mới, mọi nhân vật người Việt, đồ vật, động vật và hành tinh đều tùy biến trọn gói từ một file JSON.',
+            text: 'Mọi nhân vật, đồ vật và hành tinh đều có thể tùy biến trọn gói từ một tệp JSON rất gọn gàng.',
             emotion: 'happy',
             pose: 'talk',
+          },
+          {
+            speaker: 'chu-bay',
+            text: 'Nếu thấy thú vị, các bạn hãy bấm đăng ký kênh để đón xem tập mới nhất nhé!',
+            emotion: 'happy',
+            pose: 'point',
           },
         ],
       },
@@ -450,6 +505,8 @@ export function buildScriptGuideMarkdown(): string {
 > 3. **Luật 3 (Chiều sâu ba lớp thật):** Tách tiền cảnh (\`layer: "foreground"\` / khung biên 3D), trung cảnh (nhân vật) và hậu cảnh (kiến trúc, vòm trời).
 > 4. **Luật 4 (Nhịp cắt đa góc):** Luân phiên \`shotSize\` (\`establishing/wide/medium/close-up\`), \`cameraAngle\` (\`eye-level/low-angle/high-angle/top-down\`) và \`camera\`; không lặp ≥ 3 cảnh tĩnh cùng bố cục.
 > 5. **Diễn xuất & Bản đồ phát âm:** Chân bám đất, không dùng \`bounce/hop/spin\` ở nhịp buồn/bi kịch, giữ quy tắc 180°; giữ nguyên chính tả gốc trong \`lines[].text\` (bản đồ phát âm TTS như \`Boong → Bong\` chỉ áp dụng tự động khi đọc giọng, không sửa phụ đề).
+> 6. **Tốc độ lời thoại chuẩn (${SCRIPT_WPM_MIN}–${SCRIPT_WPM_MAX} từ/phút):** Thiết kế tổng số từ theo thời lượng mục tiêu nằm trọn trong **${SCRIPT_WPM_MIN}–${SCRIPT_WPM_MAX} từ/phút** (vùng vàng **${SCRIPT_WPM_SWEET_MIN}–${SCRIPT_WPM_SWEET_MAX} từ/phút**), viết câu ngắn ~8–18 từ có dấu phẩy/chấm ngắt nghỉ để giọng đọc chậm rãi, rõ chữ.
+> 7. **Cấu trúc Mở đầu & Kết thúc bắt buộc:** Cảnh đầu tiên (\`SH001\`) luôn có **phần mở đầu giới thiệu** ngắn gọn, chào người xem và dẫn nhập vào chủ đề; cảnh cuối cùng kết thúc bằng câu chốt và lời kêu gọi **"đăng ký kênh để đón xem tập mới nhất"**.
 
 ---
 
@@ -651,8 +708,10 @@ ${propRows}
 
 ### 5.6. Lời thoại (\`shots[].lines[]\`, bắt buộc 1–10 câu/cảnh)
 - \`speaker\`: Mã \`id\` nhân vật nói (hệ thống tự dùng giọng Nam/Nữ tương ứng của nhân vật đó).
-- \`text\`: Nội dung tiếng Việt tự nhiên (1–400 ký tự).
+- \`text\`: Nội dung tiếng Việt tự nhiên (1–400 ký tự), câu ngắn gọn ~8–18 từ có dấu câu ngắt nghỉ rõ ràng để đảm bảo **tốc độ đọc ${SCRIPT_WPM_MIN}–${SCRIPT_WPM_MAX} từ/phút** (tối ưu **${SCRIPT_WPM_SWEET_MIN}–${SCRIPT_WPM_SWEET_MAX} từ/phút**).
 - \`emotion\`, \`pose\` *(tùy chọn)*.
+- **Cảnh \`SH001\` (Mở đầu giới thiệu):** Luôn mở bằng lời chào ngắn gọn và giới thiệu ngay chủ đề video trong 2–3 giây đầu.
+- **Cảnh cuối cùng (Kết thúc):** Luôn kết lại bằng câu chốt súc tích kèm lời kêu gọi **"đăng ký kênh để đón xem tập mới nhất"**.
 
 ---
 
@@ -662,6 +721,8 @@ ${propRows}
 2. Mọi \`id\` nhân vật, bối cảnh, vật thể (\`objects[].id\`, \`propId\`) phải viết **chữ thường không dấu dạng \`kebab-case\`**.
 3. Mã cảnh \`shots[].id\` đúng dạng \`SH001\`, \`SH002\`... không trùng lặp.
 4. Luôn ghi rõ \`gender: "male"\` hoặc \`"female"\` cho từng nhân vật để TTS tự gán giọng chuẩn giới tính.
+5. Giữ tổng mật độ lời thoại trong chuẩn **${SCRIPT_WPM_MIN}–${SCRIPT_WPM_MAX} từ/phút** (khuyên dùng **${SCRIPT_WPM_SWEET_MIN}–${SCRIPT_WPM_SWEET_MAX} từ/phút**) để video có nhịp chậm rãi, nói rõ chữ.
+6. Bắt buộc có **phần mở đầu giới thiệu** ở \`SH001\` và **lời kêu gọi đăng ký kênh để đón xem tập mới nhất** ở cảnh kết thúc.
 
 ---
 
@@ -681,6 +742,11 @@ export function buildScriptPromptSpec(project: Project, options: ScriptSpecOptio
   const shotCount = Math.max(4, Math.min(30, Math.round(options.shotCount) || 10));
   const targetSeconds = Math.max(62, Math.min(240, shotCount * 6));
   const targetDurationMs = targetSeconds * 1000;
+  const minWordBudget = Math.round((targetSeconds / 60) * SCRIPT_WPM_MIN);
+  const maxWordBudget = Math.round((targetSeconds / 60) * SCRIPT_WPM_MAX);
+  const sweetMinWords = Math.round((targetSeconds / 60) * SCRIPT_WPM_SWEET_MIN);
+  const sweetMaxWords = Math.round((targetSeconds / 60) * SCRIPT_WPM_SWEET_MAX);
+  const lastShotId = `SH${String(shotCount).padStart(3, '0')}`;
 
   const existingCharacters = project.characters
     .map(
@@ -743,8 +809,12 @@ YÊU CẦU TẠO FILE KỊCH BẢN JSON TRỌN GÓI (script.json) — CARTOON ST
 - Chủ đề video: ${project.script.meta.topic}
 - Ngôn ngữ: Tiếng Việt ("vi")
 - Khổ khung hình: ${project.settings.width}x${project.settings.height} (dọc 9:16), ${project.settings.fps} fps
-- Số cảnh mục tiêu: ${shotCount} cảnh (SH001 đến SH${String(shotCount).padStart(3, '0')})
+- Số cảnh mục tiêu: ${shotCount} cảnh (SH001 đến ${lastShotId})
 - Thời lượng mục tiêu: khoảng ${targetSeconds} giây (${targetDurationMs} ms, nên đạt >= 60 giây)
+- Tốc độ lời thoại BẮT BUỘC: ${SCRIPT_WPM_MIN}–${SCRIPT_WPM_MAX} từ/phút (tối ưu ${SCRIPT_WPM_SWEET_MIN}–${SCRIPT_WPM_SWEET_MAX} từ/phút ≈ ${sweetMinWords}–${sweetMaxWords} từ; giới hạn cho phép ${minWordBudget}–${maxWordBudget} từ cho toàn video ${targetSeconds}s) để giọng đọc chậm rãi, tròn vành rõ chữ.
+- Cấu trúc Mở đầu & Kết thúc BẮT BUỘC:
+  * Cảnh mở đầu (SH001): Có lời chào ngắn gọn và giới thiệu ngay chủ đề video trong 2–3 giây đầu.
+  * Cảnh kết thúc (${lastShotId}): Câu chốt súc tích + lời kêu gọi "đăng ký kênh để đón xem tập mới nhất".
 - Seed tất định: ${project.script.meta.seed}
 - Hồ sơ chuẩn sản xuất (cartoon-studio-production): ${productionProfile.name} ("${productionProfile.id}")
   * Định dạng & nhịp cảnh: ${productionProfile.targetFormat} · ${productionProfile.shotPacingLabel}
@@ -814,9 +884,13 @@ ${existingCharacters}
 
 [6. QUY TẮC BẮT BUỘC]
 1. Chỉ trả về DUY NHẤT 1 đối tượng JSON hợp lệ (UTF-8), không viết chữ giải thích thừa.
-2. Mảng "shots" có đúng ${shotCount} cảnh, mã cảnh tăng dần "SH001" .. "SH${String(shotCount).padStart(3, '0')}".
+2. Mảng "shots" có đúng ${shotCount} cảnh, mã cảnh tăng dần "SH001" .. "${lastShotId}".
 3. Mọi mã id (nhân vật, bối cảnh, vật thể, gói phong cách) là chữ thường không dấu kebab-case.
 4. Mỗi cảnh có 1–10 câu thoại tiếng Việt tự nhiên (<= 400 ký tự/câu). Cảnh vũ trụ / động vật / nguyên lý có thể để "characters": [].
+5. YÊU CẦU TỐC ĐỘ LỜI THOẠI (${SCRIPT_WPM_MIN}–${SCRIPT_WPM_MAX} từ/phút): Tổng số từ toàn kịch bản phải nằm trong khoảng ${minWordBudget}–${maxWordBudget} từ (khuyên dùng ${sweetMinWords}–${sweetMaxWords} từ, tương đương ${SCRIPT_WPM_SWEET_MIN}–${SCRIPT_WPM_SWEET_MAX} từ/phút). Viết câu ngắn gọn ~8–18 từ, có dấu phẩy/chấm ngắt nghỉ rõ để giọng đọc chậm rãi, chuẩn xác, không bị đọc gấp.
+6. YÊU CẦU MỞ ĐẦU & KẾT THÚC:
+   - Cảnh đầu tiên (SH001) BẮT BUỘC có phần mở đầu giới thiệu (chào khán giả + giới thiệu chủ đề hấp dẫn trong 2–3 giây đầu).
+   - Cảnh cuối cùng (${lastShotId}) BẮT BUỘC kết thúc bằng câu chốt ngắn gọn kèm lời kêu gọi "đăng ký kênh để đón xem tập mới nhất" (ví dụ: "Hãy bấm đăng ký kênh để đón xem tập mới nhất nhé!").
 
 [7. MẪU JSON TRỌN GÓI HỢP LỆ]
 ${JSON.stringify(sampleBundle, null, 2)}
@@ -1141,6 +1215,24 @@ export function parseAndValidateScriptJson(rawText: string, project: Project): S
   });
   for (const sw of sceneWarnings.slice(0, 8)) {
     warnings.push(`${sw.message} (${sw.suggestion})`);
+  }
+
+  // Kiểm tra chuẩn mật độ lời thoại 85–220 từ/phút & cấu trúc Mở đầu / Kết thúc đăng ký kênh
+  const pacingCheck = analyzeScriptPacingAndStructure(script);
+  if (script.shots.length >= 3 && !pacingCheck.withinWpmRange) {
+    warnings.push(
+      `Tốc độ lời thoại ước tính ~${pacingCheck.estimatedWpm} từ/phút (${pacingCheck.totalWords} từ) nằm ngoài ngưỡng chuẩn ${SCRIPT_WPM_MIN}–${SCRIPT_WPM_MAX} từ/phút (khuyên dùng ${SCRIPT_WPM_SWEET_MIN}–${SCRIPT_WPM_SWEET_MAX} từ/phút để giọng đọc chậm rãi và rõ chữ).`,
+    );
+  }
+  if (script.shots.length >= 2 && !pacingCheck.hasIntroOpening) {
+    warnings.push(
+      `Cảnh mở đầu (${script.shots[0]?.id ?? 'SH001'}) nên có lời chào/giới thiệu chủ đề rõ ràng ngay những giây đầu.`,
+    );
+  }
+  if (script.shots.length >= 2 && !pacingCheck.hasSubscribeOutro) {
+    warnings.push(
+      `Cảnh kết thúc (${script.shots[script.shots.length - 1]?.id ?? 'cuối'}) chưa có lời kêu gọi "đăng ký kênh để đón xem tập mới nhất".`,
+    );
   }
 
   return {

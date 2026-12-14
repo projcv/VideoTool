@@ -98,7 +98,7 @@ export function buildExplainerGraphic(params: {
 
   // Tiêu đề khối nguyên lý
   const titleText = new Text({
-    text: block.title,
+    text: block.title.normalize('NFC'),
     style: new TextStyle({
       fontFamily: fontUi,
       fontSize: 34,
@@ -142,7 +142,7 @@ export function buildExplainerGraphic(params: {
     container.addChild(bigNum);
 
     const subLabel = new Text({
-      text: item.label,
+      text: item.label.normalize('NFC'),
       style: new TextStyle({
         fontFamily: fontUi,
         fontSize: 30,
@@ -173,7 +173,7 @@ export function buildExplainerGraphic(params: {
       const y = bodyTop + idx * rowH;
 
       const labelNode = new Text({
-        text: item.label,
+        text: item.label.normalize('NFC'),
         style: new TextStyle({
           fontFamily: fontUi,
           fontSize: 26,
@@ -254,7 +254,7 @@ export function buildExplainerGraphic(params: {
       container.addChild(numTxt);
 
       const stepTxt = new Text({
-        text: item.label,
+        text: item.label.normalize('NFC'),
         style: new TextStyle({
           fontFamily: fontUi,
           fontSize: 29,
@@ -304,7 +304,7 @@ export function buildExplainerGraphic(params: {
       container.addChild(valNode);
 
       const lblNode = new Text({
-        text: item.label,
+        text: item.label.normalize('NFC'),
         style: new TextStyle({
           fontFamily: fontUi,
           fontSize: 24,

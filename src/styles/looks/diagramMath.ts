@@ -97,7 +97,7 @@ export const DIAGRAM_MATH_EXPLAINER_THEME: ExplainerStyleTheme = {
   labelColor: 0xcbd5e1,
   trackFill: 0x1a222d,
   seriesColors: [0x58c4dd, 0x83c167, 0xfacc15, 0xfc6255, 0x9a72ac],
-  fontUi: 'Noto Serif, Georgia, Be Vietnam Pro, serif',
+  fontUi: 'Be Vietnam Pro, Plus Jakarta Sans, sans-serif',
   fontMono: 'JetBrains Mono, monospace',
   showGrid: true,
   gridColor: 0x29abca,

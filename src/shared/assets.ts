@@ -593,7 +593,7 @@ export const STARTER_SCRIPT: Script = {
   shots: [
     {
       id: 'SH001',
-      title: 'Câu hỏi mở đầu gây chú ý',
+      title: 'Mở đầu giới thiệu & câu hỏi gây chú ý',
       backgroundId: 'apartment',
       characters: [
         { characterId: 'minh-nv', slot: 'left', facing: 'right', initialPose: 'shrug', initialEmotion: 'worried', scale: 1, motion: 'none', startAtMs: 0 },
@@ -605,7 +605,7 @@ export const STARTER_SCRIPT: Script = {
       lines: [
         {
           speaker: 'minh-nv',
-          text: 'Lương mười triệu mỗi tháng, liệu bao giờ mới mua được một căn nhà ở thành phố hả Lan?',
+          text: 'Chào các bạn! Hôm nay Minh và Lan cùng giải đáp câu hỏi: lương mười triệu mỗi tháng liệu có mua được nhà ở thành phố không?',
           emotion: 'worried',
           pose: 'shrug',
         },
@@ -786,7 +786,7 @@ export const STARTER_SCRIPT: Script = {
     },
     {
       id: 'SH007',
-      title: 'Kết luận và kêu gọi bình luận',
+      title: 'Kết luận và kêu gọi đăng ký kênh',
       backgroundId: 'living-room',
       characters: [
         { characterId: 'minh-nv', slot: 'left', facing: 'right', initialPose: 'point', initialEmotion: 'happy', scale: 1, motion: 'none', startAtMs: 0 },
@@ -805,7 +805,7 @@ export const STARTER_SCRIPT: Script = {
         },
         {
           speaker: 'lan-nv',
-          text: 'Còn bạn đang tiết kiệm theo cách nào? Hãy bình luận bên dưới để mọi người cùng chia sẻ nhé!',
+          text: 'Còn bạn đang tiết kiệm theo cách nào? Hãy bình luận bên dưới và bấm đăng ký kênh để đón xem tập mới nhất nhé!',
           emotion: 'happy',
           pose: 'point',
         },

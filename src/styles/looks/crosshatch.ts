@@ -109,7 +109,7 @@ export const CROSSHATCH_EXPLAINER_THEME: ExplainerStyleTheme = {
   labelColor: 0x334155,
   trackFill: 0xe2e8f0,
   seriesColors: [0x1e3a8a, 0xb91c1c, 0x047857, 0xb45309, 0x475569],
-  fontUi: 'Noto Serif, Georgia, Be Vietnam Pro, serif',
+  fontUi: 'Be Vietnam Pro, Plus Jakarta Sans, sans-serif',
   fontMono: 'JetBrains Mono, monospace',
 };
 

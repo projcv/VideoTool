@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { Texture } from 'pixi.js';
-import { AbsoluteFill, Audio, continueRender, delayRender, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Audio, continueRender, delayRender, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { resolveAutoDirectForScript } from '../scene/autoDirect';
 import { SAFE_BOTTOM, SAFE_TOP, STAGE_H, STAGE_W } from '../scene/composer';
 import {
@@ -77,6 +77,51 @@ export const CartoonVideoComposition: React.FC<CartoonVideoCompositionProps> = (
     () => script.shots.some((s) => Boolean(s.externalBackground?.imagePath)),
     [script.shots],
   );
+
+  // Đảm bảo nạp đủ phông Be Vietnam Pro & JetBrains Mono trước khi Remotion chụp khung hình đầu tiên
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    let alive = true;
+    const handle = delayRender('Nạp phông chữ tiếng Việt cho Remotion');
+
+    const ensureFonts = async () => {
+      try {
+        const hasFontsLink = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).some((el) =>
+          (el.getAttribute('href') ?? '').includes('fonts/fonts.css'),
+        );
+        if (!hasFontsLink) {
+          await new Promise<void>((resolve) => {
+            const link = document.createElement('link');
+            link.rel = 'stylesheet';
+            link.href = staticFile('fonts/fonts.css');
+            link.onload = () => resolve();
+            link.onerror = () => resolve();
+            document.head.appendChild(link);
+          });
+        }
+        if (document.fonts) {
+          await Promise.allSettled([
+            document.fonts.load('400 28px "Be Vietnam Pro"', 'Tiếng Việt đầy đủ dấu ế ắ ố ữ'),
+            document.fonts.load('600 28px "Be Vietnam Pro"', 'Tiếng Việt đầy đủ dấu ế ắ ố ữ'),
+            document.fonts.load('700 32px "Be Vietnam Pro"', 'Tiếng Việt đầy đủ dấu ế ắ ố ữ'),
+            document.fonts.load('800 38px "Be Vietnam Pro"', 'Tiếng Việt đầy đủ dấu ế ắ ố ữ'),
+            document.fonts.load('700 28px "JetBrains Mono"', '0123456789%'),
+          ]);
+          await document.fonts.ready;
+        }
+      } finally {
+        if (alive) {
+          continueRender(handle);
+        }
+      }
+    };
+
+    void ensureFonts();
+    return () => {
+      alive = false;
+      continueRender(handle);
+    };
+  }, []);
 
   // Khi chạy headless trong @remotion/renderer, tải ảnh nền ngoài và giữ delayRender cho tới khi xong
   useEffect(() => {
