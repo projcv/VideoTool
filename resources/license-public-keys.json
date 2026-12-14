@@ -1,3 +1,8 @@
 {
-  "keys": []
+  "keys": [
+    {
+      "kid": "2026-12",
+      "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAA0oL4rLNJ2QdEoEjse+h4byC4Nb01lnUNLyr1zvUpWo=\n-----END PUBLIC KEY-----\n"
+    }
+  ]
 }

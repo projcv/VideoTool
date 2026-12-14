@@ -1,0 +1,19 @@
+name = "cartoon-studio-license"
+main = "src/worker.ts"
+compatibility_date = "2025-04-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cartoon-studio-licenses"
+database_id = "81b0d0ce-aa77-473f-89f9-43dc973a3dc9"
+migrations_dir = "migrations"
+
+[vars]
+LEASE_TTL_HOURS = "72"
+LEASE_REFRESH_HOURS = "12"
+MIN_APP_VERSION = "1.0.0"
+LICENSE_SIGNING_KID = "2026-12"

@@ -13,6 +13,9 @@ __pycache__/
 *.pyc
 .venv/
 services/tts/.venv/
+license-cloudflare/node_modules/
+license-cloudflare/.wrangler/
+license-cloudflare/.dev.vars
 resources/tts/models/
 .cartoon-studio/
 

@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cartoon Studio — License Admin (Cloudflare)</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #131926;
+      --surface-2: #1b2335;
+      --border: #27324a;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --radius: 10px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container { max-width: 1180px; margin: 0 auto; padding: 24px 16px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+    }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+    .between { justify-content: space-between; }
+    .grid-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 18px 0; }
+    .stat-label { font-size: 12px; color: var(--muted); }
+    .stat-val { font-size: 24px; font-weight: 700; margin-top: 4px; }
+    h1, h2, h3 { margin: 0; }
+    input, select, textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 13px;
+      outline: none;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--primary); }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+    button {
+      cursor: pointer;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      background: var(--surface-2);
+      color: var(--text);
+      transition: background .15s;
+    }
+    button:hover { background: #263149; }
+    button.primary { background: var(--primary); color: #fff; }
+    button.primary:hover { background: var(--primary-hover); }
+    button.danger { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border-color: rgba(239,68,68,.35); }
+    button.warn { background: rgba(245, 158, 11, 0.16); color: #fde68a; border-color: rgba(245,158,11,.35); }
+    button.sm { padding: 5px 10px; font-size: 12px; }
+    .pill {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .pill.active { background: rgba(34,197,94,.18); color: #86efac; }
+    .pill.suspended { background: rgba(245,158,11,.18); color: #fde68a; }
+    .pill.revoked { background: rgba(239,68,68,.18); color: #fca5a5; }
+    .pill.plan { background: rgba(59,130,246,.18); color: #93c5fd; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .hidden { display: none !important; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+    .key-box {
+      background: #0d1f16;
+      border: 1px solid #22c55e;
+      border-radius: 10px;
+      padding: 14px;
+      margin-top: 14px;
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, .65);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal {
+      width: 100%;
+      max-width: 720px;
+      max-height: 86vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .toast {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      z-index: 80;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Login View -->
+    <div id="loginView" class="card" style="max-width: 440px; margin: 72px auto;">
+      <h2 style="margin-bottom: 6px;">Cartoon Studio — License Admin</h2>
+      <p style="font-size: 13px; color: var(--muted); margin-top: 0;">
+        Nhập <code>ADMIN_API_TOKEN</code> để quản lý key bản quyền trên Cloudflare D1.
+      </p>
+      <div style="margin-top: 14px;">
+        <label for="tokenInput">Admin API Token</label>
+        <input id="tokenInput" type="password" placeholder="Dán ADMIN_API_TOKEN..." />
+      </div>
+      <div id="loginErr" style="color: #fca5a5; font-size: 12px; margin-top: 8px;"></div>
+      <div class="row" style="margin-top: 14px; justify-content: flex-end;">
+        <button id="loginBtn" class="primary">Đăng nhập</button>
+      </div>
+    </div>
+
+    <!-- Main Dashboard -->
+    <div id="appView" class="hidden">
+      <div class="row between">
+        <div>
+          <h1 style="font-size: 20px;">Quản lý License Key — Cartoon Studio</h1>
+          <div style="font-size: 12px; color: var(--muted);">Cloudflare Workers + D1 · Ed25519 Signed Leases</div>
+        </div>
+        <div class="row">
+          <button id="refreshBtn">Làm mới</button>
+          <button id="toggleCreateBtn" class="primary">+ Tạo Key mới</button>
+          <button id="logoutBtn">Thoát</button>
+        </div>
+      </div>
+
+      <div class="grid-stats">
+        <div class="card"><div class="stat-label">Tổng số Key</div><div id="stTotal" class="stat-val">0</div></div>
+        <div class="card"><div class="stat-label">Đang hoạt động</div><div id="stActive" class="stat-val" style="color:var(--success)">0</div></div>
+        <div class="card"><div class="stat-label">Gói dùng thử (Trial)</div><div id="stTrial" class="stat-val" style="color:var(--warning)">0</div></div>
+        <div class="card"><div class="stat-label">Gói Vĩnh viễn</div><div id="stLifetime" class="stat-val" style="color:#93c5fd">0</div></div>
+        <div class="card"><div class="stat-label">Thiết bị đang kích hoạt</div><div id="stDevices" class="stat-val">0</div></div>
+      </div>
+
+      <!-- Create Form -->
+      <div id="createCard" class="card hidden" style="margin-bottom: 18px;">
+        <h3 style="margin-bottom: 12px;">Cấp License Key mới</h3>
+        <div class="form-grid">
+          <div>
+            <label for="fPlan">Gói bản quyền</label>
+            <select id="fPlan">
+              <option value="TRIAL">TRIAL — Dùng thử (3 ngày)</option>
+              <option value="WEEK">WEEK — Tuần (7 ngày)</option>
+              <option value="MONTH" selected>MONTH — Tháng (30 ngày)</option>
+              <option value="YEAR">YEAR — Năm (365 ngày)</option>
+              <option value="LIFETIME">LIFETIME — Vĩnh viễn</option>
+            </select>
+          </div>
+          <div>
+            <label for="fDays">Số ngày sử dụng (trống = mặc định / vĩnh viễn)</label>
+            <input id="fDays" type="number" min="1" placeholder="30" />
+          </div>
+          <div>
+            <label for="fMaxDevices">Số thiết bị tối đa</label>
+            <input id="fMaxDevices" type="number" min="1" max="20" value="1" />
+          </div>
+          <div>
+            <label for="fCustomerName">Tên khách hàng</label>
+            <input id="fCustomerName" type="text" placeholder="Nguyễn Văn A" />
+          </div>
+          <div>
+            <label for="fCustomerEmail">Email khách hàng</label>
+            <input id="fCustomerEmail" type="email" placeholder="khach@example.com" />
+          </div>
+          <div>
+            <label for="fOrderRef">Mã đơn hàng / Tham chiếu</label>
+            <input id="fOrderRef" type="text" placeholder="ORD-2026-001" />
+          </div>
+        </div>
+        <div style="margin-top: 12px;">
+          <label for="fNotes">Ghi chú nội bộ</label>
+          <input id="fNotes" type="text" placeholder="Ghi chú thêm..." />
+        </div>
+        <div class="row" style="margin-top: 14px; justify-content: flex-end;">
+          <button id="cancelCreateBtn">Đóng</button>
+          <button id="submitCreateBtn" class="primary">Sinh Key ngay</button>
+        </div>
+
+        <div id="createdKeyBox" class="key-box hidden">
+          <div style="font-size: 12px; color: #86efac; font-weight: 600;">
+            Đã sinh License Key mới (CHỈ HIỂN THỊ 1 LẦN — hãy sao chép gửi cho khách):
+          </div>
+          <div class="row between" style="margin-top: 8px;">
+            <code id="createdKeyText" class="mono" style="font-size: 16px; font-weight: 700; color: #fff;"></code>
+            <button id="copyKeyBtn" class="primary sm">Sao chép Key</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Filter + List -->
+      <div class="card">
+        <div class="row between" style="margin-bottom: 14px;">
+          <div class="row" style="flex: 1;">
+            <input id="searchInput" type="text" placeholder="Tìm theo tên, email, mã đơn..." style="max-width: 280px;" />
+            <select id="filterStatus" style="max-width: 160px;">
+              <option value="">Tất cả trạng thái</option>
+              <option value="active">Đang hoạt động</option>
+              <option value="suspended">Tạm khóa</option>
+              <option value="revoked">Đã thu hồi</option>
+            </select>
+            <select id="filterPlan" style="max-width: 160px;">
+              <option value="">Tất cả gói</option>
+              <option value="TRIAL">TRIAL</option>
+              <option value="WEEK">WEEK</option>
+              <option value="MONTH">MONTH</option>
+              <option value="YEAR">YEAR</option>
+              <option value="LIFETIME">LIFETIME</option>
+            </select>
+          </div>
+        </div>
+
+        <div style="overflow-x: auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Khách hàng</th>
+                <th>Gói / Thời hạn</th>
+                <th>Trạng thái</th>
+                <th>Thiết bị</th>
+                <th>Kích hoạt / Hết hạn</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="licenseRows">
+              <tr><td colspan="6" style="color:var(--muted)">Đang tải dữ liệu...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Detail Modal -->
+  <div id="detailModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="row between" style="margin-bottom: 12px;">
+        <h3>Chi tiết License</h3>
+        <button id="closeDetailBtn" class="sm">Đóng</button>
+      </div>
+      <div id="detailBody" style="font-size: 13px;"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    const TOKEN_KEY = 'cs_admin_token';
+    let token = sessionStorage.getItem(TOKEN_KEY) || '';
+
+    const $ = (id) => document.getElementById(id);
+    const toast = (msg) => {
+      const el = $('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      setTimeout(() => el.classList.add('hidden'), 2800);
+    };
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, {
+        ...opts,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          ...(opts.headers || {}),
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || `HTTP ${res.status}`);
+      return data;
+    }
+
+    function fmtDate(iso) {
+      if (!iso) return '—';
+      try { return new Date(iso).toLocaleString('vi-VN'); } catch { return iso; }
+    }
+
+    async function loadDashboard() {
+      const [stats, list] = await Promise.all([
+        api('/api/admin/stats'),
+        api(`/api/admin/licenses?q=${encodeURIComponent($('searchInput').value)}&status=${encodeURIComponent($('filterStatus').value)}&plan=${encodeURIComponent($('filterPlan').value)}`),
+      ]);
+      $('stTotal').textContent = stats.total;
+      $('stActive').textContent = stats.active;
+      $('stTrial').textContent = stats.trial;
+      $('stLifetime').textContent = stats.lifetime;
+      $('stDevices').textContent = stats.activeDevices;
+
+      const tbody = $('licenseRows');
+      if (!list.licenses.length) {
+        tbody.innerHTML = '<tr><td colspan="6" style="color:var(--muted)">Chưa có license key nào phù hợp.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = list.licenses.map((lic) => {
+        const dur = lic.plan === 'LIFETIME' ? 'Vĩnh viễn' : `${lic.duration_days ?? '?'} ngày`;
+        const cust = lic.customer_name || lic.customer_email || lic.order_ref || lic.id.slice(0, 8);
+        return `
+          <tr>
+            <td>
+              <div style="font-weight:600">${cust}</div>
+              <div style="font-size:11px;color:var(--muted)">${lic.customer_email || ''} ${lic.order_ref ? '· ' + lic.order_ref : ''}</div>
+            </td>
+            <td>
+              <span class="pill plan">${lic.plan}</span>
+              <div style="font-size:11px;color:var(--muted);margin-top:3px">${dur}</div>
+            </td>
+            <td><span class="pill ${lic.status}">${lic.status}</span></td>
+            <td>${lic.active_devices ?? 0} / ${lic.max_devices}</td>
+            <td style="font-size:11px;color:var(--muted)">
+              <div>KH: ${fmtDate(lic.activated_at)}</div>
+              <div>HH: ${lic.plan === 'LIFETIME' ? 'Không giới hạn' : fmtDate(lic.expires_at)}</div>
+            </td>
+            <td>
+              <div class="row" style="gap:6px">
+                <button class="sm" onclick="openDetail('${lic.id}')">Chi tiết</button>
+                ${lic.status === 'active'
+                  ? `<button class="sm warn" onclick="suspendLic('${lic.id}')">Tạm khóa</button>`
+                  : `<button class="sm" onclick="reactivateLic('${lic.id}')">Mở lại</button>`}
+                ${lic.status !== 'revoked'
+                  ? `<button class="sm danger" onclick="revokeLic('${lic.id}')">Thu hồi</button>`
+                  : ''}
+                <button class="sm danger" onclick="deleteLic('${lic.id}')">Xóa</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function tryLogin(candidate) {
+      token = candidate.trim();
+      if (!token) return;
+      try {
+        await api('/api/admin/stats');
+        sessionStorage.setItem(TOKEN_KEY, token);
+        $('loginView').classList.add('hidden');
+        $('appView').classList.remove('hidden');
+        $('loginErr').textContent = '';
+        await loadDashboard();
+      } catch (err) {
+        sessionStorage.removeItem(TOKEN_KEY);
+        token = '';
+        $('loginErr').textContent = err.message || 'Token không hợp lệ.';
+      }
+    }
+
+    window.openDetail = async (id) => {
+      try {
+        const data = await api(`/api/admin/licenses/${id}`);
+        const l = data.license;
+        const devs = data.devices.map((d) => `
+          <div class="row between" style="padding:8px 0;border-bottom:1px solid var(--border)">
+            <div>
+              <div class="mono" style="font-size:12px">${d.device_label || d.device_hash.slice(0, 16) + '...'}</div>
+              <div style="font-size:11px;color:var(--muted)">IP: ${d.last_ip || '—'} · App: ${d.app_version || '—'} · Lần cuối: ${fmtDate(d.last_seen_at)}</div>
+            </div>
+            ${d.deactivated_at
+              ? '<span style="font-size:11px;color:var(--muted)">Đã gỡ</span>'
+              : `<button class="sm danger" onclick="kickDevice('${l.id}','${d.id}')">Gỡ máy</button>`}
+          </div>
+        `).join('') || '<div style="color:var(--muted)">Chưa có thiết bị nào kích hoạt.</div>';
+
+        const evs = data.events.slice(0, 12).map((e) => `
+          <div style="font-size:12px;padding:4px 0;border-bottom:1px solid rgba(255,255,255,.05)">
+            <span class="mono" style="color:#93c5fd">${e.event_type}</span>
+            <span style="color:var(--muted)"> · ${fmtDate(e.created_at)} · ${e.actor}</span>
+          </div>
+        `).join('');
+
+        $('detailBody').innerHTML = `
+          <div style="margin-bottom:12px">
+            <div><strong>ID:</strong> <span class="mono">${l.id}</span></div>
+            <div><strong>Gói:</strong> ${l.plan} · <strong>Trạng thái:</strong> ${l.status} · <strong>Ghi chú:</strong> ${l.notes || '—'}</div>
+          </div>
+          <h4 style="margin:10px 0 6px">Thiết bị đã kích hoạt</h4>
+          ${devs}
+          <h4 style="margin:14px 0 6px">Nhật ký gần đây</h4>
+          ${evs}
+        `;
+        $('detailModal').classList.remove('hidden');
+      } catch (err) {
+        toast(err.message);
+      }
+    };
+
+    window.kickDevice = async (licId, devId) => {
+      try {
+        await api(`/api/admin/licenses/${licId}/devices/${devId}/deactivate`, { method: 'POST' });
+        toast('Đã gỡ thiết bị khỏi license.');
+        await window.openDetail(licId);
+        await loadDashboard();
+      } catch (err) { toast(err.message); }
+    };
+
+    window.suspendLic = async (id) => {
+      try { await api(`/api/admin/licenses/${id}/suspend`, { method: 'POST' }); toast('Đã tạm khóa key.'); await loadDashboard(); }
+      catch (err) { toast(err.message); }
+    };
+    window.reactivateLic = async (id) => {
+      try { await api(`/api/admin/licenses/${id}/reactivate`, { method: 'POST' }); toast('Đã mở lại key.'); await loadDashboard(); }
+      catch (err) { toast(err.message); }
+    };
+    window.revokeLic = async (id) => {
+      const reason = prompt('Nhập lý do thu hồi key:', 'Thu hồi từ Admin Web');
+      if (!reason) return;
+      try {
+        await api(`/api/admin/licenses/${id}/revoke`, { method: 'POST', body: JSON.stringify({ reason, actor: 'admin-web' }) });
+        toast('Đã thu hồi key.');
+        await loadDashboard();
+      } catch (err) { toast(err.message); }
+    };
+    window.deleteLic = async (id) => {
+      if (!confirm('Xác nhận xóa mềm license này?')) return;
+      try { await api(`/api/admin/licenses/${id}`, { method: 'DELETE' }); toast('Đã xóa license.'); await loadDashboard(); }
+      catch (err) { toast(err.message); }
+    };
+
+    $('loginBtn').onclick = () => tryLogin($('tokenInput').value);
+    $('tokenInput').onkeydown = (e) => { if (e.key === 'Enter') tryLogin($('tokenInput').value); };
+    $('logoutBtn').onclick = () => { sessionStorage.removeItem(TOKEN_KEY); location.reload(); };
+    $('refreshBtn').onclick = () => loadDashboard().catch((e) => toast(e.message));
+    $('toggleCreateBtn').onclick = () => $('createCard').classList.toggle('hidden');
+    $('cancelCreateBtn').onclick = () => $('createCard').classList.add('hidden');
+    $('closeDetailBtn').onclick = () => $('detailModal').classList.add('hidden');
+    $('searchInput').oninput = () => loadDashboard().catch(() => {});
+    $('filterStatus').onchange = () => loadDashboard().catch(() => {});
+    $('filterPlan').onchange = () => loadDashboard().catch(() => {});
+
+    $('fPlan').onchange = () => {
+      const p = $('fPlan').value;
+      const defaults = { TRIAL: 3, WEEK: 7, MONTH: 30, YEAR: 365, LIFETIME: '' };
+      $('fDays').value = defaults[p] ?? '';
+      $('fDays').disabled = p === 'LIFETIME';
+    };
+
+    $('submitCreateBtn').onclick = async () => {
+      try {
+        const plan = $('fPlan').value;
+        const daysRaw = $('fDays').value.trim();
+        const payload = {
+          plan,
+          durationDays: plan === 'LIFETIME' ? null : (daysRaw ? Number(daysRaw) : undefined),
+          maxDevices: Number($('fMaxDevices').value || 1),
+          customerName: $('fCustomerName').value.trim() || undefined,
+          customerEmail: $('fCustomerEmail').value.trim() || undefined,
+          orderRef: $('fOrderRef').value.trim() || undefined,
+          notes: $('fNotes').value.trim() || undefined,
+        };
+        const res = await api('/api/admin/licenses', { method: 'POST', body: JSON.stringify(payload) });
+        $('createdKeyText').textContent = res.rawLicenseKey;
+        $('createdKeyBox').classList.remove('hidden');
+        toast('Đã sinh License Key mới!');
+        await loadDashboard();
+      } catch (err) {
+        toast(err.message);
+      }
+    };
+
+    $('copyKeyBtn').onclick = async () => {
+      await navigator.clipboard.writeText($('createdKeyText').textContent);
+      toast('Đã sao chép key vào clipboard!');
+    };
+
+    if (token) tryLogin(token);
+  </script>
+</body>
+</html>
