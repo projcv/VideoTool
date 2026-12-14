@@ -1142,6 +1142,216 @@ export function getTechGridTexture(anisotropy = 4): THREE.CanvasTexture | null {
   return finalizeTexture(key, canvas, 6, 6, anisotropy);
 }
 
+/** Kết cấu mặt nước biển trong xanh có gợn sóng, ánh phản quang và bọt trắng */
+export function getOceanWaterTexture(
+  timeOfDay: TimeOfDay,
+  anisotropy = 4,
+): THREE.CanvasTexture | null {
+  const key = `ocean-water-v1:${timeOfDay}`;
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const pack = makeCanvas(512, 512);
+  if (!pack) return null;
+  const { canvas, ctx } = pack;
+  const rng = createPrng(hashStringToSeed(key));
+
+  const grad = ctx.createLinearGradient(0, 0, 0, 512);
+  if (timeOfDay === 'night') {
+    grad.addColorStop(0, '#071B34');
+    grad.addColorStop(0.55, '#0B2F54');
+    grad.addColorStop(1, '#12466E');
+  } else if (timeOfDay === 'sunset') {
+    grad.addColorStop(0, '#1D3557');
+    grad.addColorStop(0.5, '#1D6A8A');
+    grad.addColorStop(1, '#2B93A8');
+  } else {
+    grad.addColorStop(0, '#0369A1');
+    grad.addColorStop(0.5, '#0284C7');
+    grad.addColorStop(1, '#06B6D4');
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Dải gợn sóng lượn ngang liền mạch (tileable theo chiều X)
+  for (let row = 0; row < 26; row += 1) {
+    const yBase = (row / 26) * 512;
+    const amp = rng.range(3.5, 8.5);
+    const freq = rng.int(2, 4);
+    const phase = rng.range(0, Math.PI * 2);
+
+    ctx.beginPath();
+    for (let x = 0; x <= 512; x += 8) {
+      const t = (x / 512) * Math.PI * 2 * freq + phase;
+      const y = yBase + Math.sin(t) * amp;
+      if (x === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle =
+      timeOfDay === 'night'
+        ? 'rgba(147, 197, 253, 0.24)'
+        : timeOfDay === 'sunset'
+          ? 'rgba(253, 186, 116, 0.34)'
+          : 'rgba(186, 230, 253, 0.42)';
+    ctx.lineWidth = rng.range(2.2, 5.2);
+    ctx.stroke();
+
+    // Viền bóng rãnh sóng phía dưới tạo chiều sâu 3D
+    ctx.beginPath();
+    for (let x = 0; x <= 512; x += 8) {
+      const t = (x / 512) * Math.PI * 2 * freq + phase;
+      const y = yBase + 6 + Math.sin(t) * amp;
+      if (x === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = 'rgba(2, 18, 42, 0.24)';
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+  }
+
+  // Điểm lấp lánh bọt sóng trắng & tia nắng phản chiếu trên mặt biển
+  for (let i = 0; i < 240; i += 1) {
+    const sx = rng.range(0, 512);
+    const sy = rng.range(0, 512);
+    const sw = rng.range(10, 34);
+    ctx.fillStyle =
+      timeOfDay === 'sunset'
+        ? 'rgba(254, 240, 138, 0.28)'
+        : timeOfDay === 'night'
+          ? 'rgba(224, 242, 254, 0.2)'
+          : 'rgba(240, 249, 255, 0.36)';
+    ctx.fillRect(sx, sy, sw, rng.range(1.6, 3.2));
+  }
+
+  return finalizeTexture(key, canvas, 6, 4, anisotropy);
+}
+
+/** Kết cấu cát biển vàng ấm có vân cát gió thổi, sỏi nhỏ và vùng cát ẩm ven bờ */
+export function getBeachSandTexture(
+  timeOfDay: TimeOfDay,
+  anisotropy = 4,
+): THREE.CanvasTexture | null {
+  const key = `beach-sand-v1:${timeOfDay}`;
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const pack = makeCanvas(512, 512);
+  if (!pack) return null;
+  const { canvas, ctx } = pack;
+  const rng = createPrng(hashStringToSeed(key));
+
+  ctx.fillStyle =
+    timeOfDay === 'night' ? '#47423B' : timeOfDay === 'sunset' ? '#D99B58' : '#EED19C';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Vân cát lượn sóng mềm do gió biển tạo thành
+  for (let r = 0; r < 18; r += 1) {
+    const yBase = (r / 18) * 512;
+    ctx.beginPath();
+    for (let x = 0; x <= 512; x += 12) {
+      const y = yBase + Math.sin((x / 512) * Math.PI * 4 + r * 0.7) * 5;
+      if (x === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle =
+      timeOfDay === 'night' ? 'rgba(15, 23, 42, 0.24)' : 'rgba(161, 98, 7, 0.16)';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+  }
+
+  // Hạt cát mịn & vỏ sò li ti
+  for (let i = 0; i < 2400; i += 1) {
+    const x = rng.range(0, 512);
+    const y = rng.range(0, 512);
+    ctx.fillStyle =
+      i % 5 === 0
+        ? 'rgba(255, 251, 235, 0.35)'
+        : i % 3 === 0
+          ? 'rgba(120, 53, 15, 0.16)'
+          : 'rgba(180, 120, 60, 0.14)';
+    ctx.fillRect(x, y, rng.range(1.5, 3.2), rng.range(1.5, 3.2));
+  }
+
+  return finalizeTexture(key, canvas, 6, 4, anisotropy);
+}
+
+/** Kết cấu vỏ cây gỗ tự nhiên có rãnh dọc và độ sâu sáng tối */
+export function getBarkTexture(
+  isNight: boolean,
+  anisotropy = 4,
+): THREE.CanvasTexture | null {
+  const key = `tree-bark-v1:${isNight ? 'n' : 'd'}`;
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const pack = makeCanvas(256, 256);
+  if (!pack) return null;
+  const { canvas, ctx } = pack;
+  const rng = createPrng(hashStringToSeed(key));
+
+  ctx.fillStyle = isNight ? '#312014' : '#653E21';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Rãnh vỏ dọc đan xen
+  for (let i = 0; i < 42; i += 1) {
+    const x = rng.range(0, 256);
+    const w = rng.range(3, 9);
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(28, 14, 6, 0.38)' : 'rgba(168, 118, 72, 0.24)';
+    ctx.fillRect(x, 0, w, 256);
+  }
+  for (let k = 0; k < 280; k += 1) {
+    ctx.fillStyle = k % 2 === 0 ? 'rgba(20, 10, 4, 0.32)' : 'rgba(196, 148, 96, 0.18)';
+    ctx.fillRect(rng.range(0, 256), rng.range(0, 256), rng.range(2, 6), rng.range(10, 32));
+  }
+
+  return finalizeTexture(key, canvas, 2, 2, anisotropy);
+}
+
+/** Kết cấu tán lá cây mềm mại dạng cụm lá vẽ tay (giúp khối tán cây 3D có độ xốp tự nhiên thay vì khối đa giác cứng) */
+export function getFoliageTexture(
+  baseHex: string,
+  isNight: boolean,
+  anisotropy = 4,
+): THREE.CanvasTexture | null {
+  const key = `foliage-v1:${baseHex}:${isNight ? 'n' : 'd'}`;
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const pack = makeCanvas(256, 256);
+  if (!pack) return null;
+  const { canvas, ctx } = pack;
+  const rng = createPrng(hashStringToSeed(key));
+
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Vẽ hàng trăm cụm lá nhỏ xếp lớp với sắc độ râm – trung – nắng
+  for (let i = 0; i < 420; i += 1) {
+    const cx = rng.range(0, 256);
+    const cy = rng.range(0, 256);
+    const rx = rng.range(6, 15);
+    const ry = rng.range(4, 9);
+    const ang = rng.range(0, Math.PI * 2);
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(ang);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    if (i % 4 === 0) {
+      ctx.fillStyle = isNight ? 'rgba(74, 222, 128, 0.14)' : 'rgba(187, 247, 208, 0.32)';
+    } else if (i % 3 === 0) {
+      ctx.fillStyle = 'rgba(5, 46, 22, 0.3)';
+    } else {
+      ctx.fillStyle = isNight ? 'rgba(15, 23, 42, 0.22)' : 'rgba(255, 255, 255, 0.12)';
+    }
+    ctx.fill();
+    ctx.restore();
+  }
+
+  return finalizeTexture(key, canvas, 2, 2, anisotropy);
+}
+
 export function disposeAllCachedThreeTextures(): void {
   for (const tex of textureCache.values()) {
     tex.dispose();

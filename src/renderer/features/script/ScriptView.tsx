@@ -54,6 +54,7 @@ export interface ScriptViewProps {
   focusTarget?: { shotId?: string; section?: ErrorTargetSection; nonce?: number } | null;
   onUpdateProject: (updater: (prev: Project) => Project) => void;
   onSynthesizeAll: () => void;
+  onOpenAssetsStudio?: (subTab: 'characters' | 'backgrounds' | 'props') => void;
   onNotify: (tone: 'success' | 'error' | 'warning' | 'info', message: string) => void;
 }
 
@@ -64,6 +65,7 @@ export function ScriptView({
   focusTarget,
   onUpdateProject,
   onSynthesizeAll,
+  onOpenAssetsStudio,
   onNotify,
 }: ScriptViewProps) {
   const [mode, setMode] = useState<'form' | 'json'>('form');
@@ -721,6 +723,7 @@ export function ScriptView({
                   onDuplicateShot={() => duplicateShot(selectedShot)}
                   onRequestDeleteShot={() => setPendingDeleteShotId(selectedShot.id)}
                   onSynthesizeLine={handleSynthesizeSingleLine}
+                  onOpenAssetsStudio={onOpenAssetsStudio}
                 />
               )}
             </div>

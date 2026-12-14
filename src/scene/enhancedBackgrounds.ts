@@ -3,6 +3,7 @@ import { createPrng, hashStringToSeed } from '../shared/prng';
 import type { CameraAngle, CustomBackground, TimeOfDay } from '../shared/schemas';
 import type { StyleResourceCache } from '../styles/cache';
 import { STAGE_H_REF, STAGE_W_REF } from './cameraModel';
+import { detectNatureTheme } from './natureThemes';
 import { getSceneLightingProfile, getSceneReference } from './refs';
 import type { LightingProfile, SceneReference } from './refs/types';
 
@@ -258,28 +259,131 @@ function drawFarMountains(
         ? 0x713f12
         : mixNumColor(0x3f6212, haze, 0.42);
 
-  // Dãy núi xa
-  const ptsFar: number[] = [-PAD, horizonY + 40];
-  for (let x = -PAD; x <= W + PAD; x += 130) {
-    const peak = rng.range(120, 290);
-    ptsFar.push(x, horizonY - peak);
+  // Dãy núi xa uốn lượn mềm mại bằng đường cong bậc hai thay vì đỉnh tam giác nhọn cứng
+  const farPeaks: Array<[number, number]> = [];
+  for (let x = -PAD; x <= W + PAD + 140; x += 180) {
+    farPeaks.push([x, horizonY - rng.range(115, 275)]);
   }
-  ptsFar.push(W + PAD, horizonY + 40);
-  g.poly(ptsFar).fill({ color: farMtnCol, alpha: 0.78 });
+  g.moveTo(-PAD, horizonY + 50);
+  g.lineTo(farPeaks[0]![0], farPeaks[0]![1]);
+  for (let i = 0; i < farPeaks.length - 1; i += 1) {
+    const [x1, y1] = farPeaks[i]!;
+    const [x2, y2] = farPeaks[i + 1]!;
+    g.quadraticCurveTo(x1, y1, (x1 + x2) * 0.5, (y1 + y2) * 0.5);
+  }
+  g.lineTo(W + PAD, horizonY + 50);
+  g.closePath().fill({ color: farMtnCol, alpha: 0.78 });
 
-  // Dãy đồi cây xanh gần hơn
-  const ptsNear: number[] = [-PAD, horizonY + 60];
-  for (let x = -PAD; x <= W + PAD; x += 110) {
-    const peak = rng.range(45, 130);
-    ptsNear.push(x, horizonY - peak);
+  // Dãy đồi cây xanh gần hơn mềm mại
+  const nearPeaks: Array<[number, number]> = [];
+  for (let x = -PAD; x <= W + PAD + 140; x += 155) {
+    nearPeaks.push([x, horizonY - rng.range(45, 130)]);
   }
-  ptsNear.push(W + PAD, horizonY + 60);
-  g.poly(ptsNear).fill({ color: nearMtnCol, alpha: 0.92 });
+  g.moveTo(-PAD, horizonY + 70);
+  g.lineTo(nearPeaks[0]![0], nearPeaks[0]![1]);
+  for (let i = 0; i < nearPeaks.length - 1; i += 1) {
+    const [x1, y1] = nearPeaks[i]!;
+    const [x2, y2] = nearPeaks[i + 1]!;
+    g.quadraticCurveTo(x1, y1, (x1 + x2) * 0.5, (y1 + y2) * 0.5);
+  }
+  g.lineTo(W + PAD, horizonY + 70);
+  g.closePath().fill({ color: nearMtnCol, alpha: 0.92 });
 
   drawAtmosphericHaze(g, horizonY, lighting.hazeColor, lighting.hazeAlpha * 0.9);
 }
 
-/** Vẽ cây xanh đô thị hoặc nông thôn nhiều tán ánh sáng/bóng đổ */
+/** Vẽ các dải gió uốn lượn bán trong suốt bay ngang khung hình (nhìn là cảm nhận rõ gió thổi) */
+function drawWindRibbons2D(
+  g: Graphics,
+  tSec: number,
+  topY: number,
+  botY: number,
+  timeOfDay: TimeOfDay,
+  count = 5,
+): void {
+  const col = timeOfDay === 'night' ? 0xbae6fd : timeOfDay === 'sunset' ? 0xffedd5 : 0xffffff;
+  const maxAlpha = timeOfDay === 'night' ? 0.24 : 0.42;
+  for (let i = 0; i < count; i += 1) {
+    const speed = 175 + (i % 3) * 58;
+    const span = W + 520;
+    const x0 = ((tSec * speed + i * 260) % span) - 280;
+    const y0 = topY + ((i + 0.5) / count) * (botY - topY) + Math.sin(tSec * 2.1 + i * 1.4) * 18;
+    const len = 180 + (i % 2) * 75;
+    const wave = Math.sin(tSec * 3.0 + i) * 16;
+    const fade = Math.sin(Math.max(0, Math.min(1, (x0 + 280) / span)) * Math.PI);
+    const alpha = maxAlpha * fade;
+    if (alpha <= 0.03) continue;
+
+    g.moveTo(x0, y0)
+      .bezierCurveTo(x0 + len * 0.35, y0 - 22 + wave, x0 + len * 0.68, y0 + 20 - wave, x0 + len, y0 - 6)
+      .stroke({ width: 4.5, color: col, alpha, cap: 'round' });
+    // Đầu gió xoáy nhẹ
+    g.arc(x0 + len - 6, y0 - 18, 12, Math.PI * 0.35, Math.PI * 1.65)
+      .stroke({ width: 3.5, color: col, alpha: alpha * 0.85, cap: 'round' });
+  }
+}
+
+/** Vẽ cây dừa biển 2.5D thân cong có đốt thân, chùm dừa và tàu lá đung đưa theo gió biển */
+function drawPalmTree2D(
+  g: Graphics,
+  x: number,
+  groundY: number,
+  heightPx: number,
+  leanDir: number,
+  timeOfDay: TimeOfDay,
+  tSec: number,
+): void {
+  const isNight = timeOfDay === 'night';
+  const sway = Math.sin(tSec * 2.1 + x * 0.01) * 14;
+  const topX = x + leanDir * heightPx * 0.24 + sway;
+  const topY = groundY - heightPx;
+  const ctrlX = x + leanDir * heightPx * 0.07 + sway * 0.35;
+  const ctrlY = groundY - heightPx * 0.52;
+
+  // Bóng gốc dừa trên cát
+  g.ellipse(x + leanDir * 24, groundY + 6, heightPx * 0.22, heightPx * 0.048).fill({ color: 0x0f172a, alpha: 0.2 });
+
+  // Thân dừa uốn cong hai lớp đậm-nhạt
+  const trunkDark = isNight ? 0x3b2616 : 0x784924;
+  const trunkLight = isNight ? 0x573b24 : 0xa16a3c;
+  g.moveTo(x, groundY)
+    .quadraticCurveTo(ctrlX, ctrlY, topX, topY)
+    .stroke({ width: Math.max(20, heightPx * 0.068), color: trunkDark, cap: 'round' });
+  g.moveTo(x - 3, groundY)
+    .quadraticCurveTo(ctrlX - 3, ctrlY, topX - 2, topY)
+    .stroke({ width: Math.max(10, heightPx * 0.032), color: trunkLight, cap: 'round' });
+
+  // Quả dừa ở ngọn
+  const cocoCol = isNight ? 0x3f2410 : 0x713f12;
+  g.circle(topX - 10, topY + 14, 11).fill({ color: cocoCol });
+  g.circle(topX + 10, topY + 16, 11).fill({ color: cocoCol });
+  g.circle(topX, topY + 22, 10).fill({ color: cocoCol });
+
+  // 7 tàu lá dừa vươn cong rủ mềm mại
+  const leafDark = isNight ? 0x114526 : 0x15803d;
+  const leafBright = isNight ? 0x166534 : 0x22c55e;
+  const frondAngles = [-2.55, -2.05, -1.5, -0.95, -0.45, 0.08, 0.58];
+  for (let i = 0; i < frondAngles.length; i += 1) {
+    const baseAng = frondAngles[i]!;
+    const ang = baseAng + Math.sin(tSec * 2.6 + i * 0.8) * 0.07;
+    const len = heightPx * (i % 2 === 0 ? 0.42 : 0.35);
+    const ex = topX + Math.cos(ang) * len;
+    const ey = topY + Math.sin(ang) * len + len * 0.36;
+    const mx = topX + Math.cos(ang) * len * 0.56;
+    const my = topY + Math.sin(ang) * len * 0.56 - len * 0.14;
+
+    // Phiến lá dày bản tạo bóng & nét sáng
+    g.moveTo(topX, topY)
+      .quadraticCurveTo(mx, my - 18, ex, ey)
+      .quadraticCurveTo(mx, my + 24, topX, topY)
+      .fill({ color: i % 2 === 0 ? leafDark : leafBright });
+    g.moveTo(topX, topY)
+      .quadraticCurveTo(mx, my, ex, ey)
+      .stroke({ width: 3.5, color: isNight ? 0x064e3b : 0x4ade80, alpha: 0.75 });
+  }
+}
+
+/** Vẽ cây xanh hữu cơ nhiều tán ánh sáng/bóng đổ, có rễ bạnh, cành Y và vân vỏ tự nhiên */
 function drawLayeredTree(
   g: Graphics,
   x: number,
@@ -287,48 +391,71 @@ function drawLayeredTree(
   heightPx: number,
   timeOfDay: TimeOfDay,
   foliageBase = 0x22c55e,
+  windSwayPx = 0,
 ): void {
-  const trunkH = heightPx * 0.42;
-  const trunkW = Math.max(14, heightPx * 0.085);
+  const trunkH = heightPx * 0.44;
+  const trunkW = Math.max(15, heightPx * 0.088);
   const darkTint = timeOfDay === 'night' ? 0x0f172a : timeOfDay === 'sunset' ? 0x451a03 : 0x14532d;
-  const hiTint = timeOfDay === 'night' ? 0x1e3a5f : timeOfDay === 'sunset' ? 0xfb923c : 0x86efac;
+  const hiTint = timeOfDay === 'night' ? 0x1e3a5f : timeOfDay === 'sunset' ? 0xfb923c : 0xbbf7d0;
 
-  const trunkCol = mixNumColor(0x6b4423, darkTint, timeOfDay === 'night' ? 0.55 : 0.2);
-  const leafShadow = mixNumColor(foliageBase, darkTint, 0.46);
-  const leafMid = mixNumColor(foliageBase, darkTint, timeOfDay === 'night' ? 0.48 : 0.14);
-  const leafHi = mixNumColor(foliageBase, hiTint, timeOfDay === 'night' ? 0.22 : 0.38);
+  const trunkCol = mixNumColor(0x6b4423, darkTint, timeOfDay === 'night' ? 0.55 : 0.18);
+  const trunkHi = mixNumColor(0x9a6539, darkTint, timeOfDay === 'night' ? 0.55 : 0.1);
+  const leafDeep = mixNumColor(foliageBase, darkTint, 0.55);
+  const leafShadow = mixNumColor(foliageBase, darkTint, 0.36);
+  const leafMid = mixNumColor(foliageBase, darkTint, timeOfDay === 'night' ? 0.46 : 0.1);
+  const leafHi = mixNumColor(foliageBase, hiTint, timeOfDay === 'night' ? 0.22 : 0.44);
 
   // Bóng gốc cây trên đất
-  g.ellipse(x + 12, groundY + 4, heightPx * 0.34, heightPx * 0.08).fill({ color: 0x0f172a, alpha: 0.24 });
+  g.ellipse(x + 16, groundY + 5, heightPx * 0.36, heightPx * 0.085).fill({ color: 0x0f172a, alpha: 0.24 });
 
-  // Thân cây & chạc cành
+  // Thân cây có rễ bạnh + uốn nhẹ theo gió + vệt sáng vỏ cây
+  const topX = x + windSwayPx * 0.35;
+  const topY = groundY - trunkH;
   g.poly([
-    x - trunkW * 0.65,
-    groundY,
-    x - trunkW * 0.35,
-    groundY - trunkH,
-    x + trunkW * 0.35,
-    groundY - trunkH,
-    x + trunkW * 0.65,
-    groundY,
+    x - trunkW * 0.92,
+    groundY + 2,
+    x - trunkW * 0.48,
+    groundY - trunkH * 0.35,
+    topX - trunkW * 0.32,
+    topY,
+    topX + trunkW * 0.34,
+    topY,
+    x + trunkW * 0.48,
+    groundY - trunkH * 0.35,
+    x + trunkW * 0.95,
+    groundY + 2,
   ]).fill({ color: trunkCol });
+  g.moveTo(x - trunkW * 0.22, groundY - 8)
+    .lineTo(topX - trunkW * 0.14, topY + 10)
+    .stroke({ width: Math.max(4, trunkW * 0.24), color: trunkHi, alpha: 0.55, cap: 'round' });
 
-  const crownY = groundY - trunkH - heightPx * 0.22;
-  const r = heightPx * 0.3;
+  // Chạc cành chữ Y vươn vào tán lá
+  g.moveTo(topX, topY + 18)
+    .lineTo(topX - heightPx * 0.14, topY - heightPx * 0.12)
+    .stroke({ width: Math.max(7, trunkW * 0.44), color: trunkCol, cap: 'round' });
+  g.moveTo(topX, topY + 14)
+    .lineTo(topX + heightPx * 0.15, topY - heightPx * 0.1)
+    .stroke({ width: Math.max(7, trunkW * 0.42), color: trunkCol, cap: 'round' });
 
-  // Tán bóng dưới
-  g.circle(x - r * 0.55, crownY + r * 0.22, r * 0.72).fill({ color: leafShadow });
-  g.circle(x + r * 0.52, crownY + r * 0.24, r * 0.74).fill({ color: leafShadow });
-  g.circle(x, crownY + r * 0.15, r * 0.88).fill({ color: leafShadow });
+  const cx = x + windSwayPx;
+  const crownY = groundY - trunkH - heightPx * 0.2;
+  const r = heightPx * 0.31;
 
-  // Tán giữa
-  g.circle(x - r * 0.48, crownY, r * 0.68).fill({ color: leafMid });
-  g.circle(x + r * 0.42, crownY + r * 0.04, r * 0.66).fill({ color: leafMid });
-  g.circle(x, crownY - r * 0.24, r * 0.82).fill({ color: leafMid });
+  // Tán bóng sâu phía dưới
+  g.ellipse(cx - r * 0.58, crownY + r * 0.24, r * 0.72, r * 0.56).fill({ color: leafDeep });
+  g.ellipse(cx + r * 0.58, crownY + r * 0.26, r * 0.74, r * 0.56).fill({ color: leafDeep });
+  g.ellipse(cx, crownY + r * 0.16, r * 0.94, r * 0.68).fill({ color: leafShadow });
 
-  // Tán highlight phía ánh sáng (trái-trên)
-  g.circle(x - r * 0.28, crownY - r * 0.38, r * 0.48).fill({ color: leafHi, alpha: 0.78 });
-  g.circle(x + r * 0.14, crownY - r * 0.46, r * 0.36).fill({ color: leafHi, alpha: 0.65 });
+  // Tán giữa đầy đặn dạng cụm lá bất đối xứng
+  g.ellipse(cx - r * 0.52, crownY - r * 0.04, r * 0.68, r * 0.56).fill({ color: leafMid });
+  g.ellipse(cx + r * 0.46, crownY + r * 0.02, r * 0.66, r * 0.54).fill({ color: leafMid });
+  g.ellipse(cx - r * 0.08, crownY - r * 0.28, r * 0.82, r * 0.64).fill({ color: leafMid });
+  g.ellipse(cx + r * 0.28, crownY - r * 0.24, r * 0.58, r * 0.48).fill({ color: leafMid });
+
+  // Cụm lá đón ánh nắng lấp lánh phía trên-trái
+  g.ellipse(cx - r * 0.32, crownY - r * 0.4, r * 0.48, r * 0.34).fill({ color: leafHi, alpha: 0.84 });
+  g.ellipse(cx + r * 0.12, crownY - r * 0.48, r * 0.4, r * 0.28).fill({ color: leafHi, alpha: 0.72 });
+  g.ellipse(cx - r * 0.58, crownY - r * 0.16, r * 0.3, r * 0.22).fill({ color: leafHi, alpha: 0.62 });
 }
 
 /** Vẽ mặt đất/sàn có lưới phối cảnh hội tụ về đường chân trời + dải ambient occlusion */
@@ -1107,13 +1234,19 @@ function populateSceneLayers(
         const bx = W * 0.5 + i * 310;
         mid.moveTo(W * 0.5 + i * 24, clampedHorizon + 15).lineTo(bx, groundTopY + 10).stroke({ width: 5, color: isNight ? 0x14532d : 0x4d7c0f, alpha: 0.72 });
       }
-      // Sóng lúa lay động theo gió trong dynamicLayer
-      for (let i = 0; i < 28; i += 1) {
+      // Sóng lúa lay động theo gió + luồng gió mềm trong dynamicLayer
+      for (let i = 0; i < 42; i += 1) {
         const rx = rng.range(10, W - 10);
-        const ry = rng.range(clampedHorizon + 50, groundTopY - 12);
-        const sway = Math.sin(tSec * 2.4 + rx * 0.02 + ry * 0.01) * 10;
-        dynamic.moveTo(rx, ry).lineTo(rx + sway, ry - 26).stroke({ width: 3, color: isNight ? 0xa16207 : 0xfef08a, alpha: 0.65 });
+        const ry = rng.range(clampedHorizon + 45, groundTopY - 10);
+        const sway = Math.sin(tSec * 2.6 + rx * 0.018 + ry * 0.012) * 14;
+        dynamic.moveTo(rx, ry).quadraticCurveTo(rx + sway * 0.5, ry - 16, rx + sway, ry - 30).stroke({
+          width: 3.2,
+          color: isNight ? 0xa16207 : 0xfef08a,
+          alpha: 0.72,
+          cap: 'round',
+        });
       }
+      drawWindRibbons2D(dynamic, tSec, clampedHorizon - 140, groundTopY - 40, timeOfDay, 4);
       // Đàn chim nhỏ bay ngang trời
       for (let bi = 0; bi < 4; bi += 1) {
         const bx = ((120 + bi * 74 + tSec * 34) % (W + 240)) - 120;
@@ -1347,15 +1480,107 @@ function populateCustomBackground(
       const pulse = 0.5 + 0.5 * Math.sin(tSec * rng.range(1.2, 3.6) + i);
       dynamic.circle(sx, sy, r).fill({ color: i % 4 === 0 ? accentCol : 0xf8fafc, alpha: 0.35 + pulse * 0.6 });
     }
-  } else if (customBg.style === 'nature') {
-    drawFarMountains(far, horizonY + 20, lighting, timeOfDay, seedKey);
-    drawLayeredTree(mid, 130, groundTopY + 8, 380, timeOfDay, accentCol);
-    drawLayeredTree(mid, 950, groundTopY + 10, 400, timeOfDay, accentCol);
-    drawPerspectiveGround(nearGround, groundTopY, horizonY, floorCol, mixNumColor(floorCol, 0x0f172a, 0.25), accentCol, 0.22, 8);
-  } else if (customBg.style === 'outdoor') {
-    drawFarCitySkyline(far, horizonY + 25, lighting, timeOfDay, seedKey, 8);
-    mid.rect(-PAD, groundTopY - 420, W + PAD * 2, 420).fill({ color: wallCol, alpha: 0.45 });
-    drawPerspectiveGround(nearGround, groundTopY, horizonY, floorCol, mixNumColor(floorCol, 0x0f172a, 0.25), accentCol, 0.24, 9);
+  } else if (customBg.style === 'nature' || customBg.style === 'outdoor') {
+    const natureTheme = detectNatureTheme(customBg.id ?? '', customBg);
+    const isNight = timeOfDay === 'night';
+    const isSunset = timeOfDay === 'sunset';
+
+    if (natureTheme.kind === 'ocean') {
+      // Bầu trời biển trong trẻo + mặt trời/trăng tỏa quầng ấm
+      drawSkyBackdrop(sky, lighting, timeOfDay, horizonY + 35, seedKey);
+
+      // Đảo xa mờ sương ven đường chân trời
+      const islandCol = isNight ? 0x0f2544 : isSunset ? 0x7c3a4c : 0x3b8299;
+      far.ellipse(160, horizonY + 12, 240, 72).fill({ color: islandCol, alpha: 0.78 });
+      far.ellipse(940, horizonY + 16, 260, 86).fill({ color: islandCol, alpha: 0.72 });
+
+      // Mặt biển chuyển sắc nhiều tầng từ xanh thẫm ngoài khơi đến xanh ngọc gần bờ
+      const seaTop = isNight ? '#071B34' : isSunset ? '#1D3557' : '#0369A1';
+      const seaMid = isNight ? '#0C3559' : isSunset ? '#1D6A8A' : '#0284C7';
+      const seaNear = isNight ? '#154B70' : isSunset ? '#2B93A8' : '#22D3EE';
+      const seaH = Math.max(180, groundTopY - horizonY + 40);
+      drawVerticalGradient(mid, -PAD, horizonY, W + PAD * 2, seaH, seaTop, seaMid, seaNear, 18);
+
+      // Vệt nắng lấp lánh trên mặt nước
+      const sunCol = isNight ? 0xe0f2fe : isSunset ? 0xfde047 : 0xfef9c3;
+      for (let si = 0; si < 9; si += 1) {
+        const frac = si / 8;
+        const sy = horizonY + 20 + frac * (seaH - 70);
+        const sw = 46 + frac * 115 + Math.sin(tSec * 2.4 + si) * 14;
+        dynamic.roundRect(760 - sw * 0.5, sy, sw, 6 + frac * 5, 4).fill({ color: sunCol, alpha: 0.42 - frac * 0.18 });
+      }
+
+      // Các đợt sóng uốn lượn & bọt sóng trắng vỗ lên bờ cát vàng
+      for (let wi = 0; wi < 6; wi += 1) {
+        const wy = horizonY + 38 + wi * ((seaH - 65) / 6);
+        const shift = Math.sin(tSec * 2.1 + wi * 1.1) * 28;
+        dynamic.moveTo(-PAD, wy);
+        for (let wx = -PAD; wx <= W + PAD; wx += 140) {
+          dynamic.quadraticCurveTo(wx + 70, wy - 10 + Math.sin(tSec * 2.4 + wx * 0.01 + wi) * 6, wx + 140, wy + shift * 0.08);
+        }
+        dynamic.stroke({ width: 3.2 + wi * 0.4, color: isNight ? 0xbae6fd : 0xf0f9ff, alpha: 0.34 + wi * 0.06 });
+      }
+
+      // Thuyền buồm bồng bềnh ngoài khơi
+      const boatX = 270 + Math.sin(tSec * 0.45) * 34;
+      const boatY = horizonY + seaH * 0.34 + Math.sin(tSec * 2.1) * 7;
+      dynamic.poly([boatX - 46, boatY, boatX + 46, boatY, boatX + 32, boatY + 20, boatX - 32, boatY + 20]).fill({ color: isNight ? 0x451a03 : 0x92400e });
+      dynamic.poly([boatX, boatY - 76, boatX + 44, boatY - 8, boatX, boatY - 8]).fill({ color: isNight ? 0xcbd5e1 : 0xfffbeb });
+      dynamic.poly([boatX - 6, boatY - 62, boatX - 36, boatY - 10, boatX - 6, boatY - 10]).fill({ color: 0xfef3c7, alpha: 0.9 });
+
+      // Đàn hải âu bay lượn trên trời biển
+      for (let bi = 0; bi < 4; bi += 1) {
+        const bx = ((140 + bi * 110 + tSec * 46) % (W + 260)) - 130;
+        const by = horizonY - 170 + Math.sin(tSec * 2.2 + bi) * 18 + bi * 22;
+        const wing = Math.sin(tSec * 7.5 + bi * 1.3) * 9;
+        dynamic.moveTo(bx - 16, by + wing).quadraticCurveTo(bx - 6, by - 6, bx, by).quadraticCurveTo(bx + 6, by - 6, bx + 16, by + wing).stroke({
+          width: 3.4,
+          color: isNight ? 0xcbd5e1 : 0xffffff,
+          alpha: 0.85,
+        });
+      }
+
+      // Bờ cát vàng mịn + mép bọt sóng trắng động
+      const sandTop = isNight ? '#4A433A' : isSunset ? '#D99B58' : '#F3D69C';
+      const sandBot = isNight ? '#2B2722' : isSunset ? '#9A5B2C' : '#CFA86E';
+      drawVerticalGradient(nearGround, -PAD, groundTopY, W + PAD * 2, H + PAD - groundTopY, sandTop, sandTop, sandBot, 12);
+      const foamOffset = Math.sin(tSec * 2.2) * 14;
+      dynamic.moveTo(-PAD, groundTopY + foamOffset);
+      for (let fx = -PAD; fx <= W + PAD; fx += 150) {
+        dynamic.quadraticCurveTo(fx + 75, groundTopY - 14 + foamOffset, fx + 150, groundTopY + 4 + foamOffset);
+      }
+      dynamic.stroke({ width: 12, color: isNight ? 0xbae6fd : 0xffffff, alpha: 0.78, cap: 'round' });
+
+      // Hai hàng dừa biển đung đưa hai bên mép khung hình + luồng gió biển
+      drawPalmTree2D(dynamic, 95, groundTopY + 46, 510, 1, timeOfDay, tSec);
+      drawPalmTree2D(dynamic, 985, groundTopY + 52, 540, -1, timeOfDay, tSec + 1.2);
+      drawWindRibbons2D(dynamic, tSec, horizonY - 180, groundTopY - 30, timeOfDay, 5);
+    } else if (customBg.style === 'nature') {
+      drawSkyBackdrop(sky, lighting, timeOfDay, horizonY + 40, seedKey);
+      drawFarMountains(far, horizonY + 20, lighting, timeOfDay, seedKey);
+
+      // Đồng cỏ xanh mượt chuyển sắc không kẻ lưới ô vuông cứng nhắc
+      const grassTop = isNight ? '#143321' : isSunset ? '#658024' : '#4D9E3A';
+      const grassBot = isNight ? '#0B1F14' : isSunset ? '#364A15' : '#2D6A27';
+      drawVerticalGradient(nearGround, -PAD, groundTopY, W + PAD * 2, H + PAD - groundTopY, grassTop, grassTop, grassBot, 14);
+
+      // Đường mòn uốn lượn tự nhiên giữa đồng cỏ
+      nearGround.poly([W * 0.44, groundTopY, W * 0.56, groundTopY, W * 0.72, H + PAD, W * 0.28, H + PAD]).fill({
+        color: isNight ? 0x3f372e : 0xc6a377,
+        alpha: 0.58,
+      });
+
+      // Cây xanh đung đưa sống động + luồng gió + ngọn cỏ lay
+      const swayL = Math.sin(tSec * 1.9) * 10;
+      const swayR = Math.sin(tSec * 1.7 + 1.2) * 11;
+      drawLayeredTree(dynamic, 130, groundTopY + 12, 410, timeOfDay, accentCol, swayL);
+      drawLayeredTree(dynamic, 950, groundTopY + 16, 430, timeOfDay, accentCol, swayR);
+      drawWindRibbons2D(dynamic, tSec, horizonY - 140, groundTopY - 20, timeOfDay, 4);
+    } else {
+      drawFarCitySkyline(far, horizonY + 25, lighting, timeOfDay, seedKey, 8);
+      mid.rect(-PAD, groundTopY - 420, W + PAD * 2, 420).fill({ color: wallCol, alpha: 0.45 });
+      drawPerspectiveGround(nearGround, groundTopY, horizonY, floorCol, mixNumColor(floorCol, 0x0f172a, 0.25), accentCol, 0.24, 9);
+    }
   } else if (customBg.style === 'tech' || customBg.style === 'studio') {
     far.circle(W * 0.5, horizonY * 0.85, 440).fill({ color: accentCol, alpha: 0.12 });
     for (let gx = 0; gx <= W; gx += 90) {

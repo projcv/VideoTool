@@ -1,4 +1,4 @@
-import { AlertTriangle, Copy, ImagePlus, Play, Plus, Trash2, Volume2, X } from 'lucide-react';
+import { AlertTriangle, Copy, ImagePlus, Layers, Play, Plus, Trash2, Volume2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { validateSceneLogic } from '../../../scene/sceneValidator';
 import {
@@ -66,6 +66,7 @@ export interface ShotDetailEditorProps {
   onDuplicateShot: () => void;
   onRequestDeleteShot: () => void;
   onSynthesizeLine: (shotId: string, lineIndex: number) => Promise<void>;
+  onOpenAssetsStudio?: (subTab: 'characters' | 'backgrounds' | 'props') => void;
 }
 
 const SFX_KEYS = Object.keys(SFX_CUE_LABELS);
@@ -80,6 +81,7 @@ export function ShotDetailEditor({
   onDuplicateShot,
   onRequestDeleteShot,
   onSynthesizeLine,
+  onOpenAssetsStudio,
 }: ShotDetailEditorProps) {
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     lines: true,
@@ -645,15 +647,27 @@ export function ShotDetailEditor({
               )}
             </div>
           ))}
-          <Button
-            variant="soft"
-            size="sm"
-            leftIcon={<Plus className="w-4 h-4" />}
-            disabled={project.characters.length === 0}
-            onClick={addCharacterToShot}
-          >
-            Thêm nhân vật vào cảnh
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="soft"
+              size="sm"
+              leftIcon={<Plus className="w-4 h-4" />}
+              disabled={project.characters.length === 0}
+              onClick={addCharacterToShot}
+            >
+              Thêm nhân vật vào cảnh
+            </Button>
+            {onOpenAssetsStudio && (
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<Layers className="w-3.5 h-3.5" />}
+                onClick={() => onOpenAssetsStudio('characters')}
+              >
+                Quản lý & Tạo nhân vật
+              </Button>
+            )}
+          </div>
         </div>
       </Accordion>
 
@@ -707,10 +721,20 @@ export function ShotDetailEditor({
                 />
               )}
             </FormField>
-            <div className="sm:col-span-3">
-              <p className="text-xs text-text-muted px-3 py-2 rounded-[var(--radius-sm)] bg-surface-subtle border border-border">
-                Bong bóng thoại nhân vật đã được tắt trên video — lời thoại hiển thị dưới dạng phụ đề căn giữa khung hình.
+            <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-[var(--radius-sm)] bg-surface-subtle border border-border">
+              <p className="text-xs text-text-muted">
+                Bong bóng thoại nhân vật đã được tắt trên video — lời thoại hiển thị dưới dạng phụ đề ở phần dưới khung hình (vùng an toàn Shorts/TikTok).
               </p>
+              {onOpenAssetsStudio && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<Layers className="w-3.5 h-3.5" />}
+                  onClick={() => onOpenAssetsStudio('backgrounds')}
+                >
+                  Quản lý & Sáng tạo bối cảnh
+                </Button>
+              )}
             </div>
           </div>
 
@@ -1063,9 +1087,21 @@ export function ShotDetailEditor({
               </div>
             </div>
           ))}
-          <Button variant="soft" size="sm" leftIcon={<Plus className="w-4 h-4" />} onClick={addPropToShot}>
-            Thêm đạo cụ
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="soft" size="sm" leftIcon={<Plus className="w-4 h-4" />} onClick={addPropToShot}>
+              Thêm đạo cụ
+            </Button>
+            {onOpenAssetsStudio && (
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<Layers className="w-3.5 h-3.5" />}
+                onClick={() => onOpenAssetsStudio('props')}
+              >
+                Quản lý & Chế tạo vật thể
+              </Button>
+            )}
+          </div>
         </div>
       </Accordion>
 

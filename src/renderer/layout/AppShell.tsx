@@ -7,6 +7,7 @@ import {
   FileText,
   Film,
   Keyboard,
+  Layers,
   Loader2,
   Monitor,
   Moon,
@@ -16,7 +17,6 @@ import {
   Settings,
   Sparkles,
   Sun,
-  Users,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -63,7 +63,7 @@ export interface AppShellProps {
 const STEP_ORDER: ReadonlyArray<{ id: TabId; num: number; icon: typeof Sparkles }> = [
   { id: 'studio', num: 1, icon: Sparkles },
   { id: 'script', num: 2, icon: FileText },
-  { id: 'characters', num: 3, icon: Users },
+  { id: 'characters', num: 3, icon: Layers },
   { id: 'preview', num: 4, icon: PlaySquare },
   { id: 'export', num: 5, icon: Clapperboard },
 ];

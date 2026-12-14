@@ -1,4 +1,4 @@
-import { Copy, Dices, Download, Plus, Redo2, Sparkles, Trash2, Undo2, Users } from 'lucide-react';
+import { BookmarkPlus, Copy, Dices, Download, Plus, Redo2, Sparkles, Trash2, Undo2, Users } from 'lucide-react';
 import { Application } from 'pixi.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { generateCharacter } from '../../../character/poses';
@@ -253,11 +253,22 @@ const SKIN_SWATCHES = ['#FDE2CE', '#F7D2B6', '#F3C6A5', '#E0AC84', '#C68B59', '#
 export interface CharactersViewProps {
   project: Project;
   localVoices: readonly TtsVoiceOption[];
+  libraryCharacters?: readonly Character[];
+  onSaveCharacterToLibrary?: (char: Character) => Promise<void> | void;
+  onDeleteCharacterFromLibrary?: (charId: string) => Promise<void> | void;
   onUpdateProject: (updater: (prev: Project) => Project) => void;
   onNotify: (tone: 'success' | 'error' | 'warning' | 'info', message: string) => void;
 }
 
-export function CharactersView({ project, localVoices, onUpdateProject, onNotify }: CharactersViewProps) {
+export function CharactersView({
+  project,
+  localVoices,
+  libraryCharacters = [],
+  onSaveCharacterToLibrary,
+  onDeleteCharacterFromLibrary,
+  onUpdateProject,
+  onNotify,
+}: CharactersViewProps) {
   const [selectedId, setSelectedId] = useState<string>(() => project.characters[0]?.id ?? '');
   const [previewPose, setPreviewPose] = useState<Pose>('talk');
   const [previewEmotion, setPreviewEmotion] = useState<Emotion>('happy');
@@ -583,6 +594,70 @@ export function CharactersView({ project, localVoices, onUpdateProject, onNotify
     </ul>
   );
 
+  const importFromLibrary = (libChar: Character, onPicked?: () => void) => {
+    const existingIds = new Set(project.characters.map((c) => c.id));
+    let id = libChar.id;
+    let i = 2;
+    while (existingIds.has(id)) {
+      id = `${libChar.id}-${i}`;
+      i += 1;
+    }
+    const imported: Character = {
+      ...(JSON.parse(JSON.stringify(libChar)) as Character),
+      id,
+      name: existingIds.has(libChar.id) ? `${libChar.name} (Kho)` : libChar.name,
+    };
+    commitCharacters([...project.characters, imported]);
+    setSelectedId(imported.id);
+    onPicked?.();
+    onNotify('success', `Đã nạp nhân vật "${imported.name}" từ Kho dùng chung vào dự án.`);
+  };
+
+  const renderLibraryCharactersSection = (onPicked?: () => void) => {
+    if (libraryCharacters.length === 0) return null;
+    return (
+      <div className="pt-3 mt-3 border-t border-border space-y-2">
+        <div className="flex items-center justify-between px-1">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+            Kho dùng chung ({libraryCharacters.length})
+          </span>
+        </div>
+        <ul className="space-y-1">
+          {libraryCharacters.map((libChar) => (
+            <li
+              key={libChar.id}
+              className="flex items-center gap-1.5 px-2 py-1.5 rounded-[var(--radius-md)] border border-border bg-surface-subtle/60"
+            >
+              <span
+                className="w-6 h-6 rounded-full shrink-0 border border-border flex items-center justify-center text-[10px] font-bold text-white"
+                style={{ backgroundColor: libChar.palette.shirt }}
+              >
+                {libChar.name.slice(0, 1).toUpperCase()}
+              </span>
+              <span className="min-w-0 flex-1 text-xs font-medium text-text truncate">{libChar.name}</span>
+              <IconButton
+                label={`Nạp "${libChar.name}" vào dự án`}
+                size="sm"
+                variant="ghost"
+                icon={<Plus className="w-3.5 h-3.5 text-primary" />}
+                onClick={() => importFromLibrary(libChar, onPicked)}
+              />
+              {onDeleteCharacterFromLibrary && (
+                <IconButton
+                  label={`Xóa "${libChar.name}" khỏi Kho`}
+                  size="sm"
+                  variant="ghost"
+                  icon={<Trash2 className="w-3.5 h-3.5 text-danger" />}
+                  onClick={() => void onDeleteCharacterFromLibrary(libChar.id)}
+                />
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  };
+
   const renderCharList = (onPicked?: () => void) => (
     <div className="space-y-2.5">
       <Button
@@ -598,6 +673,7 @@ export function CharactersView({ project, localVoices, onUpdateProject, onNotify
         Thêm nhân vật mới
       </Button>
       {renderCharListItems(onPicked)}
+      {renderLibraryCharactersSection(onPicked)}
     </div>
   );
 
@@ -674,6 +750,7 @@ export function CharactersView({ project, localVoices, onUpdateProject, onNotify
           </div>
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2.5">
             {renderCharListItems()}
+            {renderLibraryCharactersSection()}
           </div>
         </aside>
 
@@ -754,6 +831,17 @@ export function CharactersView({ project, localVoices, onUpdateProject, onNotify
               >
                 Xóa nhân vật
               </Button>
+              {onSaveCharacterToLibrary && selectedChar && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="col-span-2"
+                  leftIcon={<BookmarkPlus className="w-4 h-4" />}
+                  onClick={() => void onSaveCharacterToLibrary(selectedChar)}
+                >
+                  Lưu vào Kho dùng chung
+                </Button>
+              )}
             </div>
           </div>
         </div>

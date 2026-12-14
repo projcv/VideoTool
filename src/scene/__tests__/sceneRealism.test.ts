@@ -15,7 +15,12 @@ import {
   type TimeOfDay,
 } from '../../shared/schemas';
 import { buildTimeline, resolveStateAt } from '../../shared/timeline';
-import { computeCameraTransform, getCaptionSafeHorizontalBounds, resolveProjectStyles } from '../../styles';
+import {
+  buildKaraokeCaptionContainer,
+  computeCameraTransform,
+  getCaptionSafeHorizontalBounds,
+  resolveProjectStyles,
+} from '../../styles';
 import { AUTO_DIRECT_RULES, resolveAutoDirectForScript } from '../autoDirect';
 import {
   computeHorizonY,
@@ -24,8 +29,9 @@ import {
   resolvePerspectiveCamera,
   resolveStandAtToStage,
 } from '../cameraModel';
-import { composeSceneOnStage } from '../composer';
+import { composeSceneOnStage, SAFE_BOTTOM, SAFE_TOP } from '../composer';
 import { buildEnhancedBackgroundLayers } from '../enhancedBackgrounds';
+import { detectNatureTheme } from '../natureThemes';
 import { buildPropView } from '../props';
 import { getSceneReference, SCENE_REFERENCE_MAP } from '../refs';
 import { validateSceneLogic } from '../sceneValidator';
@@ -593,6 +599,105 @@ describe('Động cơ bối cảnh 3D Three.js (buildThreeScene)', () => {
     expect(listener.isListening).toBe(true);
     expect(listener.pose).toBe('idle');
     expect(listener.listenerLookBias).toBeGreaterThan(0);
+  });
+
+  it('phụ đề karaoke mặc định nằm gọn ở vùng an toàn phía dưới (trên SAFE_BOTTOM, không che giữa khung 50%)', () => {
+    const words = [
+      { text: 'Gió', startMs: 0, endMs: 250, emphasis: false },
+      { text: 'biển', startMs: 250, endMs: 500, emphasis: true },
+      { text: 'mát', startMs: 500, endMs: 750, emphasis: false },
+      { text: 'lành', startMs: 750, endMs: 1000, emphasis: false },
+    ];
+    const res = buildKaraokeCaptionContainer({
+      text: 'Gió biển mát lành',
+      words,
+      timeMs: 320,
+      stylePreset: 'karaoke',
+      stageWidth: 1080,
+      safeBottom: SAFE_BOTTOM,
+      safeTop: SAFE_TOP,
+    });
+    const textChildren = res.container.children.filter((c) => c.y > 0);
+    expect(textChildren.length).toBeGreaterThan(0);
+    for (const child of textChildren) {
+      expect(child.y).toBeGreaterThan(1200);
+      expect(child.y).toBeLessThan(SAFE_BOTTOM);
+    }
+    res.container.destroy({ children: true });
+  });
+
+  it('nhận diện và dựng mượt bối cảnh biển/gió/cây cả 3D và 2.5D với hoạt ảnh sóng & cây đung đưa', () => {
+    expect(detectNatureTheme('bo-bien-xanh').kind).toBe('ocean');
+    expect(
+      detectNatureTheme('custom-sea', {
+        id: 'custom-sea',
+        style: 'nature',
+        skyTop: '#0EA5E9',
+        skyBottom: '#BAE6FD',
+        wall: '#0284C7',
+        floor: '#EED19C',
+        accent: '#06B6D4',
+        subtitle: 'Gió biển và sóng xanh',
+        timeOfDay: 'day',
+      }).kind,
+    ).toBe('ocean');
+
+    const oceanScene = buildThreeScene({
+      backgroundId: 'bo-bien',
+      customBackground: {
+        id: 'bo-bien',
+        style: 'nature',
+        skyTop: '#0EA5E9',
+        skyBottom: '#BAE6FD',
+        wall: '#0284C7',
+        floor: '#EED19C',
+        accent: '#06B6D4',
+        subtitle: 'Bờ biển lộng gió',
+        timeOfDay: 'day',
+      },
+      timeOfDay: 'day',
+      seed: 42,
+      includeForegroundDesk: false,
+      maxAnisotropy: 2,
+      enableShadows: false,
+    });
+    expect(oceanScene.isIndoor).toBe(false);
+    expect(oceanScene.animables.length).toBeGreaterThanOrEqual(5);
+    expect(() => {
+      for (const a of oceanScene.animables) a.update(1.25);
+    }).not.toThrow();
+    oceanScene.dispose();
+
+    const enhancedOcean = buildEnhancedBackgroundLayers({
+      backgroundId: 'bo-bien',
+      customBackground: {
+        id: 'bo-bien',
+        style: 'nature',
+        skyTop: '#0EA5E9',
+        skyBottom: '#BAE6FD',
+        wall: '#0284C7',
+        floor: '#EED19C',
+        accent: '#06B6D4',
+        subtitle: 'Bờ biển lộng gió',
+        timeOfDay: 'sunset',
+      },
+      timeOfDay: 'sunset',
+      cameraAngle: 'eye-level',
+      horizonY: 940,
+      timeMs: 1400,
+      seed: 42,
+    });
+    expect(enhancedOcean.dynamicLayer.children.length).toBeGreaterThan(0);
+    enhancedOcean.skyLayer.destroy({ children: true });
+    enhancedOcean.farLayer.destroy({ children: true });
+    enhancedOcean.midLayer.destroy({ children: true });
+    enhancedOcean.nearGroundLayer.destroy({ children: true });
+    enhancedOcean.dynamicLayer.destroy({ children: true });
+    enhancedOcean.fgOverlayLayer.destroy({ children: true });
+
+    const treeProp = buildPropView('tree', { timeSec: 0.85, color: '#22C55E' });
+    expect(treeProp.children.length).toBeGreaterThan(0);
+    treeProp.destroy({ children: true });
   });
 });
 

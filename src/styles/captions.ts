@@ -226,9 +226,11 @@ export function buildKaraokeCaptionContainer(
   const boxW = Math.min(maxBoxW, maxRowW + 60);
   const boxH = laidOutRows.length * rowHeight + 32;
   const minBoxY = (params.safeTop ?? 160) + 20;
-  const maxBoxY = params.safeBottom - boxH - 18;
-  const targetCenterY = params.centerY ?? Math.round(1920 * 0.5);
-  const boxY = Math.max(minBoxY, Math.min(maxBoxY, Math.round(targetCenterY - boxH / 2)));
+  const maxBoxY = params.safeBottom - boxH - 28;
+  const boxY =
+    typeof params.centerY === 'number'
+      ? Math.max(minBoxY, Math.min(maxBoxY, Math.round(params.centerY - boxH / 2)))
+      : Math.max(minBoxY, maxBoxY);
 
   // Khung nền bán trong suốt giữ tương phản cao trên mọi nền sáng/tối
   const bg = new Graphics();

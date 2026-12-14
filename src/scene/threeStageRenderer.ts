@@ -94,7 +94,7 @@ function detectSoftwareWebGl(): boolean {
 
 function buildSceneCacheKey(params: ThreeStageRenderParams): string {
   const customKey = params.customBackground
-    ? `${params.customBackground.style}:${params.customBackground.skyTop}:${params.customBackground.wall}:${params.customBackground.floor}:${params.customBackground.accent}`
+    ? `${params.customBackground.id ?? ''}:${params.customBackground.subtitle ?? ''}:${params.customBackground.style}:${params.customBackground.skyTop}:${params.customBackground.wall}:${params.customBackground.floor}:${params.customBackground.accent}`
     : 'none';
   return `${params.backgroundId}|${params.timeOfDay}|${params.includeForegroundDesk ? 'fg1' : 'fg0'}|${customKey}|${params.seed}`;
 }

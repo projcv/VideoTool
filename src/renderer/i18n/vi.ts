@@ -51,7 +51,7 @@ export const VI = {
     steps: {
       studio: { label: 'Tạo video', shortLabel: 'Tạo' },
       script: { label: 'Kịch bản', shortLabel: 'Kịch bản' },
-      characters: { label: 'Nhân vật', shortLabel: 'Nhân vật' },
+      characters: { label: 'Tài nguyên', shortLabel: 'Tài nguyên' },
       preview: { label: 'Xem trước', shortLabel: 'Xem' },
       export: { label: 'Xuất video', shortLabel: 'Xuất' },
     },

@@ -286,9 +286,19 @@ export const CustomBackgroundStyleSchema = z.enum([
   'space',
 ]);
 
+export const SafeAssetPathSchema = z
+  .string()
+  .min(1)
+  .max(300)
+  .refine(
+    (p) => p.startsWith('/api/') && !p.includes('..') && !p.includes('\\'),
+    'Đường dẫn tài nguyên phải là đường dẫn nội bộ hợp lệ bắt đầu bằng /api/',
+  );
+
 export const CustomBackgroundSchema = z.object({
   id: KebabIdSchema.optional(),
   label: z.string().min(1).max(80).optional(),
+  description: z.string().max(200).optional(),
   style: CustomBackgroundStyleSchema.default('room'),
   skyTop: z.string().regex(HEX_COLOR_REGEX).default('#0F172A'),
   skyBottom: z.string().regex(HEX_COLOR_REGEX).default('#1E293B'),
@@ -297,6 +307,7 @@ export const CustomBackgroundSchema = z.object({
   accent: z.string().regex(HEX_COLOR_REGEX).default('#38BDF8'),
   timeOfDay: z.enum(['day', 'sunset', 'night']).default('day'),
   subtitle: z.string().max(80).optional(),
+  imagePath: SafeAssetPathSchema.optional(),
 });
 
 export const CharacterSchema = z.object({
@@ -428,12 +439,30 @@ export const CustomObjectKindSchema = z.enum(['composite', 'animal', 'planet', '
 export const CustomObjectSchema = z.object({
   id: KebabIdSchema.optional(),
   label: z.string().min(1).max(60).optional(),
+  description: z.string().max(200).optional(),
   kind: CustomObjectKindSchema.default('composite'),
+  basePropId: KebabIdSchema.optional(),
+  imagePath: SafeAssetPathSchema.optional(),
   primaryColor: z.string().regex(HEX_COLOR_REGEX).optional(),
   secondaryColor: z.string().regex(HEX_COLOR_REGEX).optional(),
   accentColor: z.string().regex(HEX_COLOR_REGEX).optional(),
   hasRings: z.boolean().optional(),
+  defaultScale: z.number().min(0.25).max(3.5).optional(),
+  defaultMotion: PropMotionSchema.optional(),
+  glow: z.boolean().optional(),
+  stickerOutline: z.boolean().optional(),
   parts: z.array(CustomObjectPartSchema).max(24).default([]),
+});
+
+export const NamedCustomBackgroundSchema = CustomBackgroundSchema.extend({ id: KebabIdSchema });
+export const NamedCustomObjectSchema = CustomObjectSchema.extend({ id: KebabIdSchema });
+
+export const StudioLibrarySchema = z.object({
+  version: z.literal(1).default(1),
+  updatedAt: z.string().default(() => new Date().toISOString()),
+  characters: z.array(CharacterSchema).max(60).default([]),
+  customBackgrounds: z.array(NamedCustomBackgroundSchema).max(60).default([]),
+  customObjects: z.array(NamedCustomObjectSchema).max(80).default([]),
 });
 
 export const ShotPropPlacementSchema = z.object({
@@ -731,3 +760,6 @@ export type TimeOfDay = z.infer<typeof TimeOfDaySchema>;
 export type PropScaleMode = z.infer<typeof PropScaleModeSchema>;
 export type StandAt = z.infer<typeof StandAtSchema>;
 export type ExternalBackground = z.infer<typeof ExternalBackgroundSchema>;
+export type NamedCustomBackground = z.infer<typeof NamedCustomBackgroundSchema>;
+export type NamedCustomObject = z.infer<typeof NamedCustomObjectSchema>;
+export type StudioLibrary = z.infer<typeof StudioLibrarySchema>;

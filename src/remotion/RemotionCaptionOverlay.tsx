@@ -11,15 +11,16 @@ export interface RemotionCaptionOverlayProps {
 }
 
 /**
- * Phụ đề căn chính giữa khung hình 9:16 dựng bằng React/CSS + vật lý lò xo Remotion `spring()`.
- * - Luôn căn đối xứng 16% hai bên để không đụng dải icon cạnh phải của Shorts/TikTok/Reels.
- * - Không vẽ bong bóng thoại nhân vật; tự động dịch xuống 62% nếu nửa trên có thẻ giải thích.
+ * Phụ đề đặt ở phần dưới vùng an toàn YouTube Shorts / TikTok (ngay trên dải UI 20% đáy màn hình)
+ * dựng bằng React/CSS + vật lý lò xo Remotion `spring()`.
+ * - Không che khuất nhân vật và bối cảnh chính ở giữa khung hình 9:16.
+ * - Căn đối xứng 16% hai bên để không đụng dải nút Like/Comment/Share bên phải của Shorts/TikTok/Reels.
  */
 export const RemotionCaptionOverlay: React.FC<RemotionCaptionOverlayProps> = ({
   activeLine,
   timeMs,
   stylePreset,
-  hasExplainer,
+  hasExplainer: _hasExplainer,
 }) => {
   const { fps } = useVideoConfig();
 
@@ -35,8 +36,7 @@ export const RemotionCaptionOverlay: React.FC<RemotionCaptionOverlayProps> = ({
     config: { damping: 16, stiffness: 230, mass: 0.65 },
   });
 
-  const topPercent = hasExplainer ? 62 : 50;
-  const translateYOffset = (1 - enterSpring) * 18;
+  const translateYOffset = (1 - enterSpring) * 16;
   const containerOpacity = Math.min(1, enterSpring * 1.4);
 
   const isKaraoke = stylePreset === 'karaoke' && activeLine.words.length > 0;
@@ -45,16 +45,19 @@ export const RemotionCaptionOverlay: React.FC<RemotionCaptionOverlayProps> = ({
   const isBoldOutline = stylePreset === 'bold-outline';
   const isMinimalBar = stylePreset === 'minimal-bar';
 
+  // Neo đáy ở 21.5% từ mép dưới (y ≈ 1507px trên khung 1920px): vừa thoáng hẳn giữa hình,
+  // vừa nằm trọn phía trên thanh tiêu đề/mô tả 20% của YouTube Shorts & TikTok.
   const wrapperStyle: React.CSSProperties = {
     position: 'absolute',
     left: '16%',
     right: '16%',
-    top: `${topPercent}%`,
-    transform: `translateY(calc(-50% + ${translateYOffset.toFixed(2)}px)) scale(${(0.95 + 0.05 * enterSpring).toFixed(4)})`,
+    bottom: '21.5%',
+    transform: `translateY(${translateYOffset.toFixed(2)}px) scale(${(0.96 + 0.04 * enterSpring).toFixed(4)})`,
+    transformOrigin: 'center bottom',
     opacity: containerOpacity,
     display: 'flex',
     justifyContent: 'center',
-    alignItems: 'center',
+    alignItems: 'flex-end',
     pointerEvents: 'none',
     zIndex: 30,
   };
@@ -80,20 +83,20 @@ export const RemotionCaptionOverlay: React.FC<RemotionCaptionOverlayProps> = ({
           style={{
             background: 'rgba(11, 14, 20, 0.74)',
             border: '2px solid rgba(51, 65, 85, 0.75)',
-            borderRadius: 24,
-            padding: '18px 28px',
+            borderRadius: 22,
+            padding: '14px 24px',
             boxShadow: '0 14px 36px rgba(2, 6, 23, 0.42)',
             display: 'flex',
             flexWrap: 'wrap',
             justifyContent: 'center',
             alignItems: 'center',
-            columnGap: 12,
-            rowGap: 10,
+            columnGap: 10,
+            rowGap: 8,
             maxWidth: '100%',
             fontFamily: "'Be Vietnam Pro', 'Plus Jakarta Sans', sans-serif",
-            fontSize: 42,
+            fontSize: 38,
             fontWeight: 800,
-            lineHeight: 1.28,
+            lineHeight: 1.26,
             textAlign: 'center',
           }}
         >

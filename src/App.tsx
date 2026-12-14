@@ -38,8 +38,8 @@ const CreateView = lazy(() =>
 const ScriptView = lazy(() =>
   import('./renderer/features/script/ScriptView').then((m) => ({ default: m.ScriptView })),
 );
-const CharactersView = lazy(() =>
-  import('./renderer/features/characters/CharactersView').then((m) => ({ default: m.CharactersView })),
+const AssetsStudioView = lazy(() =>
+  import('./renderer/features/assets/AssetsStudioView').then((m) => ({ default: m.AssetsStudioView })),
 );
 const PreviewView = lazy(() =>
   import('./renderer/features/preview/PreviewView').then((m) => ({ default: m.PreviewView })),
@@ -99,6 +99,8 @@ export default function App() {
   });
 
   const [activeTab, setActiveTabState] = useState<TabId>(readInitialTab);
+  const [assetSubTab, setAssetSubTab] = useState<'characters' | 'backgrounds' | 'props'>('characters');
+  const [assetSubTabNonce, setAssetSubTabNonce] = useState(0);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem(ONBOARD_KEY) !== '1';
@@ -674,14 +676,21 @@ export default function App() {
                 focusTarget={scriptFocusTarget}
                 onUpdateProject={updateProject}
                 onSynthesizeAll={() => void handleSynthesizeAll()}
+                onOpenAssetsStudio={(sub) => {
+                  setAssetSubTab(sub);
+                  setAssetSubTabNonce((n) => n + 1);
+                  setActiveTab('characters');
+                }}
                 onNotify={notify}
               />
             )}
 
             {activeTab === 'characters' && (
-              <CharactersView
+              <AssetsStudioView
                 project={project}
                 localVoices={localVoices}
+                initialSubTab={assetSubTab}
+                subTabNonce={assetSubTabNonce}
                 onUpdateProject={updateProject}
                 onNotify={notify}
               />

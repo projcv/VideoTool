@@ -1,4 +1,4 @@
-import type { AudioLineMeta, Project, QaReport, Timeline } from '../../shared/schemas';
+import type { AudioLineMeta, Project, QaReport, StudioLibrary, Timeline } from '../../shared/schemas';
 
 export interface ProjectSummary {
   id: string;
@@ -176,6 +176,36 @@ export const studioApi = {
     payload: { fileName: string; mimeType: 'image/png' | 'image/jpeg' | 'image/webp'; dataBase64: string },
   ): Promise<{ fileName: string; imagePath: string; sizeBytes: number }> {
     const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/backgrounds/upload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return parseJsonResponse(res);
+  },
+
+  async getLibrary(): Promise<StudioLibrary> {
+    const res = await fetch('/api/library');
+    const data = await parseJsonResponse<{ library: StudioLibrary }>(res);
+    return data.library;
+  },
+
+  async saveLibrary(library: StudioLibrary): Promise<StudioLibrary> {
+    const res = await fetch('/api/library', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(library),
+    });
+    const data = await parseJsonResponse<{ library: StudioLibrary }>(res);
+    return data.library;
+  },
+
+  async uploadLibraryAsset(payload: {
+    kind: 'background' | 'prop';
+    fileName: string;
+    mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
+    dataBase64: string;
+  }): Promise<{ fileName: string; imagePath: string; sizeBytes: number }> {
+    const res = await fetch('/api/library/upload-asset', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

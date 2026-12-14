@@ -1,4 +1,4 @@
-import { Container, Graphics, Text, TextStyle } from 'pixi.js';
+import { Container, Graphics, Sprite, Text, TextStyle, type Texture } from 'pixi.js';
 import { createStickerOutlineFilter } from '../character/stickerFilter';
 import { PROP_IDS } from '../shared/assets';
 import { createPrng, hashStringToSeed } from '../shared/prng';
@@ -17,6 +17,8 @@ export interface PropViewOptions {
   glow?: boolean;
   glowColor?: string;
   stickerOutline?: boolean;
+  /** Map texture ảnh tải lên theo đường dẫn imagePath (dùng cho vật thể PNG/WEBP tùy biến) */
+  assetTexturesByPath?: ReadonlyMap<string, Texture>;
 }
 
 function parseHexColor(color?: string, fallback = 0x38bdf8): number {
@@ -408,7 +410,7 @@ function buildCustomPartNode(part: CustomObjectPart, timeSec: number, isMovingFa
   return node;
 }
 
-/** Dựng vật thể tùy biến trọn vẹn từ CustomObjectSchema (planet / animal / vehicle / composite / badge) */
+/** Dựng vật thể tùy biến trọn vẹn từ CustomObjectSchema (ảnh tải lên / biến thể vật thể gốc / planet / animal / vehicle / composite / badge) */
 function buildCustomObjectView(obj: CustomObject, propId: string, options: PropViewOptions): Container {
   const container = new Container();
   const timeSec = options.timeSec ?? 0;
@@ -420,8 +422,41 @@ function buildCustomObjectView(obj: CustomObject, propId: string, options: PropV
   const secondary = parseHexColor(obj.secondaryColor, 0x22c55e);
   const accent = parseHexColor(obj.accentColor, 0xfbbf24);
 
-  if (obj.kind === 'planet') {
-    drawAnimatedPlanet(container, {
+  const effectiveGlow = options.glow ?? obj.glow ?? false;
+  const effectiveSticker = options.stickerOutline ?? obj.stickerOutline ?? false;
+
+  if (effectiveGlow) {
+    const glowG = new Graphics();
+    const glowCol = parseHexColor(options.glowColor ?? obj.primaryColor ?? options.color, primary);
+    const pulse = 0.5 + 0.5 * Math.sin(timeSec * 5.6 * speed);
+    glowG.circle(0, 0, 96 + pulse * 14).fill({ color: glowCol, alpha: 0.14 + pulse * 0.08 });
+    glowG.circle(0, 0, 66 + pulse * 8).fill({ color: glowCol, alpha: 0.22 + pulse * 0.12 });
+    glowG.circle(0, 0, 40 + pulse * 4).fill({ color: 0xffffff, alpha: 0.16 + pulse * 0.1 });
+    container.addChild(glowG);
+  }
+
+  const body = new Container();
+  const uploadedTex = obj.imagePath ? options.assetTexturesByPath?.get(obj.imagePath) : undefined;
+
+  if (uploadedTex) {
+    const spr = new Sprite(uploadedTex);
+    spr.anchor.set(0.5, 0.5);
+    const maxDim = Math.max(1, uploadedTex.width, uploadedTex.height);
+    const fitScale = 156 / maxDim;
+    spr.scale.set(fitScale);
+    body.addChild(spr);
+  } else if (obj.basePropId && PROP_IDS.includes(obj.basePropId)) {
+    const baseView = buildPropView(obj.basePropId, {
+      color: obj.primaryColor ?? options.color,
+      timeSec,
+      isMovingFast,
+      speed,
+      glow: false,
+      stickerOutline: false,
+    });
+    body.addChild(baseView);
+  } else if (obj.kind === 'planet') {
+    drawAnimatedPlanet(body, {
       radius: 62,
       oceanColor: primary,
       landColor: secondary,
@@ -433,7 +468,7 @@ function buildCustomObjectView(obj: CustomObject, propId: string, options: PropV
       seedStr: obj.id ?? propId,
     });
   } else if (obj.kind === 'animal') {
-    drawQuadrupedAnimal(container, {
+    drawQuadrupedAnimal(body, {
       bodyColor: primary,
       bellyColor: secondary,
       accentColor: accent,
@@ -453,19 +488,27 @@ function buildCustomObjectView(obj: CustomObject, propId: string, options: PropV
     const wheelAngle = timeSec * (isMovingFast ? 12 : 4.5) * speed;
     drawSpinningWheel(g, -44, 34, 22, wheelAngle);
     drawSpinningWheel(g, 44, 34, 22, wheelAngle);
-    container.addChild(g);
+    body.addChild(g);
   } else if (obj.kind === 'badge' || obj.parts.length === 0) {
     const g = new Graphics();
     g.roundRect(-84, -56, 168, 112, 22).fill({ color: 0x0f172a, alpha: 0.94 }).stroke({ width: 5, color: primary });
     g.circle(0, -14, 24).fill({ color: primary, alpha: 0.24 }).stroke({ width: 3.5, color: primary });
     g.circle(0, -14, 9).fill({ color: accent });
-    container.addChild(g);
+    body.addChild(g);
   }
 
-  // Vẽ toàn bộ các phần tử vector tùy biến (hỗ trợ xếp chồng thêm lên template hoặc tự tạo từ con số 0)
+  // Vẽ toàn bộ các phần tử vector tùy biến (hỗ trợ xếp chồng thêm lên template, vật thể gốc hoặc tự tạo từ con số 0)
   for (const part of obj.parts) {
-    container.addChild(buildCustomPartNode(part, timeSec, isMovingFast));
+    body.addChild(buildCustomPartNode(part, timeSec, isMovingFast));
   }
+
+  if (effectiveSticker) {
+    const stickerFilter = createStickerOutlineFilter(5.5, 0xffffff);
+    if (stickerFilter) {
+      body.filters = [stickerFilter];
+    }
+  }
+  container.addChild(body);
 
   const labelStr = (options.label ?? obj.label ?? '').trim();
   if (labelStr) {
@@ -476,8 +519,9 @@ function buildCustomObjectView(obj: CustomObject, propId: string, options: PropV
 
 function attachBottomLabel(container: Container, rawLabel: string, borderColor: number): void {
   const badge = new Graphics();
+  const clipped = rawLabel.slice(0, 26);
   const labelText = new Text({
-    text: rawLabel.slice(0, 26),
+    text: clipped,
     style: new TextStyle({
       fontFamily: 'Be Vietnam Pro, Plus Jakarta Sans, sans-serif',
       fontSize: 19,
@@ -485,7 +529,8 @@ function attachBottomLabel(container: Container, rawLabel: string, borderColor: 
       fill: 0xf8fafc,
     }),
   });
-  const bw = Math.max(96, labelText.width + 26);
+  const measuredW = typeof document === 'undefined' ? clipped.length * 11.5 : labelText.width;
+  const bw = Math.max(96, measuredW + 26);
   badge
     .roundRect(-bw / 2, 74, bw, 34, 10)
     .fill({ color: 0x0b0e14, alpha: 0.86 })
@@ -615,27 +660,64 @@ export function buildPropView(propId: string, options: PropViewOptions = {}): Co
 
     case 'cloud': {
       const c = parseHexColor(options.color, 0xf8fafc);
-      g.circle(-36, 8, 28).fill({ color: c }).stroke({ width: 4.5, color: OUTLINE });
-      g.circle(36, 10, 26).fill({ color: c }).stroke({ width: 4.5, color: OUTLINE });
-      g.circle(0, -10, 36).fill({ color: c }).stroke({ width: 4.5, color: OUTLINE });
-      g.roundRect(-42, 6, 84, 30, 10).fill({ color: c });
+      const drift = Math.sin(timeSec * 1.8 * speed) * 4;
+      // Bóng bụng mây xanh nhạt tạo độ phồng 3D + luồng gió nhỏ phía sau
+      g.ellipse(drift, 24, 62, 18).fill({ color: 0xcbd5e1, alpha: 0.85 });
+      g.circle(-36 + drift, 8, 28).fill({ color: c }).stroke({ width: 4, color: OUTLINE });
+      g.circle(36 + drift, 10, 26).fill({ color: c }).stroke({ width: 4, color: OUTLINE });
+      g.circle(drift, -12, 38).fill({ color: c }).stroke({ width: 4, color: OUTLINE });
+      g.roundRect(-42 + drift, 6, 84, 28, 12).fill({ color: c });
+      // Ánh sáng nắng viền trên mây
+      g.ellipse(-10 + drift, -24, 22, 10).fill({ color: 0xffffff, alpha: 0.88 });
+      // 2 vệt gió uốn lượn bên cạnh đám mây
+      g.moveTo(-78, 4).quadraticCurveTo(-60, -8, -46, 2).stroke({ width: 3.2, color: 0xbae6fd, alpha: 0.72, cap: 'round' });
+      g.moveTo(-72, 18).quadraticCurveTo(-56, 12, -44, 18).stroke({ width: 2.6, color: 0xbae6fd, alpha: 0.55, cap: 'round' });
       break;
     }
 
     case 'tree': {
-      g.roundRect(-14, 10, 28, 60, 6).fill({ color: 0x78350f }).stroke({ width: 4.5, color: OUTLINE });
+      const sway = Math.sin(timeSec * 2.1 * speed) * 5.5;
       const leaf = parseHexColor(options.color, 0x22c55e);
-      g.circle(-26, -8, 32).fill({ color: leaf }).stroke({ width: 4.5, color: OUTLINE });
-      g.circle(26, -8, 32).fill({ color: leaf }).stroke({ width: 4.5, color: OUTLINE });
-      g.circle(0, -34, 38).fill({ color: leaf }).stroke({ width: 4.5, color: OUTLINE });
+      // Bóng gốc trên mặt đất
+      g.ellipse(4, 72, 42, 11).fill({ color: 0x0f172a, alpha: 0.22 });
+      // Thân cây có rễ bạnh, vệt vỏ sáng và chạc cành chữ Y
+      g.poly([-20, 70, -11, 22, -8 + sway * 0.3, 4, 9 + sway * 0.3, 4, 12, 22, 22, 70])
+        .fill({ color: 0x6b4423 })
+        .stroke({ width: 4, color: OUTLINE });
+      g.moveTo(-4, 62).lineTo(-2 + sway * 0.25, 16).stroke({ width: 4, color: 0x9a6539, alpha: 0.6, cap: 'round' });
+      g.moveTo(sway * 0.25, 14).lineTo(-18 + sway * 0.6, -4).stroke({ width: 6, color: 0x6b4423, cap: 'round' });
+      g.moveTo(sway * 0.25, 14).lineTo(18 + sway * 0.6, -2).stroke({ width: 6, color: 0x6b4423, cap: 'round' });
+
+      // Tán lá nhiều lớp đậm – trung – sáng đung đưa nhẹ theo gió
+      g.ellipse(-28 + sway, -6, 33, 28).fill({ color: 0x15803d }).stroke({ width: 4, color: OUTLINE });
+      g.ellipse(28 + sway, -4, 32, 27).fill({ color: 0x15803d }).stroke({ width: 4, color: OUTLINE });
+      g.ellipse(sway, -28, 42, 36).fill({ color: leaf }).stroke({ width: 4.2, color: OUTLINE });
+      g.ellipse(-18 + sway, -24, 24, 18).fill({ color: leaf });
+      g.ellipse(18 + sway, -20, 22, 17).fill({ color: leaf });
+      // Cụm lá đón nắng sáng phía trên-trái
+      g.ellipse(-14 + sway, -42, 20, 12).fill({ color: 0x86efac, alpha: 0.78 });
+      g.ellipse(10 + sway, -46, 14, 9).fill({ color: 0xbbf7d0, alpha: 0.62 });
       break;
     }
 
     case 'water-drop': {
-      g.poly([0, -64, 36, -4, 42, 22, 26, 48, 0, 56, -26, 48, -42, 22, -36, -4])
-        .fill({ color: parseHexColor(options.color, 0x38bdf8) })
-        .stroke({ width: 5, color: OUTLINE });
-      g.ellipse(-12, 10, 8, 18).fill({ color: 0xffffff, alpha: 0.45 });
+      const pulse = (timeSec * 1.6 * speed) % 1;
+      const dropCol = parseHexColor(options.color, 0x38bdf8);
+      // Vòng sóng nước gợn phía dưới giọt nước
+      g.ellipse(0, 62, 18 + pulse * 34, 6 + pulse * 10).stroke({
+        width: 3,
+        color: 0xbae6fd,
+        alpha: (1 - pulse) * 0.72,
+      });
+      g.moveTo(0, -64)
+        .bezierCurveTo(32, -18, 44, 14, 34, 38)
+        .bezierCurveTo(22, 58, -22, 58, -34, 38)
+        .bezierCurveTo(-44, 14, -32, -18, 0, -64)
+        .fill({ color: dropCol })
+        .stroke({ width: 4.5, color: OUTLINE });
+      g.ellipse(4, 28, 22, 14).fill({ color: 0x0284c7, alpha: 0.35 });
+      g.ellipse(-13, 8, 8, 19).fill({ color: 0xffffff, alpha: 0.62 });
+      g.circle(-14, -14, 4.5).fill({ color: 0xffffff, alpha: 0.85 });
       break;
     }
 

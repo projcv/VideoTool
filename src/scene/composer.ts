@@ -355,17 +355,14 @@ function computeCharacterTransform(
   return { x, y, scale: baseScale, rotation, facing, pose, walkBlend };
 }
 
-/** Vẽ phụ đề tiếng Việt căn giữa màn hình (hỗ trợ karaoke từng từ, tự tránh va chạm với thẻ giải thích) */
+/** Vẽ phụ đề tiếng Việt ở phần dưới vùng an toàn Shorts/TikTok (trên dải UI 20% đáy, không che giữa khung hình) */
 function buildCaptionLayer(
   text: string,
   stylePreset: z.infer<typeof CaptionStyleSchema>,
   words?: readonly TimelineWord[],
   timeMs = 0,
-  hasExplainer = false,
+  _hasExplainer = false,
 ): { container: Container; overflow: boolean } {
-  // Tâm dọc chính giữa khung hình (dịch nhẹ xuống khi có thẻ giải thích ở nửa trên để không bị chồng chéo)
-  const targetCenterY = hasExplainer ? Math.round(STAGE_H * 0.62) : Math.round(STAGE_H * 0.5);
-
   if (stylePreset === 'karaoke' && words && words.length > 0) {
     return buildKaraokeCaptionContainer({
       text,
@@ -375,15 +372,14 @@ function buildCaptionLayer(
       stageWidth: STAGE_W,
       safeBottom: SAFE_BOTTOM,
       safeTop: SAFE_TOP,
-      centerY: targetCenterY,
     });
   }
 
   const container = new Container();
   // Chiều rộng tối đa căn đối xứng theo vùng an toàn 16% hai bên của khung dọc 9:16
-  const maxW = Math.round(STAGE_W * 0.72);
+  const maxW = Math.round(STAGE_W * 0.68);
 
-  let fontSize = 42;
+  let fontSize = 38;
   let capText: Text | null = null;
   let overflow = false;
 
@@ -415,7 +411,7 @@ function buildCaptionLayer(
       wordWrap: true,
       wordWrapWidth: maxW - 48,
       align: 'center',
-      lineHeight: Math.round(fontSize * 1.28),
+      lineHeight: Math.round(fontSize * 1.26),
     });
     capText = new Text({ text, style: textStyle });
     if (capText.height <= 190 || fontSize === 28) {
@@ -427,12 +423,12 @@ function buildCaptionLayer(
   }
 
   const finalCap = capText!;
-  const boxW = Math.min(maxW, finalCap.width + 56);
-  const boxH = finalCap.height + 28;
+  const boxW = Math.min(maxW, finalCap.width + 52);
+  const boxH = finalCap.height + 26;
   const centerX = STAGE_W / 2;
   const minBoxY = SAFE_TOP + 24;
-  const maxBoxY = SAFE_BOTTOM - boxH - 18;
-  const boxY = Math.max(minBoxY, Math.min(maxBoxY, Math.round(targetCenterY - boxH / 2)));
+  // Neo phần dưới khung phụ đề ngay phía trên vùng UI đáy 20% của YouTube Shorts & TikTok
+  const boxY = Math.max(minBoxY, SAFE_BOTTOM - boxH - 28);
 
   if (stylePreset === 'classic-box' || stylePreset === 'minimal-bar') {
     const bg = new Graphics();
@@ -554,8 +550,24 @@ export function composeSceneOnStage(
     // =========================================================================
     // CHẾ ĐỘ CHUẨN (STANDARD): GIỮ NGUYÊN 100% ĐƯỜNG DẪN V3.1/V3.2 GOLDEN FRAMES
     // =========================================================================
-    // Lớp 1: Background
-    const bgLayer = buildBackgroundLayer(state.shot.backgroundId, state.customBackground, state.timeMs);
+    // Lớp 1: Background (hỗ trợ cả ảnh nền tải lên gắn vào customBackground.imagePath)
+    const customBgImgTex = state.customBackground?.imagePath
+      ? options.externalBgTexturesByPath?.get(state.customBackground.imagePath)
+      : undefined;
+    let bgLayer: Container;
+    if (customBgImgTex) {
+      bgLayer = new Container();
+      const spr = new Sprite(customBgImgTex);
+      const texW = Math.max(1, customBgImgTex.width);
+      const texH = Math.max(1, customBgImgTex.height);
+      const coverScale = Math.max(STAGE_W / texW, STAGE_H / texH);
+      spr.anchor.set(0.5);
+      spr.position.set(STAGE_W / 2, STAGE_H / 2);
+      spr.scale.set(coverScale);
+      bgLayer.addChild(spr);
+    } else {
+      bgLayer = buildBackgroundLayer(state.shot.backgroundId, state.customBackground, state.timeMs);
+    }
     world.addChild(bgLayer);
 
     // Lớp 2: Mid Props & Foreground Props
@@ -577,9 +589,10 @@ export function composeSceneOnStage(
         timeSec: shotTimeSec,
         isMovingFast,
         speed: prop.speed ?? 1,
-        glow: prop.glow,
+        glow: prop.glow ?? resolvedCustomObj?.glow,
         glowColor: prop.glowColor,
-        stickerOutline: prop.stickerOutline,
+        stickerOutline: prop.stickerOutline ?? resolvedCustomObj?.stickerOutline,
+        assetTexturesByPath: options.externalBgTexturesByPath,
       });
       applyPropMotion(pv, prop, state.shotLocalTimeMs, state.timelineShot.durationMs, options.seed);
       if (prop.layer === 'foreground') {
@@ -746,7 +759,8 @@ export function composeSceneOnStage(
     const timeOfDay = state.shot.timeOfDay ?? state.customBackground?.timeOfDay ?? sceneRef.defaultTimeOfDay;
     const { profile: lighting } = getSceneLightingProfile(sceneRef, timeOfDay);
     const extBg = state.shot.externalBackground;
-    const extTex = extBg ? options.externalBgTexturesByPath?.get(extBg.imagePath) : undefined;
+    const effectiveBgImagePath = extBg?.imagePath ?? state.customBackground?.imagePath;
+    const extTex = effectiveBgImagePath ? options.externalBgTexturesByPath?.get(effectiveBgImagePath) : undefined;
 
     const horizonY =
       extBg?.horizonY ??
@@ -756,7 +770,7 @@ export function composeSceneOnStage(
         sceneHorizonOverride: sceneRef.horizonByAngle,
       });
 
-    // 1. Dựng lớp nền 3D thật (Three.js), ảnh nền ngoài R7, hoặc fallback đa tầng 2.5D khi chạy headless
+    // 1. Dựng lớp nền 3D thật (Three.js), ảnh nền ngoài R7 / ảnh nền bối cảnh tùy biến, hoặc fallback đa tầng 2.5D
     const skyHolder = new Container();
     const farHolder = new Container();
     const midHolder = new Container();
@@ -764,10 +778,10 @@ export function composeSceneOnStage(
     const dynamicHolder = new Container();
     const fgOverlayHolder = new Container();
 
-    const useThree3D = Boolean(!extBg && options.threeBackdropTexture);
+    const useThree3D = Boolean(!extTex && !extBg && options.threeBackdropTexture);
     let groundTopY = Math.round(Math.max(820, Math.min(1440, horizonY + 215)));
 
-    if (extBg && extTex) {
+    if (extTex) {
       const spr = new Sprite(extTex);
       const targetW = STAGE_W + 320;
       const targetH = STAGE_H + 320;
@@ -1007,9 +1021,10 @@ export function composeSceneOnStage(
         timeSec: shotTimeSec,
         isMovingFast,
         speed: prop.speed ?? 1,
-        glow: prop.glow,
+        glow: prop.glow ?? resolvedCustomObj?.glow,
         glowColor: prop.glowColor,
-        stickerOutline: prop.stickerOutline,
+        stickerOutline: prop.stickerOutline ?? resolvedCustomObj?.stickerOutline,
+        assetTexturesByPath: options.externalBgTexturesByPath,
       });
 
       if (scaleRes.effectiveScaleMode === 'overlay' && !explicitWorldScale) {

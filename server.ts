@@ -18,12 +18,14 @@ import {
 } from './src/server/remotionRenderService';
 import { synthesizeWithGeminiTts } from './src/server/geminiService';
 import { computeContentHash, ProjectStore } from './src/server/projectStore';
+import { StudioLibraryStore } from './src/server/libraryStore';
 import { ensureLocalTtsStarted } from './src/server/localTtsService';
-import { ProjectSchema, TimelineSchema } from './src/shared/schemas';
+import { ProjectSchema, StudioLibrarySchema, TimelineSchema } from './src/shared/schemas';
 import { normalizeVietnameseForTts } from './src/shared/viNormalizer';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const store = new ProjectStore();
+const libraryStore = new StudioLibraryStore();
 
 function formatError(err: unknown): { message: string; detail: string } {
   if (err instanceof z.ZodError) {
@@ -291,6 +293,55 @@ async function createApp() {
   app.get('/api/projects/:id/backgrounds/:file', (req, res) => {
     try {
       const { filePath, contentType } = store.resolveBackgroundFile(req.params.id, req.params.file);
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      fs.createReadStream(filePath).pipe(res);
+    } catch (err) {
+      res.status(404).json(formatError(err));
+    }
+  });
+
+  // 5.6. Kho tài nguyên dùng chung (Nhân vật, Bối cảnh, Vật thể tái sử dụng giữa các dự án)
+  app.get('/api/library', (_req, res) => {
+    try {
+      const library = libraryStore.loadLibrary();
+      res.json({ library });
+    } catch (err) {
+      res.status(500).json(formatError(err));
+    }
+  });
+
+  app.put('/api/library', (req, res) => {
+    try {
+      const incoming = StudioLibrarySchema.parse(req.body);
+      const library = libraryStore.saveLibrary(incoming);
+      res.json({ library });
+    } catch (err) {
+      res.status(400).json(formatError(err));
+    }
+  });
+
+  app.post('/api/library/upload-asset', (req, res) => {
+    try {
+      const body = z
+        .object({
+          kind: z.enum(['background', 'prop']),
+          fileName: z.string().min(1).max(160),
+          mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+          dataBase64: z.string().min(32),
+        })
+        .parse(req.body);
+      const saved = libraryStore.saveLibraryAssetImage(body);
+      res.status(201).json(saved);
+    } catch (err) {
+      res.status(400).json(formatError(err));
+    }
+  });
+
+  app.get('/api/library/assets/:file', (req, res) => {
+    try {
+      const { filePath, contentType } = libraryStore.resolveLibraryAssetFile(req.params.file);
       res.setHeader('Content-Type', contentType);
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cache-Control', 'public, max-age=3600');

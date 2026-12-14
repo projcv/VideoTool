@@ -2,6 +2,7 @@ import { Container, Graphics, Text, TextStyle } from 'pixi.js';
 import { BACKGROUND_MANIFEST } from '../shared/assets';
 import { createPrng, hashStringToSeed } from '../shared/prng';
 import type { CustomBackground } from '../shared/schemas';
+import { detectNatureTheme } from './natureThemes';
 
 const OUTLINE = 0x1e293b;
 
@@ -61,39 +62,128 @@ function drawCustomBackground(bg: CustomBackground, fallbackId: string, timeMs =
       break;
     }
 
-    case 'outdoor': {
+    case 'outdoor':
+    case 'nature': {
+      const natureTheme = detectNatureTheme(bg.id ?? fallbackId, bg);
+      const tSec = timeMs / 1000;
+
       g.rect(0, 0, 1080, 1320).fill({ color: skyTop });
-      g.rect(0, 560, 1080, 760).fill({ color: skyBottom, alpha: 0.8 });
-      g.circle(860, 290, 68).fill({ color: isNight ? 0xfef08a : isSunset ? 0xf97316 : 0xfef9c3 });
-      // Dãy công trình đô thị theo seed của id
-      const rng = createPrng(hashStringToSeed(bg.id ?? fallbackId));
-      for (let bx = 40; bx < 1020; bx += 205) {
-        const bh = rng.int(420, 780);
-        const bw = 185;
-        const by = 1320 - bh;
-        g.rect(bx, by, bw, bh).fill({ color: wall }).stroke({ width: 4.5, color: OUTLINE });
-        for (let wy = by + 40; wy < 1240; wy += 78) {
-          g.roundRect(bx + 26, wy, 48, 42, 4).fill({ color: accent, alpha: 0.5 });
-          g.roundRect(bx + 106, wy, 48, 42, 4).fill({ color: accent, alpha: 0.5 });
+      g.rect(0, 520, 1080, 800).fill({ color: skyBottom, alpha: 0.78 });
+      // Mặt trời / trăng có quầng sáng mềm
+      g.circle(840, 280, 118).fill({ color: isNight ? 0xbae6fd : isSunset ? 0xfb923c : 0xfef08a, alpha: 0.2 });
+      g.circle(840, 280, 66).fill({ color: isNight ? 0xfef08a : isSunset ? 0xf97316 : 0xfde047 });
+
+      // Mây bồng bềnh trôi chậm theo gió
+      for (let ci = 0; ci < 3; ci += 1) {
+        const cx = ((180 + ci * 360 + tSec * (18 + ci * 5)) % 1320) - 120;
+        const cy = 240 + ci * 82;
+        const col = isNight ? 0x334155 : isSunset ? 0xfed7aa : 0xffffff;
+        g.circle(cx - 34, cy + 8, 30).fill({ color: col, alpha: 0.85 });
+        g.circle(cx + 36, cy + 10, 26).fill({ color: col, alpha: 0.85 });
+        g.circle(cx, cy - 8, 38).fill({ color: col, alpha: 0.92 });
+      }
+
+      if (natureTheme.kind === 'ocean') {
+        // Mặt biển xanh nhiều lớp + gợn sóng trắng + đảo xa + thuyền buồm + bờ cát vàng + hàng dừa đung đưa + gió biển
+        g.rect(0, 840, 1080, 480).fill({ color: isNight ? 0x0c3559 : 0x0284c7 });
+        g.rect(0, 1060, 1080, 260).fill({ color: isNight ? 0x154b70 : 0x22d3ee, alpha: 0.72 });
+        // Đảo xa
+        g.ellipse(180, 845, 220, 62).fill({ color: isNight ? 0x0f2544 : 0x3b8299, alpha: 0.82 });
+        g.ellipse(920, 850, 240, 74).fill({ color: isNight ? 0x0f2544 : 0x3b8299, alpha: 0.75 });
+        // Sóng biển lăn tăn
+        for (let wi = 0; wi < 5; wi += 1) {
+          const wy = 900 + wi * 80;
+          const phase = Math.sin(tSec * 2.2 + wi) * 14;
+          g.moveTo(0, wy);
+          for (let wx = 0; wx <= 1080; wx += 180) {
+            g.quadraticCurveTo(wx + 90, wy - 14 + phase * 0.4, wx + 180, wy);
+          }
+          g.stroke({ width: 5, color: 0xe0f2fe, alpha: 0.55 });
+        }
+        // Thuyền buồm
+        const bx = 300 + Math.sin(tSec * 0.5) * 24;
+        const by = 995 + Math.sin(tSec * 2.0) * 6;
+        g.poly([bx - 42, by, bx + 42, by, bx + 28, by + 18, bx - 28, by + 18]).fill({ color: 0x92400e });
+        g.poly([bx, by - 68, bx + 42, by - 6, bx, by - 6]).fill({ color: 0xfffbeb });
+
+        // Bãi cát vàng & dải bọt sóng vỗ bờ
+        g.rect(0, 1320, 1080, 600).fill({ color: isNight ? 0x47423b : isSunset ? 0xd99b58 : 0xeed19c });
+        const foamY = 1324 + Math.sin(tSec * 2.2) * 10;
+        g.moveTo(0, foamY).quadraticCurveTo(270, foamY - 18, 540, foamY).quadraticCurveTo(810, foamY + 16, 1080, foamY - 4).stroke({
+          width: 14,
+          color: 0xffffff,
+          alpha: 0.85,
+        });
+
+        // Hai cây dừa cong đung đưa hai bên
+        for (const [px, lean] of [
+          [110, 1],
+          [970, -1],
+        ] as const) {
+          const sway = Math.sin(tSec * 2.0 + px) * 12;
+          const tx = px + lean * 88 + sway;
+          const ty = 920;
+          g.moveTo(px, 1350).quadraticCurveTo(px + lean * 24, 1140, tx, ty).stroke({ width: 28, color: 0x784924, cap: 'round' });
+          for (const ang of [-2.4, -1.7, -0.9, -0.2, 0.45]) {
+            const ex = tx + Math.cos(ang) * 155;
+            const ey = ty + Math.sin(ang) * 130 + 52;
+            g.moveTo(tx, ty).quadraticCurveTo((tx + ex) * 0.5, (ty + ey) * 0.5 - 32, ex, ey).stroke({
+              width: 18,
+              color: isNight ? 0x14532d : 0x16a34a,
+              cap: 'round',
+            });
+          }
+        }
+      } else if (bg.style === 'outdoor') {
+        // Dãy công trình đô thị theo seed của id
+        const rng = createPrng(hashStringToSeed(bg.id ?? fallbackId));
+        for (let bx = 40; bx < 1020; bx += 205) {
+          const bh = rng.int(420, 780);
+          const bw = 185;
+          const by = 1320 - bh;
+          g.rect(bx, by, bw, bh).fill({ color: wall }).stroke({ width: 4.5, color: OUTLINE });
+          for (let wy = by + 40; wy < 1240; wy += 78) {
+            g.roundRect(bx + 26, wy, 48, 42, 4).fill({ color: accent, alpha: 0.5 });
+            g.roundRect(bx + 106, wy, 48, 42, 4).fill({ color: accent, alpha: 0.5 });
+          }
+        }
+        for (let rx = 70; rx < 1020; rx += 180) {
+          g.roundRect(rx, 1540, 96, 22, 6).fill({ color: 0xf8fafc, alpha: 0.75 });
+        }
+      } else {
+        // Đồi núi cong mềm mại 2 lớp thay cho tam giác cứng
+        g.moveTo(0, 1320).quadraticCurveTo(260, 780, 560, 1080).quadraticCurveTo(840, 760, 1080, 1020).lineTo(1080, 1320).closePath().fill({
+          color: accent,
+          alpha: 0.52,
+        });
+        g.moveTo(0, 1320).quadraticCurveTo(320, 980, 680, 1140).quadraticCurveTo(920, 960, 1080, 1120).lineTo(1080, 1320).closePath().fill({
+          color: isNight ? 0x14532d : 0x15803d,
+          alpha: 0.72,
+        });
+        // Hàng cây hữu cơ nhiều tán ánh sáng & đung đưa nhẹ theo gió
+        for (const [tx, hScale] of [
+          [130, 1.0],
+          [940, 1.08],
+        ] as const) {
+          const sway = Math.sin(tSec * 1.9 + tx) * 8;
+          g.poly([tx - 24, 1330, tx - 12 + sway * 0.3, 1130, tx + 12 + sway * 0.3, 1130, tx + 24, 1330]).fill({ color: 0x6b4423 }).stroke({ width: 4, color: OUTLINE });
+          const cx = tx + sway;
+          g.ellipse(cx - 48, 1095, 62 * hScale, 50 * hScale).fill({ color: 0x14532d });
+          g.ellipse(cx + 46, 1098, 60 * hScale, 48 * hScale).fill({ color: 0x14532d });
+          g.ellipse(cx, 1068, 80 * hScale, 66 * hScale).fill({ color: 0x16a34a }).stroke({ width: 4.5, color: OUTLINE });
+          g.ellipse(cx - 22, 1038, 42 * hScale, 30 * hScale).fill({ color: 0x4ade80, alpha: 0.78 });
         }
       }
-      for (let rx = 70; rx < 1020; rx += 180) {
-        g.roundRect(rx, 1540, 96, 22, 6).fill({ color: 0xf8fafc, alpha: 0.75 });
-      }
-      break;
-    }
 
-    case 'nature': {
-      g.rect(0, 0, 1080, 1320).fill({ color: skyTop });
-      g.rect(0, 520, 1080, 800).fill({ color: skyBottom, alpha: 0.75 });
-      g.circle(840, 290, 68).fill({ color: isNight ? 0xfef08a : 0xfde047 });
-      // Đồi núi lớp xa và gần
-      g.poly([0, 1320, 260, 760, 560, 1320]).fill({ color: accent, alpha: 0.55 });
-      g.poly([380, 1320, 760, 680, 1080, 1320]).fill({ color: accent, alpha: 0.72 });
-      // Hàng cây đơn giản 2 bên
-      for (const tx of [120, 940]) {
-        g.rect(tx - 16, 1140, 32, 180).fill({ color: 0x78350f }).stroke({ width: 4, color: OUTLINE });
-        g.circle(tx, 1090, 78).fill({ color: 0x16a34a }).stroke({ width: 5, color: OUTLINE });
+      // Dải gió lượn mềm giúp cảnh biển/thiên nhiên sống động tức thì
+      if (natureTheme.kind === 'ocean' || bg.style === 'nature') {
+        for (let wi = 0; wi < 3; wi += 1) {
+          const wx = ((tSec * (170 + wi * 45) + wi * 380) % 1460) - 240;
+          const wy = 560 + wi * 210 + Math.sin(tSec * 2 + wi) * 16;
+          g.moveTo(wx, wy)
+            .bezierCurveTo(wx + 75, wy - 24, wx + 150, wy + 22, wx + 220, wy - 8)
+            .stroke({ width: 4.5, color: 0xffffff, alpha: isNight ? 0.24 : 0.42, cap: 'round' });
+        }
       }
       break;
     }
@@ -179,6 +269,25 @@ export function buildBackgroundLayer(backgroundId: string, customBg?: CustomBack
 
   const meta = BACKGROUND_MANIFEST.find((b) => b.id === backgroundId);
   if (!meta) {
+    // Ưu tiên nhận diện ngữ nghĩa biển/gió/rừng cây cho các backgroundId tự đặt thay vì chọn ngẫu nhiên kiểu phòng
+    const natureTheme = detectNatureTheme(backgroundId);
+    if (natureTheme.kind !== 'default') {
+      return drawCustomBackground(
+        {
+          id: backgroundId,
+          style: 'nature',
+          skyTop: natureTheme.kind === 'ocean' ? '#0EA5E9' : '#38BDF8',
+          skyBottom: natureTheme.kind === 'ocean' ? '#BAE6FD' : '#E0F2FE',
+          wall: natureTheme.kind === 'ocean' ? '#0284C7' : '#22C55E',
+          floor: natureTheme.kind === 'ocean' ? '#EED19C' : '#4D9E3A',
+          accent: natureTheme.kind === 'ocean' ? '#06B6D4' : '#16A34A',
+          timeOfDay: 'day',
+        },
+        backgroundId,
+        timeMs,
+      );
+    }
+
     // Fallback tất định cho mọi backgroundId tùy chỉnh để không bao giờ vỡ render
     const rng = createPrng(hashStringToSeed(backgroundId));
     const picked = rng.pick(FALLBACK_PALETTES);

@@ -1,16 +1,21 @@
 import * as THREE from 'three';
 import { createPrng, hashStringToSeed } from '../shared/prng';
 import type { CustomBackground, TimeOfDay } from '../shared/schemas';
+import { detectNatureTheme } from './natureThemes';
 import {
   getAsphaltRoadTexture,
+  getBarkTexture,
+  getBeachSandTexture,
   getBookshelfTexture,
   getBrickWallTexture,
   getChalkboardMenuTexture,
   getCheckeredParquetTexture,
   getClockFaceTexture,
   getDottedWallpaperTexture,
+  getFoliageTexture,
   getGeometricRugTexture,
   getLandscapePaintingTexture,
+  getOceanWaterTexture,
   getQuiltedBlanketTexture,
   getRiceFieldTexture,
   getRoofTileTexture,
@@ -273,7 +278,7 @@ function addDistantCitySkyline(
   }
 }
 
-/** Dựng cây xanh stylized-3D nhiều khối có bồn cây vỉa hè, chạc nhánh và tán lá đa mặt giàu bóng khối */
+/** Dựng cây xanh stylized-3D hữu cơ: có rễ bạnh, vỏ cây có vân, cành nhánh tự nhiên, tán lá mềm nhiều tầng ánh sáng và đung đưa theo gió */
 function buildTree3D(
   t: Tracker,
   height: number,
@@ -281,6 +286,9 @@ function buildTree3D(
   isNight: boolean,
   isBlossom = false,
   withPlanter = false,
+  animables?: SceneAnimable[],
+  windPhase = 0,
+  maxAnisotropy = 4,
 ): THREE.Group {
   const g = new THREE.Group();
 
@@ -297,85 +305,600 @@ function buildTree3D(
     baseY = 0.18;
   }
 
-  const trunkH = height * 0.46;
+  const barkTex = getBarkTexture(isNight, maxAnisotropy);
   const trunkMat = t.trackMat(
     new THREE.MeshStandardMaterial({
-      color: isNight ? 0x2f1d11 : 0x5b371b,
-      roughness: 0.94,
+      color: isNight ? 0x8b735f : 0xd8c3a5,
+      map: barkTex ?? null,
+      roughness: 0.92,
       metalness: 0.02,
     }),
   );
-  const trunk = t.makeCyl(height * 0.042, height * 0.082, trunkH, 8, trunkMat, true, true);
-  trunk.position.y = baseY + trunkH * 0.5;
-  g.add(trunk);
 
-  // 2 nhánh chữ Y nâng tán lá cho dáng cây sống động thay vì hình trụ trơn
-  for (const dir of [-1, 1] as const) {
-    const branch = t.makeCyl(height * 0.02, height * 0.036, trunkH * 0.42, 6, trunkMat, true, true);
-    branch.position.set(dir * height * 0.09, baseY + trunkH * 0.86, dir * 0.04);
-    branch.rotation.z = -dir * 0.48;
-    g.add(branch);
+  // Phần gốc rễ bạnh bám đất vững chắc
+  const rootFlare = t.makeCyl(height * 0.072, height * 0.125, height * 0.12, 10, trunkMat, true, true);
+  rootFlare.position.y = baseY + height * 0.06;
+  g.add(rootFlare);
+
+  // Thân cây chia 2 đốt uốn nhẹ tự nhiên thay vì trụ thẳng đơ
+  const swayGroup = new THREE.Group();
+  swayGroup.position.y = baseY + height * 0.08;
+  g.add(swayGroup);
+
+  const lowerH = height * 0.26;
+  const upperH = height * 0.22;
+  const lowerTrunk = t.makeCyl(height * 0.052, height * 0.074, lowerH, 10, trunkMat, true, true);
+  lowerTrunk.position.set(0, lowerH * 0.5, 0);
+  lowerTrunk.rotation.z = 0.04;
+  swayGroup.add(lowerTrunk);
+
+  const upperTrunk = t.makeCyl(height * 0.036, height * 0.052, upperH, 10, trunkMat, true, true);
+  upperTrunk.position.set(-height * 0.014, lowerH + upperH * 0.45, 0.01);
+  upperTrunk.rotation.z = -0.05;
+  swayGroup.add(upperTrunk);
+
+  const trunkTopY = lowerH + upperH * 0.88;
+
+  // 3 chạc nhánh nâng tán lá bất đối xứng tự nhiên
+  const branchSpecs: Array<[number, number, number, number]> = [
+    [-height * 0.1, trunkTopY - height * 0.04, 0.05, 0.56],
+    [height * 0.11, trunkTopY - height * 0.02, -0.04, -0.52],
+    [0.02, trunkTopY, -height * 0.08, 0.14],
+  ];
+  for (const [bx, by, bz, rz] of branchSpecs) {
+    const branch = t.makeCyl(height * 0.016, height * 0.032, height * 0.21, 8, trunkMat, true, true);
+    branch.position.set(bx, by, bz);
+    branch.rotation.z = rz;
+    swayGroup.add(branch);
   }
 
   const baseColor = new THREE.Color(leafHex);
-  if (isNight) baseColor.multiplyScalar(0.42);
-  const crownMatCore = t.trackMat(new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.84, flatShading: true }));
+  if (isNight) baseColor.multiplyScalar(0.45);
+  const foliageHexStr = `#${baseColor.getHexString()}`;
+  const foliageTex = getFoliageTexture(foliageHexStr, isNight, maxAnisotropy);
+
+  const crownMatCore = t.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: foliageTex ? 0xffffff : baseColor,
+      map: foliageTex ?? null,
+      roughness: 0.82,
+      metalness: 0.01,
+    }),
+  );
   const crownMatSun = t.trackMat(
     new THREE.MeshStandardMaterial({
-      color: baseColor.clone().multiplyScalar(1.26),
-      roughness: 0.76,
-      flatShading: true,
+      color: foliageTex ? 0xd9f99d : baseColor.clone().multiplyScalar(1.25),
+      map: foliageTex ?? null,
+      roughness: 0.74,
+      metalness: 0.01,
     }),
   );
   const crownMatShade = t.trackMat(
     new THREE.MeshStandardMaterial({
-      color: baseColor.clone().multiplyScalar(0.68),
-      roughness: 0.92,
-      flatShading: true,
+      color: foliageTex ? 0x86a88e : baseColor.clone().multiplyScalar(0.66),
+      map: foliageTex ?? null,
+      roughness: 0.9,
+      metalness: 0.01,
     }),
   );
 
-  const r = height * 0.27;
-  const cy = baseY + trunkH + r * 0.58;
-  const clusters: Array<[number, number, number, number, THREE.Material]> = [
-    [0, cy + r * 0.22, 0, r * 0.92, crownMatCore],
-    [-r * 0.65, cy - r * 0.08, r * 0.26, r * 0.72, crownMatShade],
-    [r * 0.64, cy - r * 0.06, -r * 0.22, r * 0.74, crownMatShade],
-    [0.08 * r, cy + r * 0.62, r * 0.2, r * 0.66, crownMatSun],
-    [-r * 0.42, cy + r * 0.36, -r * 0.34, r * 0.62, crownMatSun],
-    [r * 0.38, cy + r * 0.28, r * 0.42, r * 0.58, crownMatCore],
-    [0, cy - r * 0.26, -r * 0.45, r * 0.56, crownMatShade],
+  const crownGroup = new THREE.Group();
+  const r = height * 0.28;
+  crownGroup.position.set(0, trunkTopY + r * 0.35, 0);
+  swayGroup.add(crownGroup);
+
+  const clusters: Array<[number, number, number, number, number, number, THREE.Material]> = [
+    [0, r * 0.24, 0, r * 0.96, 1.12, 0.84, crownMatCore],
+    [-r * 0.68, -r * 0.1, r * 0.24, r * 0.74, 1.15, 0.8, crownMatShade],
+    [r * 0.66, -r * 0.08, -r * 0.22, r * 0.76, 1.14, 0.82, crownMatShade],
+    [0.08 * r, r * 0.66, r * 0.2, r * 0.68, 1.08, 0.82, crownMatSun],
+    [-r * 0.46, r * 0.38, -r * 0.32, r * 0.64, 1.06, 0.84, crownMatSun],
+    [r * 0.42, r * 0.3, r * 0.4, r * 0.6, 1.08, 0.85, crownMatCore],
+    [0, -r * 0.24, -r * 0.46, r * 0.58, 1.12, 0.78, crownMatShade],
+    [-r * 0.28, r * 0.52, r * 0.38, r * 0.5, 1.05, 0.82, crownMatSun],
   ];
-  for (const [px, py, pz, pr, mat] of clusters) {
-    const cl = t.makeIcosa(pr, 1, mat, true, true);
+  for (const [px, py, pz, pr, sx, sy, mat] of clusters) {
+    const cl = t.makeIcosa(pr, 2, mat, true, true);
     cl.position.set(px, py, pz);
-    cl.scale.set(1.08, 0.88, 1.02);
-    g.add(cl);
+    cl.scale.set(sx, sy, 1.02);
+    crownGroup.add(cl);
   }
 
   if (isBlossom) {
     const flMat = t.trackMat(
       new THREE.MeshStandardMaterial({
         color: isNight ? 0x991b1b : 0xef4444,
-        roughness: 0.68,
+        roughness: 0.66,
         emissive: isNight ? 0x3b0808 : 0x2a0505,
-        flatShading: true,
       }),
     );
     const blossomOffsets: Array<[number, number, number]> = [
-      [-r * 0.42, cy + r * 0.48, r * 0.54],
-      [r * 0.44, cy + r * 0.35, r * 0.5],
-      [0, cy + r * 0.78, r * 0.32],
-      [-r * 0.58, cy + r * 0.08, r * 0.52],
-      [r * 0.22, cy + r * 0.58, -r * 0.32],
+      [-r * 0.42, r * 0.52, r * 0.54],
+      [r * 0.44, r * 0.38, r * 0.5],
+      [0, r * 0.8, r * 0.32],
+      [-r * 0.58, r * 0.12, r * 0.52],
+      [r * 0.22, r * 0.6, -r * 0.32],
     ];
     for (const [bx, by, bz] of blossomOffsets) {
-      const fl = t.makeIcosa(r * 0.29, 0, flMat, false, false);
+      const fl = t.makeSphere(r * 0.26, 8, 6, flMat, false, false);
       fl.position.set(bx, by, bz);
-      g.add(fl);
+      crownGroup.add(fl);
     }
   }
+
+  // Đung đưa tự nhiên theo nhịp gió nếu có danh sách animables
+  if (animables) {
+    animables.push({
+      update: (timeSec) => {
+        const gust = Math.sin(timeSec * 1.45 + windPhase) * 0.032 + Math.sin(timeSec * 3.1 + windPhase * 1.7) * 0.011;
+        swayGroup.rotation.z = gust;
+        crownGroup.rotation.z = gust * 0.9;
+        crownGroup.rotation.x = Math.cos(timeSec * 1.85 + windPhase) * 0.018;
+      },
+    });
+  }
+
   return g;
+}
+
+/** Dựng cây dừa biển 3D thân cong mềm mại có đốt thân, chùm dừa và 8 tàu lá vươn cong đung đưa theo gió biển */
+function buildPalmTree3D(
+  t: Tracker,
+  height: number,
+  leanDir: number,
+  isNight: boolean,
+  animables: SceneAnimable[],
+  windPhase: number,
+  maxAnisotropy = 4,
+): THREE.Group {
+  const g = new THREE.Group();
+  const barkTex = getBarkTexture(isNight, maxAnisotropy);
+  const trunkMat = t.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: isNight ? 0x7a6552 : 0xc7a37e,
+      map: barkTex ?? null,
+      roughness: 0.9,
+    }),
+  );
+
+  // Thân dừa uốn cong tự nhiên bằng TubeGeometry dọc đường cong CatmullRomCurve3
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(leanDir * height * 0.07, height * 0.34, 0.06),
+    new THREE.Vector3(leanDir * height * 0.17, height * 0.68, 0.02),
+    new THREE.Vector3(leanDir * height * 0.24, height * 0.96, -0.04),
+  ]);
+  const trunkGeo = t.trackGeo(new THREE.TubeGeometry(curve, 14, height * 0.038, 8, false));
+  const trunkMesh = new THREE.Mesh(trunkGeo, trunkMat);
+  trunkMesh.castShadow = true;
+  trunkMesh.receiveShadow = true;
+  g.add(trunkMesh);
+
+  // Phần gốc rễ dừa phình nhẹ bám cát
+  const rootBase = t.makeCyl(height * 0.048, height * 0.085, height * 0.1, 8, trunkMat, true, true);
+  rootBase.position.y = height * 0.05;
+  g.add(rootBase);
+
+  // Ngọn dừa & chùm quả dừa + 8 tàu lá rủ cong
+  const crown = new THREE.Group();
+  crown.position.copy(curve.getPoint(1));
+  g.add(crown);
+
+  const cocoMat = t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x3f2a15 : 0x713f12, roughness: 0.78 }));
+  for (let ci = 0; ci < 3; ci += 1) {
+    const ang = (ci / 3) * Math.PI * 2;
+    const coco = t.makeSphere(height * 0.038, 8, 6, cocoMat, true, false);
+    coco.position.set(Math.cos(ang) * height * 0.048, -height * 0.04, Math.sin(ang) * height * 0.048);
+    crown.add(coco);
+  }
+
+  const frondMatA = t.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: isNight ? 0x114526 : 0x16a34a,
+      roughness: 0.68,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const frondMatB = t.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: isNight ? 0x185c32 : 0x22c55e,
+      roughness: 0.62,
+      side: THREE.DoubleSide,
+    }),
+  );
+
+  const fronds: Array<{ group: THREE.Group; baseRotZ: number; idx: number }> = [];
+  const frondCount = 8;
+  for (let i = 0; i < frondCount; i += 1) {
+    const yaw = (i / frondCount) * Math.PI * 2 + 0.25;
+    const frondPivot = new THREE.Group();
+    frondPivot.rotation.y = yaw;
+    const pitchBase = i % 2 === 0 ? 0.14 : -0.1;
+    frondPivot.rotation.z = pitchBase;
+
+    const frondLen = height * (i % 2 === 0 ? 0.44 : 0.36);
+    const frondCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(frondLen * 0.45, frondLen * 0.18, 0),
+      new THREE.Vector3(frondLen * 0.82, -frondLen * 0.02, 0),
+      new THREE.Vector3(frondLen, -frondLen * 0.34, 0),
+    ]);
+    const spineGeo = t.trackGeo(new THREE.TubeGeometry(frondCurve, 8, height * 0.009, 5, false));
+    frondPivot.add(new THREE.Mesh(spineGeo, frondMatA));
+
+    // Các lá chét xòe dọc theo sống lá tạo hình tàu dừa nhận diện ngay lập tức
+    for (let seg = 1; seg <= 6; seg += 1) {
+      const u = seg / 6.5;
+      const pt = frondCurve.getPoint(u);
+      const leafW = frondLen * 0.22 * Math.sin(u * Math.PI);
+      const blade = t.makeBox(frondLen * 0.16, 0.015, Math.max(0.08, leafW * 2.1), seg % 2 === 0 ? frondMatA : frondMatB, false, false);
+      blade.position.copy(pt);
+      blade.rotation.z = -u * 0.72;
+      frondPivot.add(blade);
+    }
+
+    crown.add(frondPivot);
+    fronds.push({ group: frondPivot, baseRotZ: pitchBase, idx: i });
+  }
+
+  animables.push({
+    update: (timeSec) => {
+      const seaBreeze = Math.sin(timeSec * 1.9 + windPhase) * 0.065 + Math.sin(timeSec * 3.7 + windPhase) * 0.022;
+      crown.rotation.z = seaBreeze;
+      for (const f of fronds) {
+        f.group.rotation.z = f.baseRotZ + Math.sin(timeSec * 2.4 + windPhase + f.idx * 0.7) * 0.08;
+      }
+    },
+  });
+
+  return g;
+}
+
+/** Thêm các dải luồng gió 3D bán trong suốt uốn lượn bay ngang khung cảnh để người xem nhìn thấy rõ chuyển động của gió */
+function addWindRibbons3D(
+  t: Tracker,
+  bgGroup: THREE.Group,
+  animables: SceneAnimable[],
+  timeOfDay: TimeOfDay,
+  seed: number,
+  count = 5,
+): void {
+  const rng = createPrng(hashStringToSeed(`wind-ribbons:${seed}`));
+  const isNight = timeOfDay === 'night';
+  const isSunset = timeOfDay === 'sunset';
+  const ribbonColor = isNight ? 0xbae6fd : isSunset ? 0xfef3c7 : 0xf8fafc;
+
+  const ribbonSpecs: Array<{
+    mesh: THREE.Mesh;
+    baseY: number;
+    baseZ: number;
+    speed: number;
+    offset: number;
+    phase: number;
+  }> = [];
+
+  for (let i = 0; i < count; i += 1) {
+    const len = rng.range(2.8, 4.8);
+    const amp = rng.range(0.14, 0.28);
+    const pts = [
+      new THREE.Vector3(-len * 0.5, 0, 0),
+      new THREE.Vector3(-len * 0.2, amp, 0.08),
+      new THREE.Vector3(len * 0.15, -amp * 0.85, -0.06),
+      new THREE.Vector3(len * 0.42, amp * 0.5, 0.04),
+      new THREE.Vector3(len * 0.5, amp * 0.95, 0),
+    ];
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const geo = t.trackGeo(new THREE.TubeGeometry(curve, 18, 0.026, 6, false));
+    const mat = t.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: ribbonColor,
+        transparent: true,
+        opacity: isNight ? 0.24 : 0.38,
+        depthWrite: false,
+      }),
+    );
+    const mesh = new THREE.Mesh(geo, mat);
+    const baseY = rng.range(1.1, 3.6);
+    const baseZ = rng.range(-12, -2.5);
+    mesh.position.set(0, baseY, baseZ);
+    bgGroup.add(mesh);
+    ribbonSpecs.push({
+      mesh,
+      baseY,
+      baseZ,
+      speed: rng.range(2.4, 4.0),
+      offset: rng.range(0, 22),
+      phase: rng.range(0, Math.PI * 2),
+    });
+  }
+
+  animables.push({
+    update: (timeSec) => {
+      for (const r of ribbonSpecs) {
+        const span = 22;
+        const x = ((timeSec * r.speed + r.offset) % span) - span * 0.5;
+        const edgeFade = Math.sin(((x + span * 0.5) / span) * Math.PI);
+        r.mesh.position.x = x;
+        r.mesh.position.y = r.baseY + Math.sin(timeSec * 2.1 + r.phase) * 0.18;
+        r.mesh.scale.set(0.75 + 0.35 * edgeFade, 0.8 + 0.25 * edgeFade, 1);
+        const mat = r.mesh.material as THREE.MeshBasicMaterial;
+        mat.opacity = (isNight ? 0.26 : 0.42) * Math.max(0, edgeFade);
+      }
+    },
+  });
+}
+
+/** Dựng dãy đồi núi mềm mại nhiều lớp chiều sâu thay cho các hình nón 7 cạnh cứng nhắc */
+function buildRollingHills3D(
+  t: Tracker,
+  bgGroup: THREE.Group,
+  timeOfDay: TimeOfDay,
+  farColorOverride?: number,
+  nearColorOverride?: number,
+): void {
+  const isNight = timeOfDay === 'night';
+  const isSunset = timeOfDay === 'sunset';
+  const farHex = farColorOverride ?? (isNight ? 0x15223b : isSunset ? 0x7c3a4c : 0x5682a3);
+  const nearHex = nearColorOverride ?? (isNight ? 0x16302a : isSunset ? 0x8a4b26 : 0x3b7a52);
+
+  const farMat = t.trackMat(new THREE.MeshStandardMaterial({ color: farHex, roughness: 0.96, metalness: 0.01 }));
+  const nearMat = t.trackMat(new THREE.MeshStandardMaterial({ color: nearHex, roughness: 0.92, metalness: 0.01 }));
+
+  const hills: Array<[number, number, number, number, number, boolean]> = [
+    [-22, -46, 20, 10.5, 13, false],
+    [-4, -52, 26, 13.5, 16, false],
+    [19, -46, 22, 11.5, 14, false],
+    [-16, -33, 15, 6.2, 11, true],
+    [3, -36, 18, 7.0, 12, true],
+    [17, -32, 16, 6.6, 11, true],
+  ];
+  for (const [hx, hz, rx, ry, rz, isNear] of hills) {
+    const hill = t.makeSphere(1, 18, 12, isNear ? nearMat : farMat, false, false);
+    hill.scale.set(rx, ry, rz);
+    hill.position.set(hx, -0.4, hz);
+    bgGroup.add(hill);
+  }
+}
+
+/** Dựng toàn bộ khung cảnh bờ biển & đại dương 3D sống động: sóng nước chuyển động, bọt sóng vỗ bờ cát vàng, hàng dừa đung đưa, thuyền buồm, hải âu và luồng gió biển */
+function buildOceanBeach3D(
+  t: Tracker,
+  bgGroup: THREE.Group,
+  animables: SceneAnimable[],
+  timeOfDay: TimeOfDay,
+  seed: number,
+  maxAnisotropy: number,
+  enableShadows: boolean,
+): void {
+  const isNight = timeOfDay === 'night';
+  const isSunset = timeOfDay === 'sunset';
+
+  addSkyDome(t, bgGroup, timeOfDay, seed, maxAnisotropy);
+  addSkyCelestials(t, bgGroup, timeOfDay);
+
+  addStandardLightRig(bgGroup, {
+    skyHex: isNight ? 0x1d4ed8 : isSunset ? 0xfdba74 : 0x93c5fd,
+    groundHex: isNight ? 0x0f2942 : isSunset ? 0xb45309 : 0xe5c185,
+    hemiIntensity: isNight ? 0.42 : 0.72,
+    keyHex: isNight ? 0x93c5fd : isSunset ? 0xff9b4a : 0xfff7dc,
+    keyIntensity: isNight ? 0.62 : 1.85,
+    keyPos: [-7, 12, 8],
+    enableShadows,
+  });
+
+  // 1. Bãi cát vàng tiền cảnh nơi nhân vật đứng (z = -6..+14)
+  const sandTex = getBeachSandTexture(timeOfDay, maxAnisotropy);
+  const sandMat = t.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: sandTex ?? null,
+      roughness: 0.9,
+      metalness: 0.02,
+    }),
+  );
+  const beach = t.makeBox(80, 0.35, 22, sandMat, false, true);
+  beach.position.set(0, -0.17, 4.8);
+  bgGroup.add(beach);
+
+  // Dải cát ướt bóng nhẹ dọc mép sóng (z = -6.5..-4.8)
+  const wetSandMat = t.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: isNight ? 0x292524 : isSunset ? 0x9a5b2c : 0xc29860,
+      roughness: 0.38,
+      metalness: 0.08,
+    }),
+  );
+  const wetStrip = t.makeBox(80, 0.14, 3.2, wetSandMat, false, true);
+  wetStrip.position.set(0, -0.06, -5.8);
+  bgGroup.add(wetStrip);
+
+  // 2. Mặt biển 3D có lưới đỉnh nhấp nhô theo sóng thật (28×14 đỉnh, nhẹ & mượt cho GTX 1650)
+  const oceanTex = getOceanWaterTexture(timeOfDay, maxAnisotropy);
+  const oceanGeo = t.trackGeo(new THREE.PlaneGeometry(140, 66, 28, 14));
+  oceanGeo.rotateX(-Math.PI / 2);
+  const oceanPos = oceanGeo.attributes.position as THREE.BufferAttribute;
+  const baseOceanY = new Float32Array(oceanPos.count);
+  for (let i = 0; i < oceanPos.count; i += 1) {
+    baseOceanY[i] = oceanPos.getY(i);
+  }
+  const oceanMat = t.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: oceanTex ?? null,
+      roughness: 0.24,
+      metalness: 0.18,
+    }),
+  );
+  const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
+  oceanMesh.position.set(0, -0.05, -39);
+  oceanMesh.receiveShadow = true;
+  bgGroup.add(oceanMesh);
+
+  // 3. Ba dải bọt sóng trắng vỗ lên bờ cát nhịp nhàng
+  const foamStrips: Array<{ mesh: THREE.Mesh; baseZ: number; phase: number }> = [];
+  for (let fi = 0; fi < 3; fi += 1) {
+    const foamMat = t.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: isNight ? 0xbae6fd : isSunset ? 0xffedd5 : 0xf8fafc,
+        transparent: true,
+        opacity: 0.72 - fi * 0.16,
+        depthWrite: false,
+      }),
+    );
+    const foam = new THREE.Mesh(t.trackGeo(new THREE.PlaneGeometry(44, 0.55 + fi * 0.18)), foamMat);
+    foam.rotation.x = -Math.PI / 2;
+    const baseZ = -6.2 - fi * 1.45;
+    foam.position.set(0, 0.03 + fi * 0.005, baseZ);
+    bgGroup.add(foam);
+    foamStrips.push({ mesh: foam, baseZ, phase: fi * 1.6 });
+  }
+
+  // 4. Vệt nắng/trăng lấp lánh trải dài trên mặt biển
+  const shimmerMat = t.trackMat(
+    new THREE.MeshBasicMaterial({
+      color: isNight ? 0xe0f2fe : isSunset ? 0xfde047 : 0xfef9c3,
+      transparent: true,
+      opacity: isNight ? 0.28 : isSunset ? 0.52 : 0.36,
+      depthWrite: false,
+    }),
+  );
+  const shimmer = new THREE.Mesh(t.trackGeo(new THREE.PlaneGeometry(5.5, 42)), shimmerMat);
+  shimmer.rotation.x = -Math.PI / 2;
+  shimmer.position.set(2.4, 0.08, -32);
+  bgGroup.add(shimmer);
+
+  // 5. Đảo xa mờ sương phía đường chân trời
+  const islandMat = t.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: isNight ? 0x0f1f38 : isSunset ? 0x6b3a4a : 0x3b7a8c,
+      roughness: 0.95,
+    }),
+  );
+  for (const [ix, iz, rx, ry, rz] of [
+    [-16, -48, 12, 3.8, 6],
+    [15, -54, 15, 4.6, 7],
+  ] as const) {
+    const isl = t.makeSphere(1, 14, 10, islandMat, false, false);
+    isl.scale.set(rx, ry, rz);
+    isl.position.set(ix, -0.3, iz);
+    bgGroup.add(isl);
+  }
+
+  // 6. Thuyền buồm gỗ bồng bềnh ngoài khơi
+  const boat = new THREE.Group();
+  boat.position.set(-2.6, 0.04, -18.5);
+  const hullMat = t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x451a03 : 0x92400e, roughness: 0.72 }));
+  const stripeMat = t.trackMat(new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.6 }));
+  const sailMat = t.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: isNight ? 0xcbd5e1 : 0xfffbeb,
+      roughness: 0.62,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const hull = t.makeBox(2.2, 0.46, 0.85, hullMat, true, true);
+  hull.position.y = 0.24;
+  boat.add(hull);
+  const stripe = t.makeBox(2.24, 0.12, 0.88, stripeMat, false, false);
+  stripe.position.y = 0.42;
+  boat.add(stripe);
+  const mast = t.makeCyl(0.035, 0.045, 2.5, 8, hullMat);
+  mast.position.set(0.05, 1.55, 0);
+  boat.add(mast);
+  const sailGeo = t.trackGeo(new THREE.ConeGeometry(0.95, 2.05, 3));
+  const sail = new THREE.Mesh(sailGeo, sailMat);
+  sail.position.set(0.28, 1.65, 0);
+  sail.scale.set(1.0, 1.0, 0.22);
+  sail.rotation.y = Math.PI * 0.14;
+  boat.add(sail);
+  bgGroup.add(boat);
+
+  // 7. Hàng dừa biển đung đưa hai bên khung hình + đá cuội ven bờ
+  const palms: Array<[number, number, number, number, number]> = [
+    [-3.15, -4.4, 4.6, 1, 0.3],
+    [3.25, -4.9, 4.9, -1, 1.9],
+    [-4.9, -6.2, 4.2, 0.8, 3.2],
+    [5.1, -6.6, 4.4, -0.8, 4.5],
+  ];
+  for (const [px, pz, ph, lean, wPhase] of palms) {
+    const palm = buildPalmTree3D(t, ph, lean, isNight, animables, wPhase, maxAnisotropy);
+    palm.position.set(px, 0, pz);
+    bgGroup.add(palm);
+  }
+
+  const rockMat = t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x334155 : 0x64748b, roughness: 0.88 }));
+  for (const [rx, rz, rs] of [
+    [-2.5, -3.5, 0.42],
+    [2.7, -4.1, 0.52],
+    [3.5, -5.2, 0.36],
+  ] as const) {
+    const rock = t.makeSphere(rs, 10, 8, rockMat, true, true);
+    rock.scale.set(1.35, 0.56, 1.05);
+    rock.position.set(rx, rs * 0.24, rz);
+    bgGroup.add(rock);
+  }
+
+  // 8. Đàn hải âu chao liệng trên biển + luồng gió biển thổi ngang
+  const gullMat = t.trackMat(new THREE.MeshBasicMaterial({ color: isNight ? 0xcbd5e1 : 0xffffff, side: THREE.DoubleSide }));
+  const gulls: Array<{ group: THREE.Group; wL: THREE.Mesh; wR: THREE.Mesh; baseY: number; baseZ: number; phase: number }> = [];
+  for (let gi = 0; gi < 4; gi += 1) {
+    const gg = new THREE.Group();
+    const wL = t.makeBox(0.36, 0.025, 0.1, gullMat, false, false);
+    wL.position.x = -0.18;
+    const wR = t.makeBox(0.36, 0.025, 0.1, gullMat, false, false);
+    wR.position.x = 0.18;
+    gg.add(wL, wR);
+    const baseY = 3.2 + gi * 0.52;
+    const baseZ = -14 - gi * 3.5;
+    gg.position.set(-4 + gi * 2.4, baseY, baseZ);
+    bgGroup.add(gg);
+    gulls.push({ group: gg, wL, wR, baseY, baseZ, phase: gi * 1.4 });
+  }
+
+  addWindRibbons3D(t, bgGroup, animables, timeOfDay, seed + 77, 5);
+
+  // Hoạt ảnh sóng biển, bọt vỗ bờ, thuyền bồng bềnh và hải âu hoàn toàn tất định theo timeSec
+  animables.push({
+    update: (timeSec) => {
+      for (let i = 0; i < oceanPos.count; i += 1) {
+        const vx = oceanPos.getX(i);
+        const vz = oceanPos.getZ(i);
+        const wave =
+          Math.sin(vz * 0.42 + timeSec * 2.2) * 0.14 +
+          Math.cos(vx * 0.18 + timeSec * 1.45) * 0.08;
+        oceanPos.setY(i, baseOceanY[i]! + wave);
+      }
+      oceanPos.needsUpdate = true;
+
+      if (oceanTex) {
+        oceanTex.offset.x = (timeSec * 0.04) % 1;
+        oceanTex.offset.y = (timeSec * 0.07) % 1;
+      }
+
+      for (const f of foamStrips) {
+        const surge = Math.sin(timeSec * 2.0 + f.phase);
+        f.mesh.position.z = f.baseZ + surge * 0.65;
+        const fm = f.mesh.material as THREE.MeshBasicMaterial;
+        fm.opacity = 0.25 + 0.48 * (0.5 + 0.5 * surge);
+      }
+
+      boat.position.y = 0.06 + Math.sin(timeSec * 1.9) * 0.12;
+      boat.rotation.z = Math.sin(timeSec * 1.6 + 0.5) * 0.085;
+      boat.rotation.x = Math.cos(timeSec * 1.3) * 0.04;
+      boat.position.x = -2.6 + Math.sin(timeSec * 0.28) * 1.1;
+
+      shimmer.position.x = 2.4 + Math.sin(timeSec * 1.3) * 0.28;
+
+      for (const gItem of gulls) {
+        const span = 18;
+        gItem.group.position.x = ((timeSec * 1.35 + gItem.phase * 3.2) % span) - span * 0.5;
+        gItem.group.position.y = gItem.baseY + Math.sin(timeSec * 2.2 + gItem.phase) * 0.24;
+        const flap = Math.sin(timeSec * 7.2 + gItem.phase) * 0.46;
+        gItem.wL.rotation.z = flap;
+        gItem.wR.rotation.z = -flap;
+      }
+    },
+  });
 }
 
 /** Dựng chậu cây cảnh trong nhà (trầu bà / dừa cảnh) nhiều lá xòe 3D */
@@ -911,31 +1434,51 @@ function addForegroundParallaxFrame(
   const isSunset = timeOfDay === 'sunset';
 
   if (!isIndoor) {
-    // Tán lá tiền cảnh nhô nhẹ ở hai góc trên mép khung (đung đưa nhẹ theo gió)
-    const leafHex = isNight ? 0x0b261b : isSunset ? 0x1c3d22 : 0x165b33;
-    const leafMat = t.trackMat(
+    // Cành lá tiền cảnh hữu cơ có thân gỗ và cụm lá sáng-tối đung đưa mềm mại ở hai góc trên mép khung
+    const stemMat = t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x2a1a10 : 0x4f3018, roughness: 0.9 }));
+    const leafDarkMat = t.trackMat(
       new THREE.MeshStandardMaterial({
-        color: leafHex,
-        roughness: 0.88,
+        color: isNight ? 0x0b261b : isSunset ? 0x1c3d22 : 0x14532d,
+        roughness: 0.84,
+      }),
+    );
+    const leafLitMat = t.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: isNight ? 0x14402d : isSunset ? 0x2f5e2e : 0x22864a,
+        roughness: 0.76,
       }),
     );
     const branchLeft = new THREE.Group();
-    branchLeft.position.set(-2.35, 3.18, 2.35);
+    branchLeft.position.set(-2.35, 3.22, 2.35);
     const branchRight = new THREE.Group();
-    branchRight.position.set(2.38, 3.25, 2.45);
+    branchRight.position.set(2.38, 3.28, 2.45);
 
-    const clusters: Array<[number, number, number, number]> = [
-      [0, 0, 0, 0.42],
-      [0.32, -0.14, 0.08, 0.32],
-      [0.54, -0.06, -0.05, 0.25],
-      [0.18, -0.32, 0.1, 0.24],
+    const stemL = t.makeCyl(0.022, 0.045, 0.78, 6, stemMat, false, false);
+    stemL.position.set(0.28, -0.06, 0);
+    stemL.rotation.z = -1.25;
+    branchLeft.add(stemL);
+
+    const stemR = t.makeCyl(0.022, 0.045, 0.78, 6, stemMat, false, false);
+    stemR.position.set(-0.28, -0.06, 0);
+    stemR.rotation.z = 1.25;
+    branchRight.add(stemR);
+
+    const clusters: Array<[number, number, number, number, boolean]> = [
+      [0.02, 0.02, 0, 0.36, false],
+      [0.28, -0.1, 0.08, 0.28, true],
+      [0.52, -0.04, -0.04, 0.22, true],
+      [0.16, -0.26, 0.1, 0.22, false],
+      [0.4, -0.2, 0.06, 0.18, true],
     ];
-    for (const [cx, cy, cz, r] of clusters) {
-      const lfL = t.makeIcosa(r, 1, leafMat, false, false);
+    for (const [cx, cy, cz, r, isLit] of clusters) {
+      const mat = isLit ? leafLitMat : leafDarkMat;
+      const lfL = t.makeSphere(r, 10, 8, mat, false, false);
+      lfL.scale.set(1.22, 0.76, 0.88);
       lfL.position.set(cx, cy, cz);
       branchLeft.add(lfL);
 
-      const lfR = t.makeIcosa(r * 0.92, 1, leafMat, false, false);
+      const lfR = t.makeSphere(r * 0.92, 10, 8, mat, false, false);
+      lfR.scale.set(1.22, 0.76, 0.88);
       lfR.position.set(-cx, cy, cz);
       branchRight.add(lfR);
     }
@@ -943,8 +1486,8 @@ function addForegroundParallaxFrame(
     fgGroup.add(branchLeft, branchRight);
     animables.push({
       update: (timeSec) => {
-        branchLeft.rotation.z = Math.sin(timeSec * 1.15) * 0.045;
-        branchRight.rotation.z = Math.cos(timeSec * 1.05 + 0.8) * 0.045;
+        branchLeft.rotation.z = Math.sin(timeSec * 1.45) * 0.055;
+        branchRight.rotation.z = Math.cos(timeSec * 1.35 + 0.8) * 0.055;
       },
     });
   } else if (
@@ -1234,69 +1777,82 @@ export function buildThreeScene(opts: BuildThreeSceneOptions): BuiltThreeScene {
     } else {
       isIndoor = false;
       fogNear = 24;
-      fogFar = 72;
-      addSkyDome(t, bgGroup, timeOfDay, seed, maxAnisotropy);
-      addSkyCelestials(t, bgGroup, timeOfDay);
-      addStandardLightRig(bgGroup, {
-        skyHex: skyTop,
-        groundHex: floorCol,
-        hemiIntensity: isNight ? 0.4 : 0.68,
-        keyHex: isSunset ? 0xffa654 : 0xfff3d6,
-        keyIntensity: isNight ? 0.55 : 1.65,
-        keyPos: [-6, 11, 6],
-        enableShadows,
-      });
-      const ground = t.makeBox(
-        130,
-        0.2,
-        130,
-        t.trackMat(new THREE.MeshStandardMaterial({ color: floorCol, roughness: 0.9 })),
-        false,
-        true,
-      );
-      ground.position.set(0, -0.1, -20);
-      bgGroup.add(ground);
+      fogFar = 78;
+      const natureTheme = detectNatureTheme(backgroundId, customBackground);
 
-      // Dải đồi/núi xa tạo lớp chiều sâu đường chân trời thực tế cho bối cảnh ngoại cảnh tùy biến
-      const ridgeMat = t.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: wallCol,
-          roughness: 0.95,
-          metalness: 0.02,
-        }),
-      );
-      for (const [rx, rz, rad, h] of [
-        [-11, -34, 12, 9],
-        [1, -38, 14, 11],
-        [13, -33, 11, 8.5],
-      ] as const) {
-        const ridge = new THREE.Mesh(t.trackGeo(new THREE.ConeGeometry(rad, h, 7)), ridgeMat);
-        ridge.position.set(rx, h * 0.42, rz);
-        bgGroup.add(ridge);
-      }
+      if (natureTheme.kind === 'ocean') {
+        buildOceanBeach3D(t, bgGroup, animables, timeOfDay, seed, maxAnisotropy, enableShadows);
+      } else {
+        addSkyDome(t, bgGroup, timeOfDay, seed, maxAnisotropy);
+        addSkyCelestials(t, bgGroup, timeOfDay);
+        addStandardLightRig(bgGroup, {
+          skyHex: skyTop,
+          groundHex: floorCol,
+          hemiIntensity: isNight ? 0.4 : 0.68,
+          keyHex: isSunset ? 0xffa654 : 0xfff3d6,
+          keyIntensity: isNight ? 0.55 : 1.72,
+          keyPos: [-6, 11, 6],
+          enableShadows,
+        });
+        const ground = t.makeBox(
+          130,
+          0.2,
+          130,
+          t.trackMat(new THREE.MeshStandardMaterial({ color: floorCol, roughness: 0.9 })),
+          false,
+          true,
+        );
+        ground.position.set(0, -0.1, -20);
+        bgGroup.add(ground);
 
-      for (const [tx, tz, th] of [
-        [-2.8, -5.5, 3.8],
-        [3.1, -7.2, 4.2],
-        [-4.2, -11.5, 4.7],
-        [4.5, -13, 4.5],
-      ] as const) {
-        const tree = buildTree3D(t, th, customBackground.style === 'nature' ? 0x16a34a : 0x15803d, isNight);
-        tree.position.set(tx, 0, tz);
-        bgGroup.add(tree);
-      }
+        // Dãy đồi núi uốn lượn mềm mại nhiều lớp chiều sâu thay cho hình nón góc cạnh
+        buildRollingHills3D(t, bgGroup, timeOfDay);
 
-      // Đá & mô đất nhỏ gần sân khấu giúp tiếp đất tự nhiên hơn
-      const rockMat = t.trackMat(new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.88 }));
-      for (const [rx, rz, rs] of [
-        [-2.2, -2.4, 0.34],
-        [2.5, -3.1, 0.42],
-        [-3.4, -4.6, 0.5],
-      ] as const) {
-        const rock = t.makeSphere(rs, 10, 8, rockMat, true, true);
-        rock.scale.set(1.3, 0.58, 1.0);
-        rock.position.set(rx, rs * 0.28, rz);
-        bgGroup.add(rock);
+        // Hàng cây xanh sống động đung đưa theo gió
+        const treeSpecs: Array<[number, number, number, number]> = [
+          [-2.9, -5.4, 3.9, 0.2],
+          [3.1, -7.0, 4.3, 1.5],
+          [-4.5, -11.2, 4.8, 2.7],
+          [4.6, -12.6, 4.6, 3.9],
+        ];
+        for (const [tx, tz, th, wPhase] of treeSpecs) {
+          const tree = buildTree3D(
+            t,
+            th,
+            customBackground.style === 'nature' ? 0x16a34a : 0x15803d,
+            isNight,
+            false,
+            false,
+            animables,
+            wPhase,
+            maxAnisotropy,
+          );
+          tree.position.set(tx, 0, tz);
+          bgGroup.add(tree);
+        }
+
+        // Bụi cỏ dại & đá tự nhiên ven sân khấu giúp tiếp đất hài hòa
+        const bushMat = t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x14532d : 0x22c55e, roughness: 0.86 }));
+        const rockMat = t.trackMat(new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.88 }));
+        for (const [rx, rz, rs] of [
+          [-2.2, -2.4, 0.34],
+          [2.5, -3.1, 0.42],
+          [-3.4, -4.6, 0.5],
+        ] as const) {
+          const rock = t.makeSphere(rs, 10, 8, rockMat, true, true);
+          rock.scale.set(1.3, 0.58, 1.0);
+          rock.position.set(rx, rs * 0.28, rz);
+          bgGroup.add(rock);
+
+          const tuft = t.makeSphere(rs * 0.72, 10, 8, bushMat, true, true);
+          tuft.scale.set(1.2, 0.72, 1.0);
+          tuft.position.set(rx + 0.32, rs * 0.35, rz - 0.14);
+          bgGroup.add(tuft);
+        }
+
+        if (natureTheme.hasStrongWind || customBackground.style === 'nature') {
+          addWindRibbons3D(t, bgGroup, animables, timeOfDay, seed + 31, 4);
+        }
       }
     }
 
@@ -2592,20 +3148,8 @@ export function buildThreeScene(opts: BuildThreeSceneOptions): BuiltThreeScene {
       ground.position.set(0, -0.1, -24);
       bgGroup.add(ground);
 
-      // Dãy núi xanh trùng điệp hai lớp tạo chiều sâu khí quyển
-      const mtnFarMat = t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x15223b : isSunset ? 0x7c2d3c : 0x4a7691, roughness: 0.95 }));
-      const mtnNearMat = t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x172b28 : isSunset ? 0x9a3412 : 0x3b6e4c, roughness: 0.94 }));
-      for (const [mx, mz, mr, mh, near] of [
-        [-22, -46, 18, 13.5, false],
-        [-2, -50, 22, 16, false],
-        [20, -45, 19, 14, false],
-        [-15, -34, 13, 8.5, true],
-        [14, -33, 14, 9.2, true],
-      ] as const) {
-        const cone = t.makeCyl(0.8, mr, mh, 7, near ? mtnNearMat : mtnFarMat, false, false);
-        cone.position.set(mx, mh * 0.44, mz);
-        bgGroup.add(cone);
-      }
+      // Dãy đồi núi mềm mại nhiều lớp chiều sâu khí quyển
+      buildRollingHills3D(t, bgGroup, timeOfDay);
 
       if (isRice) {
         const pathMat = t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x44403c : 0xa17347, roughness: 0.92 }));
@@ -2618,19 +3162,46 @@ export function buildThreeScene(opts: BuildThreeSceneOptions): BuiltThreeScene {
           strip.position.set(gx, 0.07, -18);
           bgGroup.add(strip);
         }
+
+        // Các luống bông lúa 3D ngả rạp nhịp nhàng tạo hiệu ứng sóng lúa gió thổi rõ nét
+        const stalkMat = t.trackMat(
+          new THREE.MeshStandardMaterial({
+            color: isNight ? 0x854d0e : isSunset ? 0xf59e0b : 0xfacc15,
+            roughness: 0.78,
+          }),
+        );
+        const riceRows: Array<{ mesh: THREE.Mesh; phase: number }> = [];
+        for (let rIdx = 0; rIdx < 8; rIdx += 1) {
+          const side = rIdx % 2 === 0 ? -1 : 1;
+          const rowZ = -3.8 - Math.floor(rIdx / 2) * 3.4;
+          const rowMesh = t.makeBox(5.2, 0.56, 0.28, stalkMat, false, true);
+          rowMesh.position.set(side * 4.2, 0.28, rowZ);
+          bgGroup.add(rowMesh);
+          riceRows.push({ mesh: rowMesh, phase: rIdx * 0.85 });
+        }
+        animables.push({
+          update: (timeSec) => {
+            for (const row of riceRows) {
+              row.mesh.rotation.z = Math.sin(timeSec * 2.3 + row.phase) * 0.14;
+            }
+          },
+        });
+        addWindRibbons3D(t, bgGroup, animables, timeOfDay, seed + 55, 4);
+
         // Cây rơm vàng đặc trưng đồng quê Việt Nam
         const hayMat = t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x713f12 : 0xeab308, roughness: 0.94 }));
         const hay = t.makeCyl(0.18, 1.05, 1.85, 10, hayMat, true, true);
         hay.position.set(-3.4, 0.92, -8.8);
         bgGroup.add(hay);
 
-        for (const [tx, tz] of [
-          [-4.8, -11.5],
-          [5.0, -13.5],
-          [-6.4, -20],
-          [6.2, -22],
-        ] as const) {
-          const tr = buildTree3D(t, 4.6, 0x15803d, isNight);
+        const riceTrees: Array<[number, number, number]> = [
+          [-4.8, -11.5, 0.4],
+          [5.0, -13.5, 1.7],
+          [-6.4, -20, 2.9],
+          [6.2, -22, 4.1],
+        ];
+        for (const [tx, tz, wp] of riceTrees) {
+          const tr = buildTree3D(t, 4.6, 0x15803d, isNight, false, false, animables, wp, maxAnisotropy);
           tr.position.set(tx, 0, tz);
           bgGroup.add(tr);
         }
@@ -2688,12 +3259,13 @@ export function buildThreeScene(opts: BuildThreeSceneOptions): BuiltThreeScene {
         }
         bgGroup.add(house);
 
-        for (const [tx, tz] of [
-          [-4.3, -5.2],
-          [4.4, -5.6],
-          [-5.6, -10.2],
-        ] as const) {
-          const tr = buildTree3D(t, 4.8, 0x16a34a, isNight);
+        const homeTrees: Array<[number, number, number]> = [
+          [-4.3, -5.2, 0.5],
+          [4.4, -5.6, 2.1],
+          [-5.6, -10.2, 3.4],
+        ];
+        for (const [tx, tz, wp] of homeTrees) {
+          const tr = buildTree3D(t, 4.8, 0x16a34a, isNight, false, false, animables, wp, maxAnisotropy);
           tr.position.set(tx, 0, tz);
           bgGroup.add(tr);
         }
@@ -2706,6 +3278,58 @@ export function buildThreeScene(opts: BuildThreeSceneOptions): BuiltThreeScene {
     // -----------------------------------------------------------------------
     case 'studio-board':
     default: {
+      const fallbackNature = backgroundId !== 'studio-board' ? detectNatureTheme(backgroundId) : null;
+      if (fallbackNature && fallbackNature.kind === 'ocean') {
+        isIndoor = false;
+        backgroundHex = isNight ? 0x061024 : isSunset ? 0xd96e32 : 0x38bdf8;
+        fogHex = isNight ? 0x0c1a36 : isSunset ? 0xef9c66 : 0xbbe6ff;
+        fogNear = 26;
+        fogFar = 82;
+        buildOceanBeach3D(t, bgGroup, animables, timeOfDay, seed, maxAnisotropy, enableShadows);
+        break;
+      }
+      if (fallbackNature && (fallbackNature.kind === 'forest' || fallbackNature.kind === 'meadow-wind')) {
+        isIndoor = false;
+        backgroundHex = isNight ? 0x061024 : isSunset ? 0xd96e32 : 0x4ba0f2;
+        fogHex = isNight ? 0x0c1a36 : isSunset ? 0xef9c66 : 0xaad6fc;
+        fogNear = 24;
+        fogFar = 78;
+        addSkyDome(t, bgGroup, timeOfDay, seed, maxAnisotropy);
+        addSkyCelestials(t, bgGroup, timeOfDay);
+        addStandardLightRig(bgGroup, {
+          skyHex: isNight ? 0x1e3a8a : isSunset ? 0xfdba74 : 0xcce9ff,
+          groundHex: 0x3f6212,
+          hemiIntensity: isNight ? 0.38 : 0.68,
+          keyHex: isSunset ? 0xffa654 : 0xfff5d6,
+          keyIntensity: isNight ? 0.55 : 1.75,
+          keyPos: [-7, 12, 7],
+          enableShadows,
+        });
+        const meadowGround = t.makeBox(
+          140,
+          0.2,
+          140,
+          t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x1a2e1a : 0x4d7c0f, roughness: 0.92 })),
+          false,
+          true,
+        );
+        meadowGround.position.set(0, -0.1, -22);
+        bgGroup.add(meadowGround);
+        buildRollingHills3D(t, bgGroup, timeOfDay);
+        for (const [tx, tz, th, wp] of [
+          [-3.1, -5.8, 4.2, 0.3],
+          [3.3, -6.8, 4.5, 1.8],
+          [-4.8, -11.5, 5.0, 3.1],
+          [4.9, -12.8, 4.7, 4.4],
+        ] as const) {
+          const tr = buildTree3D(t, th, 0x16a34a, isNight, false, false, animables, wp, maxAnisotropy);
+          tr.position.set(tx, 0, tz);
+          bgGroup.add(tr);
+        }
+        addWindRibbons3D(t, bgGroup, animables, timeOfDay, seed + 41, 5);
+        break;
+      }
+
       isIndoor = true;
       backgroundHex = isNight ? 0x050914 : isSunset ? 0x1a1230 : 0x0a1326;
       fogHex = backgroundHex;

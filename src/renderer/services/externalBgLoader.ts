@@ -2,8 +2,9 @@ import { Texture } from 'pixi.js';
 import type { Script } from '../../shared/schemas';
 
 /**
- * Tải toàn bộ ảnh nền ngoài (`shot.externalBackground.imagePath`) thành Pixi Texture
- * để dùng chung cho Preview và Export. Mọi lỗi tải từng ảnh được bỏ qua an toàn (fallback nền procedural).
+ * Tải toàn bộ ảnh tài nguyên tùy biến (ảnh nền ngoài `shot.externalBackground.imagePath`,
+ * ảnh bối cảnh tùy biến `customBackgrounds[].imagePath`, và ảnh vật thể tùy biến `customObjects[].imagePath`)
+ * thành Pixi Texture dùng chung cho Preview và Export. Mọi lỗi tải từng ảnh được bỏ qua an toàn.
  */
 export async function loadExternalBackgroundTextures(
   script: Script,
@@ -11,10 +12,24 @@ export async function loadExternalBackgroundTextures(
 ): Promise<Map<string, Texture>> {
   const result = new Map<string, Texture>(existingMap ?? []);
   const paths = new Set<string>();
-  for (const shot of script.shots) {
-    const p = shot.externalBackground?.imagePath?.trim();
+  const addPath = (raw?: string | null) => {
+    const p = raw?.trim();
     if (p && !result.has(p)) {
       paths.add(p);
+    }
+  };
+
+  for (const bg of script.customBackgrounds ?? []) {
+    addPath(bg.imagePath);
+  }
+  for (const obj of script.customObjects ?? []) {
+    addPath(obj.imagePath);
+  }
+  for (const shot of script.shots) {
+    addPath(shot.externalBackground?.imagePath);
+    addPath(shot.customBackground?.imagePath);
+    for (const prop of shot.props) {
+      addPath(prop.customObject?.imagePath);
     }
   }
 
@@ -25,14 +40,14 @@ export async function loadExternalBackgroundTextures(
         result.set(url, tex);
       }
     } catch {
-      // Nếu ảnh nền ngoài không tải được, composer tự fallback về bối cảnh đa lớp có sẵn
+      // Nếu ảnh không tải được, composer/props tự fallback về hình vector có sẵn
     }
   }
 
   return result;
 }
 
-function loadImageAsTexture(url: string): Promise<Texture | null> {
+export function loadImageAsTexture(url: string): Promise<Texture | null> {
   if (typeof Image === 'undefined') return Promise.resolve(null);
   return new Promise((resolve) => {
     const img = new Image();

@@ -39,6 +39,14 @@ export function buildWeatherFxLayer(params: WeatherFxRenderParams): Container | 
           .lineTo(x - len * 0.22, y + len)
           .stroke({ width: 2.4, color: 0xbae6fd, alpha: 0.56 });
       }
+      // Vệt gió lùa nhẹ đi cùng mưa
+      for (let wi = 0; wi < 4; wi += 1) {
+        const wx = ((w + 260 - ((tSec * (320 + wi * 45) + wi * 310) % (w + 420))) - 140);
+        const wy = 280 + wi * 310 + Math.sin(tSec * 3.1 + wi) * 18;
+        g.moveTo(wx, wy)
+          .quadraticCurveTo(wx - 85, wy + 22, wx - 175, wy + 44)
+          .stroke({ width: 3, color: 0xe0f2fe, alpha: 0.24, cap: 'round' });
+      }
       // Vòng nước nhỏ dưới mặt đất
       for (let s = 0; s < 10; s += 1) {
         const sx = rng.range(90, w - 90);
@@ -70,18 +78,50 @@ export function buildWeatherFxLayer(params: WeatherFxRenderParams): Container | 
     }
 
     case 'leaves': {
-      const leafColors = [0xf59e0b, 0xea580c, 0xd97706, 0x84cc16, 0xfbbf24];
+      // Các luồng gió trong suốt uốn xoáy giúp người xem nhìn thấy rõ chiều gió cuốn lá bay
+      for (let wi = 0; wi < 4; wi += 1) {
+        const span = w + 460;
+        const x0 = ((tSec * (220 + wi * 48) + wi * 340) % span) - 240;
+        const y0 = 260 + wi * 320 + Math.sin(tSec * 2.2 + wi * 1.3) * 24;
+        const fade = Math.sin(Math.max(0, Math.min(1, (x0 + 240) / span)) * Math.PI);
+        if (fade > 0.05) {
+          g.moveTo(x0, y0)
+            .bezierCurveTo(x0 + 80, y0 - 28, x0 + 160, y0 + 26, x0 + 245, y0 - 10)
+            .stroke({ width: 4.5, color: 0xf8fafc, alpha: 0.36 * fade, cap: 'round' });
+          g.arc(x0 + 238, y0 - 22, 13, Math.PI * 0.35, Math.PI * 1.65)
+            .stroke({ width: 3.4, color: 0xf8fafc, alpha: 0.3 * fade, cap: 'round' });
+        }
+      }
+
+      // Lá hình thoi nhọn 2 đầu có gân lá xoay nghiêng sống động theo gió
+      const leafColors = [0xf59e0b, 0xea580c, 0x22c55e, 0x84cc16, 0xfbbf24];
       for (let i = 0; i < 24; i += 1) {
         const baseX = rng.range(-80, w + 80);
         const baseY = rng.range(0, h);
-        const speedY = rng.range(110, 230);
-        const driftX = rng.range(70, 150);
+        const speedY = rng.range(105, 220);
+        const driftX = rng.range(110, 210);
         const phase = rng.range(0, Math.PI * 2);
         const color = leafColors[i % leafColors.length]!;
         const y = (baseY + tSec * speedY) % (h + 120) - 60;
-        const x = (baseX + tSec * driftX + Math.sin(tSec * 2.1 + phase) * 48) % (w + 180) - 90;
-        const rx = 12 + Math.sin(tSec * 3.5 + phase) * 5;
-        g.ellipse(x, y, Math.max(5, rx), 7).fill({ color, alpha: 0.85 });
+        const x = (baseX + tSec * driftX + Math.sin(tSec * 2.3 + phase) * 52) % (w + 180) - 90;
+        const angle = Math.sin(tSec * 3.1 + phase) * 0.95 + 0.35;
+        const len = rng.range(14, 22);
+        const wid = len * (0.38 + 0.14 * Math.abs(Math.cos(tSec * 3.8 + phase)));
+        const cosA = Math.cos(angle);
+        const sinA = Math.sin(angle);
+        const tipX = x + cosA * len;
+        const tipY = y + sinA * len;
+        const tailX = x - cosA * len;
+        const tailY = y - sinA * len;
+        const side1X = x - sinA * wid;
+        const side1Y = y + cosA * wid;
+        const side2X = x + sinA * wid;
+        const side2Y = y - cosA * wid;
+
+        g.poly([tailX, tailY, side1X, side1Y, tipX, tipY, side2X, side2Y])
+          .fill({ color, alpha: 0.9 })
+          .stroke({ width: 1.5, color: 0x1e293b, alpha: 0.45 });
+        g.moveTo(tailX, tailY).lineTo(tipX, tipY).stroke({ width: 1.4, color: 0xfef9c3, alpha: 0.65 });
       }
       break;
     }
