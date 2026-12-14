@@ -1254,10 +1254,14 @@ export function updateCharacterView(
   view: CharacterRigView,
   params: {
     pose: Pose;
+    prevPose?: Pose;
+    poseBlend?: number;
     emotion: Emotion;
     mouthShape: MouthShape;
     timeMs: number;
     isSpeaking: boolean;
+    isListening?: boolean;
+    listenerLookBias?: number;
     facing: 'left' | 'right';
     walkBlend?: number;
   },
@@ -1266,62 +1270,87 @@ export function updateCharacterView(
   const isWalking =
     params.walkBlend !== undefined || params.pose === 'walk-1' || params.pose === 'walk-2';
 
-  // Nếu có walkBlend liên tục từ composer, nội suy mượt 30fps giữa walk-1 và walk-2 thay vì nhảy bậc cứng
+  // Nội suy mượt 30fps cho cả bước đi (walkBlend) và chuyển đổi giữa các tư thế (prevPose -> pose)
   const basePose: PoseData =
     params.walkBlend !== undefined
       ? interpolatePose(POSES['walk-1'], POSES['walk-2'], params.walkBlend)
-      : POSES[params.pose];
+      : params.prevPose && params.poseBlend !== undefined && params.poseBlend < 1
+        ? interpolatePose(POSES[params.prevPose], POSES[params.pose], params.poseBlend)
+        : POSES[params.pose];
 
   const emoMod = getEmotionBodyMod(params.emotion);
-  const emphasis = params.isSpeaking ? Math.max(0.35, MOUTH_EMPHASIS[params.mouthShape]) : 0;
+  const emphasis = params.isSpeaking ? Math.max(0.32, MOUTH_EMPHASIS[params.mouthShape]) : 0;
   const speechDrive = emphasis * emoMod.gestureScale;
   const primaryWave = idle.talkGestureWave * speechDrive;
   const accentWave = idle.secondaryWave * speechDrive;
 
+  // Phản ứng tự nhiên khi lắng nghe (gật đầu đồng thuận dịu nhẹ + hơi thở chuyển trọng tâm thay vì đứng cứng đơ)
+  const timeSec = params.timeMs / 1000;
+  const seedPhase = ((view.character.seed * 73) % 628) / 100;
+  const listenerNod =
+    params.isListening && !params.isSpeaking && !isWalking
+      ? Math.max(0, Math.sin(timeSec * 1.45 + seedPhase) - 0.55) * 0.11 +
+        (params.listenerLookBias ?? 0) * 0.04
+      : 0;
+  const listenerWeightShift =
+    params.isListening && !params.isSpeaking && !isWalking
+      ? Math.sin(timeSec * 0.85 + seedPhase) * 0.016
+      : 0;
+
   // Nhịp gật đầu tinh tế theo ngữ điệu khi nói (khớp độ mở khẩu hình + sóng điều hòa)
   const headCadence = params.isSpeaking
-    ? (idle.talkGestureWave * 0.28 + idle.secondaryWave * 0.18) * emoMod.nodScale * emphasis
-    : idle.secondaryWave * 0.12;
+    ? (idle.talkGestureWave * 0.24 + idle.secondaryWave * 0.16) * emoMod.nodScale * emphasis
+    : idle.secondaryWave * 0.1 + listenerNod;
 
-  let torsoY = basePose.torsoY + idle.breatheY + (isWalking ? 0 : emoMod.torsoY) - emphasis * 1.8;
-  let torsoRot = basePose.torsoRot + (isWalking ? 0 : emoMod.torsoRot) + accentWave * 0.12;
+  let torsoY = basePose.torsoY + idle.breatheY + (isWalking ? 0 : emoMod.torsoY) - emphasis * 1.5;
+  let torsoRot =
+    basePose.torsoRot + (isWalking ? 0 : emoMod.torsoRot) + accentWave * 0.1 + listenerWeightShift;
   let headRot = basePose.headRot + emoMod.headRot + headCadence;
   let leftArmRot = basePose.leftArmRot;
   let rightArmRot = basePose.rightArmRot;
   let leftForearmRot = basePose.leftForearmRot;
   let rightForearmRot = basePose.rightForearmRot;
 
-  // Giữ chuẩn logic giải phẫu & ngữ điệu cho từng nhóm tư thế cụ thể
+  // Giữ chuẩn logic giải phẫu & ngữ điệu cho từng nhóm tư thế cụ thể (biên độ gọn, không vung tay cứng/loạn)
   if (isWalking) {
     // Đang bước/chạy: bảo toàn sải chân & đánh tay tự nhiên, thêm nhún nhịp bước nhẹ
     if (params.walkBlend !== undefined) {
-      torsoY += -Math.sin(params.walkBlend * Math.PI) * 5.5;
+      torsoY += -Math.sin(params.walkBlend * Math.PI) * 5.0;
     }
   } else if (params.pose === 'think') {
     // Chống cằm suy nghĩ: giữ chặt tay trái ở đúng cằm, chỉ rung rất nhẹ theo nhịp thở/gật đầu
-    leftArmRot += idle.breatheY * 0.006;
-    leftForearmRot -= idle.breatheY * 0.006;
-    rightArmRot += accentWave * 0.25;
+    leftArmRot += idle.breatheY * 0.005;
+    leftForearmRot -= idle.breatheY * 0.005;
+    rightArmRot += accentWave * 0.2;
   } else if (params.pose === 'point') {
     // Chỉ tay giải thích: giữ thẳng hướng chỉ, thêm nhịp nhấn cổ tay/cẳng tay gọn theo ngữ điệu
-    rightArmRot += primaryWave * 0.28;
-    rightForearmRot += accentWave * 0.45 - emphasis * 0.06;
-    leftArmRot -= accentWave * 0.35;
-    leftForearmRot += accentWave * 0.4;
+    rightArmRot += primaryWave * 0.22;
+    rightForearmRot += accentWave * 0.34 - emphasis * 0.05;
+    leftArmRot -= accentWave * 0.26;
+    leftForearmRot += accentWave * 0.3;
   } else if (params.pose === 'shrug') {
     // Nhún vai: nhún đều hai tay và vai nhịp nhàng theo sắc thái bối rối
-    const shrugPulse = primaryWave * 0.55;
+    const shrugPulse = primaryWave * 0.42;
     leftArmRot += shrugPulse;
     rightArmRot -= shrugPulse;
-    leftForearmRot += accentWave * 0.65;
-    rightForearmRot -= accentWave * 0.65;
+    leftForearmRot += accentWave * 0.48;
+    rightForearmRot -= accentWave * 0.48;
   } else {
     // talk / idle / sit: cử chỉ mở tay mềm mại, tự nhiên theo ngữ điệu lời thoại & cảm xúc
-    rightArmRot += primaryWave * 0.85 - emphasis * 0.07;
-    rightForearmRot += (primaryWave * 0.75 + accentWave * 0.9) - emphasis * 0.1;
-    leftArmRot -= primaryWave * 0.55 - emphasis * 0.04;
-    leftForearmRot -= primaryWave * 0.5 - accentWave * 0.7;
+    rightArmRot += primaryWave * 0.65 - emphasis * 0.055;
+    rightForearmRot += primaryWave * 0.56 + accentWave * 0.65 - emphasis * 0.08;
+    leftArmRot -= primaryWave * 0.42 - emphasis * 0.035;
+    leftForearmRot -= primaryWave * 0.38 - accentWave * 0.52;
+    if (params.isListening && !params.isSpeaking) {
+      // Thả lỏng nhẹ hai cánh tay theo nhịp thở khi lắng nghe
+      leftArmRot += idle.breatheY * 0.008;
+      rightArmRot -= idle.breatheY * 0.008;
+    }
   }
+
+  // Giới hạn góc khớp giải phẫu để cẳng tay không bẻ ngược bất thường khi cảm xúc mạnh
+  leftForearmRot = Math.max(-2.15, Math.min(2.15, leftForearmRot));
+  rightForearmRot = Math.max(-2.15, Math.min(2.15, rightForearmRot));
 
   const finalPose: PoseData = {
     torsoY,

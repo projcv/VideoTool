@@ -611,17 +611,18 @@ function addStandardLightRig(
   key.position.set(opts.keyPos[0], opts.keyPos[1], opts.keyPos[2]);
   if (opts.enableShadows) {
     key.castShadow = true;
-    key.shadow.mapSize.width = 1024;
-    key.shadow.mapSize.height = 1024;
+    // Bản đồ bóng 512×512 với khung chiếu tập trung quanh sân khấu: sắc nét hơn và tiết kiệm 4× VRAM trên GPU 4GB
+    key.shadow.mapSize.width = 512;
+    key.shadow.mapSize.height = 512;
     key.shadow.camera.near = 0.5;
-    key.shadow.camera.far = 36;
-    const d = 9.5;
+    key.shadow.camera.far = 32;
+    const d = 7.5;
     key.shadow.camera.left = -d;
     key.shadow.camera.right = d;
     key.shadow.camera.top = d;
     key.shadow.camera.bottom = -d;
-    key.shadow.bias = -0.0004;
-    key.shadow.normalBias = 0.025;
+    key.shadow.bias = -0.0005;
+    key.shadow.normalBias = 0.03;
   }
   group.add(key);
 
@@ -630,6 +631,11 @@ function addStandardLightRig(
     fill.position.set(-opts.keyPos[0] * 0.85, opts.keyPos[1] * 0.55, opts.keyPos[2] * 0.45);
     group.add(fill);
   }
+
+  // Đèn viền ngược (rim light) tách khối 3D tự nhiên giữa kiến trúc/cây cối với hậu cảnh
+  const rim = new THREE.DirectionalLight(opts.skyHex, Math.max(0.28, opts.keyIntensity * 0.28));
+  rim.position.set(-opts.keyPos[0] * 0.7, opts.keyPos[1] * 0.72, -Math.max(5.5, Math.abs(opts.keyPos[2])));
+  group.add(rim);
 }
 
 /**
@@ -1078,25 +1084,99 @@ export function buildThreeScene(opts: BuildThreeSceneOptions): BuiltThreeScene {
         keyPos: [6, 8, 8],
         enableShadows: false,
       });
-      const starPositions = new Float32Array(280 * 3);
-      for (let i = 0; i < 280; i += 1) {
-        starPositions[i * 3] = rng.range(-26, 26);
-        starPositions[i * 3 + 1] = rng.range(-6, 18);
-        starPositions[i * 3 + 2] = rng.range(-44, -5);
+      const starPositions = new Float32Array(360 * 3);
+      for (let i = 0; i < 360; i += 1) {
+        starPositions[i * 3] = rng.range(-28, 28);
+        starPositions[i * 3 + 1] = rng.range(-7, 20);
+        starPositions[i * 3 + 2] = rng.range(-48, -6);
       }
       const sGeo = t.trackGeo(new THREE.BufferGeometry());
       sGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-      bgGroup.add(new THREE.Points(sGeo, t.trackMat(new THREE.PointsMaterial({ color: 0xf8fafc, size: 0.14 }))));
+      bgGroup.add(
+        new THREE.Points(
+          sGeo,
+          t.trackMat(new THREE.PointsMaterial({ color: 0xf8fafc, size: 0.14, transparent: true, opacity: 0.92 })),
+        ),
+      );
 
-      const planet = t.makeSphere(2.0, 24, 20, t.trackMat(new THREE.MeshStandardMaterial({ color: wallCol, roughness: 0.68 })));
-      planet.position.set(-2.4, 3.6, -15);
+      // Lớp tinh vân ánh sáng dịu tạo chiều sâu không gian vũ trụ
+      const nebulaGlow = t.makeSphere(
+        7.5,
+        18,
+        14,
+        t.trackMat(
+          new THREE.MeshBasicMaterial({
+            color: accentCol,
+            transparent: true,
+            opacity: 0.1,
+            depthWrite: false,
+          }),
+        ),
+      );
+      nebulaGlow.position.set(4.5, 4.2, -26);
+      bgGroup.add(nebulaGlow);
+
+      const planet = t.makeSphere(
+        2.2,
+        28,
+        24,
+        t.trackMat(new THREE.MeshStandardMaterial({ color: wallCol, roughness: 0.62, metalness: 0.08 })),
+      );
+      planet.position.set(-2.3, 3.6, -14.5);
       bgGroup.add(planet);
 
-      const ringGeo = t.trackGeo(new THREE.TorusGeometry(3.1, 0.15, 10, 48));
-      const ring = new THREE.Mesh(ringGeo, t.trackMat(new THREE.MeshStandardMaterial({ color: accentCol, roughness: 0.35, metalness: 0.4 })));
+      // Vầng khí quyển phát sáng mềm ôm quanh hành tinh
+      const atmo = t.makeSphere(
+        2.36,
+        24,
+        20,
+        t.trackMat(
+          new THREE.MeshBasicMaterial({
+            color: accentCol,
+            transparent: true,
+            opacity: 0.18,
+            side: THREE.BackSide,
+            depthWrite: false,
+          }),
+        ),
+      );
+      atmo.position.copy(planet.position);
+      bgGroup.add(atmo);
+
+      const ringGeo = t.trackGeo(new THREE.TorusGeometry(3.35, 0.14, 12, 52));
+      const ring = new THREE.Mesh(
+        ringGeo,
+        t.trackMat(
+          new THREE.MeshStandardMaterial({
+            color: accentCol,
+            emissive: accentCol,
+            emissiveIntensity: 0.18,
+            roughness: 0.35,
+            metalness: 0.45,
+          }),
+        ),
+      );
       ring.position.copy(planet.position);
       ring.rotation.set(1.2, 0.3, 0.2);
       bgGroup.add(ring);
+
+      const moon = t.makeSphere(
+        0.48,
+        16,
+        14,
+        t.trackMat(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.8 })),
+      );
+      moon.position.set(1.6, 5.1, -13.5);
+      bgGroup.add(moon);
+
+      animables.push({
+        update: (timeSec) => {
+          planet.rotation.y = timeSec * 0.14;
+          ring.rotation.z = 0.2 + Math.sin(timeSec * 0.35) * 0.04;
+          moon.position.x = -2.3 + Math.cos(timeSec * 0.38) * 4.1;
+          moon.position.z = -14.5 + Math.sin(timeSec * 0.38) * 2.2;
+        },
+      });
     } else if (
       customBackground.style === 'room' ||
       customBackground.style === 'studio' ||
@@ -1166,9 +1246,34 @@ export function buildThreeScene(opts: BuildThreeSceneOptions): BuiltThreeScene {
         keyPos: [-6, 11, 6],
         enableShadows,
       });
-      const ground = t.makeBox(130, 0.2, 130, t.trackMat(new THREE.MeshStandardMaterial({ color: floorCol, roughness: 0.92 })), false, true);
+      const ground = t.makeBox(
+        130,
+        0.2,
+        130,
+        t.trackMat(new THREE.MeshStandardMaterial({ color: floorCol, roughness: 0.9 })),
+        false,
+        true,
+      );
       ground.position.set(0, -0.1, -20);
       bgGroup.add(ground);
+
+      // Dải đồi/núi xa tạo lớp chiều sâu đường chân trời thực tế cho bối cảnh ngoại cảnh tùy biến
+      const ridgeMat = t.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: wallCol,
+          roughness: 0.95,
+          metalness: 0.02,
+        }),
+      );
+      for (const [rx, rz, rad, h] of [
+        [-11, -34, 12, 9],
+        [1, -38, 14, 11],
+        [13, -33, 11, 8.5],
+      ] as const) {
+        const ridge = new THREE.Mesh(t.trackGeo(new THREE.ConeGeometry(rad, h, 7)), ridgeMat);
+        ridge.position.set(rx, h * 0.42, rz);
+        bgGroup.add(ridge);
+      }
 
       for (const [tx, tz, th] of [
         [-2.8, -5.5, 3.8],
@@ -1179,6 +1284,19 @@ export function buildThreeScene(opts: BuildThreeSceneOptions): BuiltThreeScene {
         const tree = buildTree3D(t, th, customBackground.style === 'nature' ? 0x16a34a : 0x15803d, isNight);
         tree.position.set(tx, 0, tz);
         bgGroup.add(tree);
+      }
+
+      // Đá & mô đất nhỏ gần sân khấu giúp tiếp đất tự nhiên hơn
+      const rockMat = t.trackMat(new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.88 }));
+      for (const [rx, rz, rs] of [
+        [-2.2, -2.4, 0.34],
+        [2.5, -3.1, 0.42],
+        [-3.4, -4.6, 0.5],
+      ] as const) {
+        const rock = t.makeSphere(rs, 10, 8, rockMat, true, true);
+        rock.scale.set(1.3, 0.58, 1.0);
+        rock.position.set(rx, rs * 0.28, rz);
+        bgGroup.add(rock);
       }
     }
 

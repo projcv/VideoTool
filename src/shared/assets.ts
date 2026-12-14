@@ -510,6 +510,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showShotCodeHud: true,
   exportShowShotCodeHud: false,
   exportPreset: 'final-1080p',
+  exportEngine: 'ffmpeg-direct',
   crf: 18,
   encoder: 'libx264',
   productionProfileId: 'general-shorts',

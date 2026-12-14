@@ -41,6 +41,7 @@ import {
   type Project,
   type TopStyle,
 } from '../../../shared/schemas';
+import { makeLineKey } from '../../../shared/timeline';
 import { VI } from '../../i18n/vi';
 import { canRedo, canUndo, createHistoryStack, pushHistory, redoHistory, undoHistory } from '../../lib/history';
 import { GEMINI_FALLBACK_VOICES, type TtsVoiceOption } from '../../services/ttsClient';
@@ -279,7 +280,29 @@ export function CharactersView({ project, localVoices, onUpdateProject, onNotify
     (nextChars: Character[]) => {
       lastCommittedRef.current = nextChars;
       setHistory((prev) => pushHistory(prev, nextChars));
-      onUpdateProject((prev) => ({ ...prev, characters: nextChars }));
+      onUpdateProject((prev) => {
+        // Nếu giới tính hoặc giọng đọc của nhân vật thay đổi, loại bỏ WAV cũ của nhân vật đó để tránh sai giọng người nói
+        const prevById = new Map(prev.characters.map((c) => [c.id, c]));
+        const changedVoiceIds = new Set<string>();
+        for (const ch of nextChars) {
+          const old = prevById.get(ch.id);
+          if (old && (old.gender !== ch.gender || old.voiceId !== ch.voiceId)) {
+            changedVoiceIds.add(ch.id);
+          }
+        }
+        if (changedVoiceIds.size === 0) {
+          return { ...prev, characters: nextChars };
+        }
+        const nextAudioMap = { ...prev.audioMap };
+        for (const shot of prev.script.shots) {
+          shot.lines.forEach((line, idx) => {
+            if (changedVoiceIds.has(line.speaker)) {
+              delete nextAudioMap[makeLineKey(shot.id, idx)];
+            }
+          });
+        }
+        return { ...prev, characters: nextChars, audioMap: nextAudioMap };
+      });
     },
     [onUpdateProject],
   );
@@ -349,7 +372,13 @@ export function CharactersView({ project, localVoices, onUpdateProject, onNotify
       })
       .then(() => {
         if (!alive) {
+          const gl = (app.renderer as { gl?: WebGLRenderingContext | null } | undefined)?.gl;
           app.destroy(true);
+          try {
+            if (gl && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
+          } catch {
+            // Bỏ qua nếu ngữ cảnh đã giải phóng
+          }
           return;
         }
         pixiAppRef.current = app;
@@ -366,7 +395,13 @@ export function CharactersView({ project, localVoices, onUpdateProject, onNotify
       setPixiReady(false);
       rigRef.current = null;
       if (pixiAppRef.current) {
+        const gl = (pixiAppRef.current.renderer as { gl?: WebGLRenderingContext | null } | undefined)?.gl;
         pixiAppRef.current.destroy(true);
+        try {
+          if (gl && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
+        } catch {
+          // Bỏ qua nếu ngữ cảnh đã giải phóng
+        }
         pixiAppRef.current = null;
       }
     };

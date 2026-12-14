@@ -41,7 +41,7 @@ export interface ExportProgress {
 }
 
 export interface ExportResult {
-  mode: 'ffmpeg-mp4' | 'browser-webm';
+  mode: 'ffmpeg-mp4' | 'remotion-mp4' | 'browser-webm';
   videoUrl: string;
   videoFileName: string;
   srtUrl: string;
@@ -72,6 +72,18 @@ export async function exportProjectVideo(params: {
     fps,
     totalFrames: Math.max(1, Math.round((timeline.totalDurationMs * fps) / 1000)),
   };
+
+  if (project.settings.exportEngine === 'remotion-renderer') {
+    return await runRemotionServerExport({
+      project,
+      timeline: exportTimeline,
+      width,
+      height,
+      fps,
+      onProgress,
+      signal,
+    });
+  }
 
   const resolvedStyles = resolveProjectStyles(project.script, project.style ?? DEFAULT_PROJECT_STYLE);
   const resolvedShotStylesById = new Map<string, ResolvedShotStyle>(
@@ -147,6 +159,96 @@ interface ExportRenderOptions {
   sceneQuality: SceneQuality;
   autoDirectByShotId: ReadonlyMap<string, AutoDirectDecision>;
   externalBgTexturesByPath: ReadonlyMap<string, Texture>;
+}
+
+async function runRemotionServerExport(params: {
+  project: Project;
+  timeline: Timeline;
+  width: number;
+  height: number;
+  fps: number;
+  onProgress: (p: ExportProgress) => void;
+  signal: AbortSignal;
+}): Promise<ExportResult> {
+  const { project, timeline, width, height, fps, onProgress, signal } = params;
+
+  onProgress({
+    stage: 'init',
+    stageLabel: 'Đang lưu dự án và khởi tạo tác vụ Remotion Renderer...',
+    currentFrame: 0,
+    totalFrames: timeline.totalFrames,
+    percent: 2,
+    fpsSpeed: 0,
+    etaSec: Math.ceil(timeline.totalFrames / 6),
+  });
+
+  // Đảm bảo máy chủ có bản dự án mới nhất trước khi Remotion headless đọc từ đĩa
+  await studioApi.saveProject(project);
+
+  const { jobId } = await studioApi.startRemotionExport(project.id, {
+    timeline,
+    width,
+    height,
+    fps,
+    crf: project.settings.crf,
+  });
+
+  try {
+    while (true) {
+      if (signal.aborted) {
+        await studioApi.cancelRemotionExport(project.id, jobId);
+        throw new Error('Người dùng đã hủy xuất video Remotion.');
+      }
+
+      const st = await studioApi.getRemotionExportStatus(project.id, jobId, signal);
+      const mappedStage: ExportProgress['stage'] =
+        st.status === 'bundling'
+          ? 'init'
+          : st.status === 'rendering'
+            ? 'frames'
+            : st.status === 'muxing'
+              ? 'mux'
+              : st.status === 'done'
+                ? 'done'
+                : 'frames';
+
+      onProgress({
+        stage: mappedStage,
+        stageLabel: st.stageLabel,
+        currentFrame: st.renderedFrames,
+        totalFrames: st.totalFrames,
+        percent: st.percent,
+        fpsSpeed: st.fpsSpeed,
+        etaSec: st.etaSec,
+      });
+
+      if (st.status === 'done' && st.result) {
+        return {
+          mode: 'remotion-mp4',
+          videoUrl: studioApi.outUrl(project.id, st.result.videoFileName),
+          videoFileName: st.result.videoFileName,
+          srtUrl: studioApi.outUrl(project.id, st.result.srtFileName),
+          srtFileName: st.result.srtFileName,
+          qaReport: st.result.qaReport,
+        };
+      }
+
+      if (st.status === 'error') {
+        throw new Error(st.error || 'Xuất video bằng Remotion Renderer thất bại.');
+      }
+
+      if (st.status === 'canceled') {
+        throw new Error('Người dùng đã hủy xuất video Remotion.');
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 450));
+    }
+  } catch (err) {
+    if (signal.aborted) {
+      await studioApi.cancelRemotionExport(project.id, jobId);
+    }
+    throw err;
+  }
 }
 
 async function runFfmpegPipeExport(params: {

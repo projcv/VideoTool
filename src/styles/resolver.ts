@@ -226,7 +226,7 @@ export function resolveProjectStyles(
       captionStyle,
       cameraPackId: config.camera,
       weather: shot.weather ?? 'none',
-      showSpeechBubble: shot.showSpeechBubble ?? true,
+      showSpeechBubble: false,
       isLookSwitch,
       effectiveTransition,
       transitionAccentHex,

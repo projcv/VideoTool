@@ -8,6 +8,9 @@ export interface KaraokeCaptionParams {
   stylePreset: CaptionStyle;
   stageWidth: number;
   safeBottom: number;
+  /** Tâm dọc mục tiêu cho phụ đề hiển thị ở chính giữa khung hình */
+  centerY?: number;
+  safeTop?: number;
 }
 
 export interface KaraokePageSlice {
@@ -114,7 +117,8 @@ export function getCaptionSafeHorizontalBounds(stageWidth: number): {
   maxBoxW: number;
   centerX: number;
 } {
-  const leftX = Math.round(stageWidth * 0.055);
+  // Căn đều hai bên theo lề an toàn 16% để phụ đề nằm chính giữa tuyệt đối trên khung dọc 9:16
+  const leftX = Math.round(stageWidth * 0.16);
   const rightX = Math.round(stageWidth * 0.84);
   const maxBoxW = Math.max(320, rightX - leftX);
   const centerX = Math.round((leftX + rightX) / 2);
@@ -221,7 +225,10 @@ export function buildKaraokeCaptionContainer(
 
   const boxW = Math.min(maxBoxW, maxRowW + 60);
   const boxH = laidOutRows.length * rowHeight + 32;
-  const boxY = params.safeBottom - boxH - 18;
+  const minBoxY = (params.safeTop ?? 160) + 20;
+  const maxBoxY = params.safeBottom - boxH - 18;
+  const targetCenterY = params.centerY ?? Math.round(1920 * 0.5);
+  const boxY = Math.max(minBoxY, Math.min(maxBoxY, Math.round(targetCenterY - boxH / 2)));
 
   // Khung nền bán trong suốt giữ tương phản cao trên mọi nền sáng/tối
   const bg = new Graphics();

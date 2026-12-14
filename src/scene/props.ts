@@ -76,14 +76,41 @@ function drawAnimatedPlanet(
   halo.circle(0, 0, radius).fill({ color: oceanColor });
   container.addChild(halo);
 
-  // Lớp lục địa & mây được cắt gọn bằng mask hình tròn chuẩn xác
-  const surfaceGroup = new Container();
-  const maskCircle = new Graphics();
-  maskCircle.circle(0, 0, radius - 2).fill({ color: 0xffffff });
-  surfaceGroup.mask = maskCircle;
-
+  // Lớp lục địa & mây được cắt toán học gọn trong bán kính hành tinh (không dùng stencil mask WebGL để tránh lỗi mất ngữ cảnh)
+  const clipR = Math.max(8, radius - 2.5);
   const surface = new Graphics();
   const wrapWidth = radius * 3.2;
+
+  const drawClippedEllipse = (
+    cx: number,
+    cy: number,
+    rx: number,
+    ry: number,
+    color: number,
+    alpha: number,
+    segments = 18,
+  ) => {
+    const pts: number[] = [];
+    let anyInside = false;
+    for (let s = 0; s < segments; s += 1) {
+      const a = (s / segments) * Math.PI * 2;
+      let px = cx + Math.cos(a) * rx;
+      let py = cy + Math.sin(a) * ry;
+      const dist = Math.hypot(px, py);
+      if (dist < clipR - 0.5) {
+        anyInside = true;
+      } else if (dist > clipR) {
+        const k = clipR / dist;
+        px *= k;
+        py *= k;
+      }
+      pts.push(px, py);
+    }
+    if (anyInside && pts.length >= 6) {
+      surface.poly(pts, true).fill({ color, alpha });
+    }
+  };
+
   const landBlobs = [
     { ox: -0.9, oy: -0.35, rx: 0.42, ry: 0.28 },
     { ox: -0.1, oy: 0.15, rx: 0.36, ry: 0.34 },
@@ -93,9 +120,17 @@ function drawAnimatedPlanet(
   for (const blob of landBlobs) {
     const rawX = ((blob.ox * radius + spinPhase * wrapWidth + wrapWidth) % wrapWidth) - wrapWidth / 2;
     const jitterY = rng.range(-0.08, 0.08) * radius;
-    surface
-      .ellipse(rawX, blob.oy * radius + jitterY, blob.rx * radius, blob.ry * radius)
-      .fill({ color: landColor, alpha: 0.92 });
+    const nx = rawX / radius;
+    if (Math.abs(nx) >= 0.98) continue;
+    const foreshorten = Math.sqrt(Math.max(0.18, 1 - nx * nx * 0.72));
+    drawClippedEllipse(
+      rawX,
+      blob.oy * radius + jitterY,
+      blob.rx * radius * foreshorten,
+      blob.ry * radius,
+      landColor,
+      0.92,
+    );
   }
 
   if (hasClouds) {
@@ -103,16 +138,35 @@ function drawAnimatedPlanet(
     for (let i = 0; i < 3; i += 1) {
       const cx = (((i * 1.1 - 0.8) * radius + cloudPhase * wrapWidth + wrapWidth) % wrapWidth) - wrapWidth / 2;
       const cy = (-0.52 + i * 0.46) * radius;
-      surface.roundRect(cx - 24, cy - 7, 48, 14, 7).fill({ color: 0xffffff, alpha: 0.55 });
+      const nx = cx / radius;
+      if (Math.abs(nx) >= 0.96) continue;
+      const foreshorten = Math.sqrt(Math.max(0.22, 1 - nx * nx * 0.65));
+      drawClippedEllipse(cx, cy, 24 * foreshorten, 7, 0xffffff, 0.56, 14);
     }
   }
 
-  // Bóng đêm bán cầu phía phải + điểm sáng phía trái tạo chiều sâu 3D giả lập
-  surface.circle(-radius * 0.32, -radius * 0.3, radius * 0.28).fill({ color: 0xffffff, alpha: 0.18 });
-  surface.circle(radius * 0.45, radius * 0.22, radius * 0.92).fill({ color: 0x0f172a, alpha: 0.22 });
+  // Điểm sáng phía trái + bóng đêm bán cầu phía phải cắt gọn hoàn toàn trong bán kính clipR
+  drawClippedEllipse(-radius * 0.32, -radius * 0.3, radius * 0.28, radius * 0.28, 0xffffff, 0.18, 16);
+  const shadowPts: number[] = [];
+  const shadowSteps = 20;
+  for (let i = 0; i <= shadowSteps; i += 1) {
+    const a = -Math.PI * 0.46 + (i / shadowSteps) * Math.PI * 0.92;
+    shadowPts.push(Math.cos(a) * clipR, Math.sin(a) * clipR);
+  }
+  for (let i = shadowSteps; i >= 0; i -= 1) {
+    const a = -Math.PI * 0.46 + (i / shadowSteps) * Math.PI * 0.92;
+    const innerX = Math.cos(a) * clipR * 0.28 + clipR * 0.18;
+    const innerY = Math.sin(a) * clipR * 0.96;
+    const d = Math.hypot(innerX, innerY);
+    if (d > clipR) {
+      shadowPts.push((innerX / d) * clipR, (innerY / d) * clipR);
+    } else {
+      shadowPts.push(innerX, innerY);
+    }
+  }
+  surface.poly(shadowPts, true).fill({ color: 0x0f172a, alpha: 0.24 });
 
-  surfaceGroup.addChild(surface);
-  container.addChild(maskCircle, surfaceGroup);
+  container.addChild(surface);
 
   // Viền sắc nét ngoài hành tinh
   const rim = new Graphics();

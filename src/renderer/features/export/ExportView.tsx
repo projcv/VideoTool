@@ -165,13 +165,36 @@ export function ExportView({
       },
       {
         id: 'ffmpeg',
-        label: 'Trình mã hóa FFmpeg cục bộ',
-        status: ffmpegOk ? 'pass' : 'warn',
-        actual: ffmpegOk ? `Sẵn sàng (${capabilities?.ffmpegVersion ?? 'ok'})` : 'Chưa phát hiện',
-        expected: 'MP4 H.264 + AAC 48kHz',
-        explanation: ffmpegOk
-          ? 'Video sẽ được đóng gói chuẩn MP4 H.264 với âm lượng -14 LUFS.'
-          : 'Không có FFmpeg; hệ thống sẽ tự động xuất định dạng WebM ngay trên trình duyệt.',
+        label:
+          project.settings.exportEngine === 'remotion-renderer'
+            ? 'Động cơ Remotion Renderer (React/SVG + 3D)'
+            : 'Trình mã hóa FFmpeg cục bộ',
+        status:
+          project.settings.exportEngine === 'remotion-renderer'
+            ? capabilities?.remotionAvailable
+              ? 'pass'
+              : 'warn'
+            : ffmpegOk
+              ? 'pass'
+              : 'warn',
+        actual:
+          project.settings.exportEngine === 'remotion-renderer'
+            ? capabilities?.remotionBrowserPath
+              ? 'Sẵn sàng (Chrome/Edge cục bộ)'
+              : 'Sẵn sàng (tự tải Headless Shell)'
+            : ffmpegOk
+              ? `Sẵn sàng (${capabilities?.ffmpegVersion ?? 'ok'})`
+              : 'Chưa phát hiện',
+        expected:
+          project.settings.exportEngine === 'remotion-renderer'
+            ? 'MP4 H.264 · React/SVG + 3D · 48kHz'
+            : 'MP4 H.264 + AAC 48kHz',
+        explanation:
+          project.settings.exportEngine === 'remotion-renderer'
+            ? 'Kết xuất chuẩn Remotion (concurrency=1 an toàn cho GTX 1650 4GB VRAM) rồi trộn âm 48kHz -14 LUFS.'
+            : ffmpegOk
+              ? 'Video sẽ được đóng gói chuẩn MP4 H.264 với âm lượng -14 LUFS.'
+              : 'Không có FFmpeg; hệ thống sẽ tự động xuất định dạng WebM ngay trên trình duyệt.',
       },
       {
         id: 'overflow',
@@ -244,7 +267,17 @@ export function ExportView({
     }
 
     return list;
-  }, [project.script, project.style, timeline, capabilities, productionAudit, onJumpTo, onSynthesizeAll, onUpdateProject]);
+  }, [
+    project.script,
+    project.style,
+    project.settings.exportEngine,
+    timeline,
+    capabilities,
+    productionAudit,
+    onJumpTo,
+    onSynthesizeAll,
+    onUpdateProject,
+  ]);
 
   const passedCount = preflightItems.filter((i) => i.status === 'pass').length;
   const qa: QaReport | null = exportResult?.qaReport ?? null;
@@ -374,12 +407,52 @@ export function ExportView({
             title="Tùy chọn xuất video"
             subtitle="Thiết lập cơ bản hiện sẵn; thông số mã hóa kỹ thuật nằm trong Nâng cao."
             badge={
-              <StatusPill tone={capabilities?.ffmpegAvailable ? 'success' : 'info'}>
-                {capabilities?.ffmpegAvailable ? 'MP4 (FFmpeg)' : 'WebM (Trình duyệt)'}
+              <StatusPill
+                tone={
+                  project.settings.exportEngine === 'remotion-renderer' || capabilities?.ffmpegAvailable
+                    ? 'success'
+                    : 'info'
+                }
+              >
+                {project.settings.exportEngine === 'remotion-renderer'
+                  ? 'MP4 (Remotion)'
+                  : capabilities?.ffmpegAvailable
+                    ? 'MP4 (FFmpeg)'
+                    : 'WebM (Trình duyệt)'}
               </StatusPill>
             }
           >
             <div className="space-y-4">
+              <FormField
+                label="Động cơ xuất video"
+                hint={
+                  project.settings.exportEngine === 'remotion-renderer'
+                    ? 'Remotion xuất sắc nét lớp phụ đề, thẻ giải thích SVG & chuyển cảnh lò xo (chạy 1 luồng an toàn cho GPU 4GB VRAM). Có thể mở giao diện timeline bằng lệnh npm run remotion:studio.'
+                    : 'FFmpeg Trực tiếp xuất nhanh nhất và nhẹ VRAM trên GTX 1650 (4GB).'
+                }
+              >
+                {({ id, describedBy }) => (
+                  <Select
+                    id={id}
+                    aria-describedby={describedBy}
+                    value={project.settings.exportEngine ?? 'ffmpeg-direct'}
+                    onChange={(e) =>
+                      onUpdateProject((prev) => ({
+                        ...prev,
+                        settings: {
+                          ...prev.settings,
+                          exportEngine: e.target.value as Project['settings']['exportEngine'],
+                        },
+                      }))
+                    }
+                    options={[
+                      { value: 'ffmpeg-direct', label: 'FFmpeg Trực tiếp (Nhanh · Nhẹ VRAM 4GB)' },
+                      { value: 'remotion-renderer', label: 'Remotion Renderer (MP4 · React/SVG + 3D)' },
+                    ]}
+                  />
+                )}
+              </FormField>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <FormField label="Chất lượng & độ phân giải">
                   {({ id }) => (
@@ -635,7 +708,11 @@ export function ExportView({
                       Xuất video thành công!
                     </span>
                     <StatusPill tone="success">
-                      {exportResult.mode === 'ffmpeg-mp4' ? 'MP4 H.264' : 'WebM'}
+                      {exportResult.mode === 'remotion-mp4'
+                        ? 'MP4 Remotion'
+                        : exportResult.mode === 'ffmpeg-mp4'
+                          ? 'MP4 H.264'
+                          : 'WebM'}
                     </StatusPill>
                   </div>
 

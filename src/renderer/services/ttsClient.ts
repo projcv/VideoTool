@@ -333,7 +333,8 @@ export async function synthesizeWholeScript(params: {
     });
   }
 
-  const nextAudioMap: Record<string, AudioLineMeta> = { ...project.audioMap };
+  // Khởi tạo sạch audioMap từ các câu thoại hiện tại để loại bỏ hoàn toàn audio mồ côi từ kịch bản cũ
+  const nextAudioMap: Record<string, AudioLineMeta> = {};
   let done = 0;
   let cacheHits = 0;
   let fallbackCount = 0;

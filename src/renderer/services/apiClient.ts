@@ -14,8 +14,28 @@ export interface SystemCapabilities {
   ffmpegAvailable: boolean;
   ffmpegVersion: string | null;
   ffprobeAvailable: boolean;
+  remotionAvailable?: boolean;
+  remotionBrowserPath?: string | null;
   serverLocalTtsConfigured: boolean;
   geminiConfigured: boolean;
+}
+
+export interface RemotionExportJobStatus {
+  jobId: string;
+  projectId: string;
+  status: 'bundling' | 'rendering' | 'muxing' | 'done' | 'error' | 'canceled';
+  stageLabel: string;
+  renderedFrames: number;
+  totalFrames: number;
+  percent: number;
+  fpsSpeed: number;
+  etaSec: number;
+  result?: {
+    videoFileName: string;
+    srtFileName: string;
+    qaReport: QaReport;
+  };
+  error?: string;
 }
 
 async function parseJsonResponse<T>(res: Response): Promise<T> {
@@ -209,5 +229,36 @@ export const studioApi = {
     await fetch(`/api/projects/${encodeURIComponent(projectId)}/export/${encodeURIComponent(jobId)}/cancel`, {
       method: 'POST',
     }).catch(() => {});
+  },
+
+  async startRemotionExport(
+    projectId: string,
+    payload: { timeline: Timeline; width: number; height: number; fps: number; crf: number },
+  ): Promise<{ jobId: string; status: RemotionExportJobStatus }> {
+    const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/export/remotion/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return parseJsonResponse(res);
+  },
+
+  async getRemotionExportStatus(
+    projectId: string,
+    jobId: string,
+    signal?: AbortSignal,
+  ): Promise<RemotionExportJobStatus> {
+    const res = await fetch(
+      `/api/projects/${encodeURIComponent(projectId)}/export/remotion/${encodeURIComponent(jobId)}/status`,
+      { signal },
+    );
+    return parseJsonResponse(res);
+  },
+
+  async cancelRemotionExport(projectId: string, jobId: string): Promise<void> {
+    await fetch(
+      `/api/projects/${encodeURIComponent(projectId)}/export/remotion/${encodeURIComponent(jobId)}/cancel`,
+      { method: 'POST' },
+    ).catch(() => {});
   },
 };

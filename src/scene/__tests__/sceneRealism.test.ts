@@ -15,7 +15,7 @@ import {
   type TimeOfDay,
 } from '../../shared/schemas';
 import { buildTimeline, resolveStateAt } from '../../shared/timeline';
-import { resolveProjectStyles } from '../../styles';
+import { computeCameraTransform, getCaptionSafeHorizontalBounds, resolveProjectStyles } from '../../styles';
 import { AUTO_DIRECT_RULES, resolveAutoDirectForScript } from '../autoDirect';
 import {
   computeHorizonY,
@@ -26,6 +26,7 @@ import {
 } from '../cameraModel';
 import { composeSceneOnStage } from '../composer';
 import { buildEnhancedBackgroundLayers } from '../enhancedBackgrounds';
+import { buildPropView } from '../props';
 import { getSceneReference, SCENE_REFERENCE_MAP } from '../refs';
 import { validateSceneLogic } from '../sceneValidator';
 import { buildThreeScene } from '../threeScenes';
@@ -475,6 +476,123 @@ describe('Động cơ bối cảnh 3D Three.js (buildThreeScene)', () => {
       expect(/\buniform\s+vec4\s+uOutputFrame\b/.test(glsl), `${rel} không được khai báo lại uOutputFrame`).toBe(false);
       expect(/\buniform\s+vec4\s+uOutputTexture\b/.test(glsl), `${rel} không được khai báo lại uOutputTexture`).toBe(false);
     }
+  });
+
+  it('đạo cụ earth/hành tinh không dùng WebGL stencil mask (tránh lỗi gl.clear khi mất ngữ cảnh)', () => {
+    const assertNoMask = (node: Container) => {
+      expect(node.mask ?? null).toBeNull();
+      for (const child of node.children) {
+        if (child instanceof Container) {
+          assertNoMask(child);
+        }
+      }
+    };
+    for (const propId of ['earth', 'planet-ring', 'moon'] as const) {
+      const pv = buildPropView(propId, { timeSec: 1.5, speed: 1 });
+      assertNoMask(pv);
+      pv.destroy({ children: true });
+    }
+  });
+
+  it('camera shake mượt liên tục, tắt dần nhanh và không nhảy giật hỗn loạn giữa các khung hình liền kề', () => {
+    const a = computeCameraTransform({
+      camera: 'shake',
+      shotProgress: 0.05,
+      shotLocalTimeMs: 100,
+      seed: 42,
+      shotId: 'SH004',
+    });
+    const b = computeCameraTransform({
+      camera: 'shake',
+      shotProgress: 0.06,
+      shotLocalTimeMs: 133,
+      seed: 42,
+      shotId: 'SH004',
+    });
+    const settled = computeCameraTransform({
+      camera: 'shake',
+      shotProgress: 0.6,
+      shotLocalTimeMs: 1800,
+      seed: 42,
+      shotId: 'SH004',
+    });
+    expect(Math.abs(a.camX - b.camX)).toBeLessThan(8);
+    expect(Math.abs(a.camY - b.camY)).toBeLessThan(6);
+    expect(Math.abs(settled.camX)).toBeLessThan(0.05);
+    expect(Math.abs(settled.camY)).toBeLessThan(0.05);
+  });
+
+  it('phụ đề căn đúng tâm ngang 540px và không vẽ bong bóng thoại nhân vật', () => {
+    const bounds = getCaptionSafeHorizontalBounds(1080);
+    expect(bounds.centerX).toBe(540);
+
+    const resolved = resolveProjectStyles(STARTER_SCRIPT, DEFAULT_PROJECT_STYLE);
+    expect(resolved.shots.every((s) => s.showSpeechBubble === false)).toBe(true);
+
+    const tl = buildTimeline(STARTER_SCRIPT, {}, DEFAULT_SETTINGS);
+    const state = resolveStateAt(tl, STARTER_SCRIPT, STARTER_CHARACTERS, 500)!;
+    const stageNoCap = new Container();
+    composeSceneOnStage(stageNoCap, state, {
+      captionsEnabled: false,
+      captionStyle: 'classic-box',
+      showSafeArea: false,
+      showShotCodeHud: false,
+      seed: 42,
+      sceneQuality: 'standard',
+    });
+    // Không có bong bóng thoại nên stage chỉ còn duy nhất lớp world
+    expect(stageNoCap.children.length).toBe(1);
+    stageNoCap.destroy({ children: true });
+  });
+
+  it('resolveStateAt nội suy chuyển tư thế mượt và thả lỏng tư thế người nghe khi nhân vật khác đang nói', () => {
+    const twoCharScript: Script = {
+      ...STARTER_SCRIPT,
+      shots: [
+        {
+          ...STARTER_SCRIPT.shots[0]!,
+          characters: [
+            {
+              characterId: STARTER_CHARACTERS[0]!.id,
+              slot: 'left',
+              facing: 'right',
+              initialPose: 'idle',
+              initialEmotion: 'neutral',
+              scale: 1,
+              motion: 'none',
+              startAtMs: 0,
+            },
+            {
+              characterId: STARTER_CHARACTERS[1]!.id,
+              slot: 'right',
+              facing: 'left',
+              initialPose: 'point',
+              initialEmotion: 'neutral',
+              scale: 1,
+              motion: 'none',
+              startAtMs: 0,
+            },
+          ],
+          lines: [
+            { speaker: STARTER_CHARACTERS[0]!.id, text: 'Xin chào các bạn hôm nay chúng ta cùng tìm hiểu.', emotion: 'happy', pose: 'talk' },
+          ],
+        },
+      ],
+    };
+    const tl = buildTimeline(twoCharScript, {}, DEFAULT_SETTINGS);
+    const firstLineStart = tl.shots[0]!.lines[0]!.startMs;
+    const early = resolveStateAt(tl, twoCharScript, STARTER_CHARACTERS, firstLineStart + 80)!;
+    const speaker = early.characters.find((c) => c.isSpeaking)!;
+    const listener = early.characters.find((c) => !c.isSpeaking)!;
+
+    expect(speaker.pose).toBe('talk');
+    expect(speaker.prevPose).toBe('idle');
+    expect(speaker.poseBlend).toBeGreaterThan(0);
+    expect(speaker.poseBlend).toBeLessThan(1);
+
+    expect(listener.isListening).toBe(true);
+    expect(listener.pose).toBe('idle');
+    expect(listener.listenerLookBias).toBeGreaterThan(0);
   });
 });
 

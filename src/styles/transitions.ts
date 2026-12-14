@@ -149,8 +149,8 @@ export function applyTransitionEffect(
       .rect(Math.max(-120, edgeX - 34), 0, 14, stageHeight)
       .fill({ color: accentColor, alpha: 0.25 });
 
-    // Cảnh mới hơi bật nhẹ lên khi tờ giấy rút qua
-    const lift = 0.96 + 0.04 * easeOutCubic(rawProgress);
+    // Cảnh mới ổn định nhẹ nhàng khi tờ giấy rút qua
+    const lift = 0.99 + 0.01 * easeOutCubic(rawProgress);
     world.scale.set(world.scale.x * lift, world.scale.y * lift);
     stage.addChild(paperLayer);
     return { alpha: 1, progress: rawProgress };
@@ -191,23 +191,22 @@ export function applyTransitionEffect(
   }
 
   if (transition === 'whip-pan') {
-    // Quét lia tốc độ cao kèm vệt nhòe chuyển động ngang (không dùng blur filter để tiết kiệm VRAM)
+    // Quét lia gọn mượt kèm vệt tốc độ nhẹ (không bóp méo tỷ lệ khung hình hay giật lệch mạnh)
     const eased = easeOutCubic(rawProgress);
     const remain = 1 - eased;
-    world.x += remain * 520;
-    world.scale.set(world.scale.x * (1 + remain * 0.14), world.scale.y * (1 - remain * 0.04));
+    world.x += remain * 190;
 
     if (remain > 0.04) {
       const streaks = new Graphics();
       const rng = createPrng(hashStringToSeed(`${seed}:${shotId}:whip-streaks`));
       const accentColor = parseHexColor(input.accentHex, 0x38bdf8);
-      for (let i = 0; i < 14; i += 1) {
+      for (let i = 0; i < 10; i += 1) {
         const sy = rng.range(40, stageHeight - 40);
-        const sh = rng.range(10, 42);
-        const sw = rng.range(360, stageWidth * 0.95);
-        const sx = rng.range(-120, stageWidth * 0.4) - (1 - remain) * 280;
+        const sh = rng.range(8, 28);
+        const sw = rng.range(280, stageWidth * 0.85);
+        const sx = rng.range(-120, stageWidth * 0.4) - (1 - remain) * 240;
         const color = i % 3 === 0 ? accentColor : 0xf8fafc;
-        streaks.rect(sx, sy, sw, sh).fill({ color, alpha: remain * 0.32 });
+        streaks.rect(sx, sy, sw, sh).fill({ color, alpha: remain * 0.22 });
       }
       stage.addChild(streaks);
     }

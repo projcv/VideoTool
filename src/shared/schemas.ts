@@ -559,6 +559,7 @@ export const SettingsSchema = z.object({
   exportPreset: z.enum(['final-1080p', 'draft-540p']).default('final-1080p'),
   crf: z.number().int().min(14).max(32).default(18),
   encoder: z.enum(['libx264', 'h264_nvenc', 'h264_videotoolbox', 'h264_qsv']).default('libx264'),
+  exportEngine: z.enum(['ffmpeg-direct', 'remotion-renderer']).default('ffmpeg-direct'),
   productionProfileId: z.string().default('general-shorts'),
   ttsPronunciationMap: z.record(z.string(), z.string()).default({ Boong: 'Bong' }),
 });

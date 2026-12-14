@@ -11,6 +11,11 @@ import {
   initFfmpegExportSession,
   writeFrameToExportSession,
 } from './src/server/ffmpegService';
+import {
+  cancelRemotionExportJob,
+  getRemotionExportJobStatus,
+  startRemotionExportJob,
+} from './src/server/remotionRenderService';
 import { synthesizeWithGeminiTts } from './src/server/geminiService';
 import { computeContentHash, ProjectStore } from './src/server/projectStore';
 import { ensureLocalTtsStarted } from './src/server/localTtsService';
@@ -359,6 +364,48 @@ async function createApp() {
 
   app.post('/api/projects/:id/export/:jobId/cancel', (req, res) => {
     cancelFfmpegExportSession(req.params.jobId);
+    res.json({ ok: true });
+  });
+
+  // 6.5. Xuất video bằng Remotion Renderer (@remotion/bundler + @remotion/renderer, React/SVG + PixiJS + 3D)
+  app.post('/api/projects/:id/export/remotion/start', (req, res) => {
+    try {
+      const body = z
+        .object({
+          timeline: TimelineSchema,
+          width: z.number().int().min(360).max(2160),
+          height: z.number().int().min(640).max(3840),
+          fps: z.number().int().min(12).max(60),
+          crf: z.number().int().min(14).max(32).default(18),
+        })
+        .parse(req.body);
+      const project = store.openProject(req.params.id);
+      const started = startRemotionExportJob({
+        project,
+        timeline: body.timeline,
+        width: body.width,
+        height: body.height,
+        fps: body.fps,
+        crf: body.crf,
+        serverBaseUrl: `http://127.0.0.1:${PORT}`,
+      });
+      res.status(202).json(started);
+    } catch (err) {
+      res.status(400).json(formatError(err));
+    }
+  });
+
+  app.get('/api/projects/:id/export/remotion/:jobId/status', (req, res) => {
+    const status = getRemotionExportJobStatus(req.params.jobId);
+    if (!status || status.projectId !== req.params.id) {
+      res.status(404).json({ message: 'Không tìm thấy tác vụ xuất Remotion đang chạy.' });
+      return;
+    }
+    res.json(status);
+  });
+
+  app.post('/api/projects/:id/export/remotion/:jobId/cancel', (req, res) => {
+    cancelRemotionExportJob(req.params.jobId);
     res.json({ ok: true });
   });
 

@@ -371,8 +371,10 @@ export default function App() {
     if (!current || !validation.ok || !validation.script) return;
     const nextCharacters = replaceCharacters && validation.characters ? validation.characters : current.characters;
     const nextStyle = validation.style ?? current.style;
+    const nextTopic = validation.script.meta.topic.trim();
     const nextProject: Project = {
       ...current,
+      name: nextTopic || current.name,
       style: nextStyle,
       settings: syncSettingsWithStyle(current.settings, nextStyle),
       characters: nextCharacters,
@@ -428,9 +430,10 @@ export default function App() {
     setExportError(null);
     try {
       const saved = await saveProjectNow(current, true);
+      const freshTimeline = buildTimeline(saved.script, saved.audioMap, saved.settings);
       const result = await exportProjectVideo({
         project: saved,
-        timeline,
+        timeline: freshTimeline,
         preferFfmpeg: Boolean(capabilities?.ffmpegAvailable),
         onProgress: setExportProgress,
         signal: controller.signal,

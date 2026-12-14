@@ -40,6 +40,9 @@ export class DeterministicFrameRenderer {
   private threeStageInitAttempted = false;
   private threeBgTex: Texture | null = null;
   private threeFgTex: Texture | null = null;
+  private contextLost = false;
+  private onContextLost: ((evt: Event) => void) | null = null;
+  private onContextRestored: (() => void) | null = null;
 
   async init(dims: RendererDimensions): Promise<HTMLCanvasElement> {
     this.dims = dims;
@@ -65,6 +68,17 @@ export class DeterministicFrameRenderer {
 
     this.app = app;
     this.logicalStage = logicalStage;
+    this.contextLost = false;
+
+    this.onContextLost = (evt: Event) => {
+      evt.preventDefault();
+      this.contextLost = true;
+    };
+    this.onContextRestored = () => {
+      this.contextLost = false;
+    };
+    app.canvas.addEventListener('webglcontextlost', this.onContextLost, false);
+    app.canvas.addEventListener('webglcontextrestored', this.onContextRestored, false);
 
     const rb = document.createElement('canvas');
     rb.width = dims.width;
@@ -229,8 +243,30 @@ export class DeterministicFrameRenderer {
       threeBackdropTexture,
       threeForegroundTexture,
     });
-    this.app.render();
+
+    if (this.isGlContextLost()) {
+      return result;
+    }
+    try {
+      this.app.render();
+    } catch (err) {
+      if (this.isGlContextLost()) {
+        return result;
+      }
+      throw err;
+    }
     return result;
+  }
+
+  private isGlContextLost(): boolean {
+    if (this.contextLost) return true;
+    const gl = (this.app?.renderer as { gl?: WebGLRenderingContext | WebGL2RenderingContext | null } | undefined)?.gl;
+    if (!gl) return true;
+    if (typeof gl.isContextLost === 'function' && gl.isContextLost()) {
+      this.contextLost = true;
+      return true;
+    }
+    return false;
   }
 
   /** Kết xuất chính xác theo chỉ số khung hình nguyên (frameIndex = 0..totalFrames-1) */
@@ -284,9 +320,31 @@ export class DeterministicFrameRenderer {
     }
     this.threeStageInitAttempted = false;
     if (this.app) {
-      this.app.destroy(true, { children: true });
+      const canvas = this.app.canvas;
+      if (canvas && this.onContextLost) {
+        canvas.removeEventListener('webglcontextlost', this.onContextLost, false);
+      }
+      if (canvas && this.onContextRestored) {
+        canvas.removeEventListener('webglcontextrestored', this.onContextRestored, false);
+      }
+      this.onContextLost = null;
+      this.onContextRestored = null;
+      const gl = (this.app.renderer as { gl?: WebGLRenderingContext | WebGL2RenderingContext | null } | undefined)?.gl;
+      try {
+        this.app.destroy(true, { children: true });
+      } catch {
+        // Tránh lỗi dọn dẹp nếu WebGL context đã bị thu hồi trước đó
+      }
+      try {
+        if (gl && typeof gl.isContextLost === 'function' && !gl.isContextLost()) {
+          gl.getExtension('WEBGL_lose_context')?.loseContext();
+        }
+      } catch {
+        // Bỏ qua nếu trình duyệt đã giải phóng context
+      }
       this.app = null;
     }
+    this.contextLost = false;
     this.logicalStage = null;
     this.readbackCanvas = null;
     this.readbackCtx = null;

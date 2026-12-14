@@ -95,7 +95,31 @@ export function ScriptView({
     (nextScript: Script) => {
       lastCommittedRef.current = nextScript;
       setHistory((prev) => pushHistory(prev, nextScript));
-      onUpdateProject((prev) => ({ ...prev, script: nextScript }));
+      onUpdateProject((prev) => {
+        // Loại bỏ tệp âm thanh cũ cho các câu thoại đã đổi người nói, đổi nội dung hoặc bị xóa
+        const prevShotById = new Map(prev.script.shots.map((s) => [s.id, s]));
+        const nextAudioMap: typeof prev.audioMap = {};
+        for (const shot of nextScript.shots) {
+          const prevShot = prevShotById.get(shot.id);
+          shot.lines.forEach((line, idx) => {
+            const key = makeLineKey(shot.id, idx);
+            const prevLine = prevShot?.lines[idx];
+            if (
+              prev.audioMap[key] &&
+              prevLine &&
+              prevLine.speaker === line.speaker &&
+              prevLine.text.trim() === line.text.trim()
+            ) {
+              nextAudioMap[key] = prev.audioMap[key]!;
+            }
+          });
+        }
+        const prevTopic = prev.script.meta.topic.trim();
+        const nextTopic = nextScript.meta.topic.trim();
+        const nextName =
+          nextTopic && (!prev.name.trim() || prev.name.trim() === prevTopic) ? nextTopic : prev.name;
+        return { ...prev, name: nextName, script: nextScript, audioMap: nextAudioMap };
+      });
     },
     [onUpdateProject],
   );

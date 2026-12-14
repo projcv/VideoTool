@@ -1,3 +1,4 @@
+import { computeSpringCameraShake } from '../remotion/motionPhysics';
 import { createPrng, hashStringToSeed } from '../shared/prng';
 import type { CameraMove } from '../shared/schemas';
 
@@ -59,12 +60,17 @@ export function computeCameraTransform(input: CameraTransformInput): CameraTrans
       camX = -28 + 56 * p;
       break;
     case 'shake': {
-      camScale = 1.04;
-      const bucket = Math.floor(input.shotLocalTimeMs / 45);
-      const shakeRng = createPrng(hashStringToSeed(`${input.seed}:${input.shotId}:${bucket}`));
-      const damp = Math.max(0.25, 1 - p * 0.7);
-      camX = shakeRng.range(-10, 10) * damp;
-      camY = shakeRng.range(-8, 8) * damp;
+      // Rung chấn bằng xung tắt dần Remotion (liên tục, tắt gọn trong ~0.65s, không giật ngẫu nhiên)
+      camScale = 1.025;
+      const shake = computeSpringCameraShake({
+        shotLocalTimeMs: input.shotLocalTimeMs,
+        fps: 30,
+        seed: input.seed,
+        shotId: input.shotId,
+      });
+      camX = shake.x;
+      camY = shake.y;
+      camRotation = shake.rotation;
       break;
     }
     case 'drift': {
@@ -86,15 +92,15 @@ export function computeCameraTransform(input: CameraTransformInput): CameraTrans
       break;
     }
     case 'whip-pan': {
-      // L lia ngang tốc độ cao trong 280ms đầu cảnh rồi ổn định khung
-      const whipDur = 280;
+      // Lia ngang nhanh trong 260ms đầu cảnh rồi khóa khung vững vàng
+      const whipDur = 260;
       const whipT = Math.min(1, input.shotLocalTimeMs / whipDur);
       const eased = easeOutCubic(whipT);
       const dirRng = createPrng(hashStringToSeed(`${input.seed}:${input.shotId}:whip`));
       const dir = dirRng.next() < 0.5 ? 1 : -1;
-      camScale = 1.05 + (1 - eased) * 0.06;
-      camX = (1 - eased) * 260 * dir;
-      camRotation = (1 - eased) * 0.025 * dir;
+      camScale = 1.03 + (1 - eased) * 0.03;
+      camX = (1 - eased) * 140 * dir;
+      camRotation = (1 - eased) * 0.012 * dir;
       break;
     }
     case 'pull-out': {

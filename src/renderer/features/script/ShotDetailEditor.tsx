@@ -708,11 +708,9 @@ export function ShotDetailEditor({
               )}
             </FormField>
             <div className="sm:col-span-3">
-              <Switch
-                checked={shot.showSpeechBubble !== false}
-                onChange={(checked) => onChangeShot({ ...shot, showSpeechBubble: checked })}
-                label="Hiển thị bong bóng lời thoại phía trên nhân vật"
-              />
+              <p className="text-xs text-text-muted px-3 py-2 rounded-[var(--radius-sm)] bg-surface-subtle border border-border">
+                Bong bóng thoại nhân vật đã được tắt trên video — lời thoại hiển thị dưới dạng phụ đề căn giữa khung hình.
+              </p>
             </div>
           </div>
 

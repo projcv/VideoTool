@@ -1,0 +1,286 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import type { Texture } from 'pixi.js';
+import { AbsoluteFill, Audio, continueRender, delayRender, useCurrentFrame, useVideoConfig } from 'remotion';
+import { resolveAutoDirectForScript } from '../scene/autoDirect';
+import { SAFE_BOTTOM, SAFE_TOP, STAGE_H, STAGE_W } from '../scene/composer';
+import {
+  DEFAULT_PROJECT_STYLE,
+  type CaptionStyle,
+  type Character,
+  type ProjectStyleConfig,
+  type SceneQuality,
+  type Script,
+  type Timeline,
+} from '../shared/schemas';
+import { frameToMs, resolveStateAt } from '../shared/timeline';
+import { defaultStyleRegistry, resolveProjectStyles, type ResolvedShotStyle } from '../styles';
+import { loadExternalBackgroundTextures } from '../renderer/services/externalBgLoader';
+import { PixiStageCanvas } from './PixiStageCanvas';
+import { RemotionCaptionOverlay } from './RemotionCaptionOverlay';
+import { RemotionExplainerOverlay } from './RemotionExplainerOverlay';
+import {
+  computeRemotionStageTransitionStyle,
+  RemotionTransitionOverlay,
+} from './RemotionTransitionOverlay';
+
+export type CartoonVideoCompositionProps = {
+  script: Script;
+  characters: readonly Character[];
+  timeline: Timeline;
+  style?: ProjectStyleConfig;
+  sceneQuality?: SceneQuality;
+  captionsEnabled: boolean;
+  captionStyle: CaptionStyle;
+  showSafeArea?: boolean;
+  showShotCodeHud?: boolean;
+  quickLookOverride?: string | null;
+  /** Độ phân giải nội bộ của sân khấu PixiJS (540×960 cho preview nhanh, 1080×1920 cho xuất chính thức) */
+  stageRenderWidth?: number;
+  stageRenderHeight?: number;
+  /** URL WAV trộn sẵn (nhúng thẻ <Audio> khi xuất headless bằng @remotion/renderer) */
+  audioUrl?: string | null;
+  /** Cho phép tắt <Audio> trong composition nếu PreviewView tự điều phối audio bên ngoài */
+  muteEmbeddedAudio?: boolean;
+  /** Texture ảnh nền ngoài truyền sẵn từ PreviewView để tránh tải lại */
+  preloadedExternalBgTextures?: ReadonlyMap<string, Texture>;
+};
+
+/**
+ * Composition chính của Cartoon Studio trên kiến trúc Remotion (Mức 2):
+ * - Lớp nền & nhân vật 3D/2D: PixiJS v8 + Three.js 3D đồng bộ từng frame theo `useCurrentFrame()`.
+ * - Lớp thẻ giải thích nguyên lý: React/SVG với vật lý lò xo `spring()`.
+ * - Lớp phụ đề căn giữa khung hình: React/CSS với karaoke bật từ lò xo (không vẽ bong bóng thoại).
+ * - Lớp chuyển cảnh: Remotion spring transition (`fade`, `slide`, `wipe`, `paper-wipe`, `color-flash`, `whip-pan`).
+ */
+export const CartoonVideoComposition: React.FC<CartoonVideoCompositionProps> = ({
+  script,
+  characters,
+  timeline,
+  style,
+  sceneQuality,
+  captionsEnabled,
+  captionStyle,
+  showSafeArea = false,
+  showShotCodeHud = false,
+  quickLookOverride = null,
+  stageRenderWidth = 540,
+  stageRenderHeight = 960,
+  audioUrl = null,
+  muteEmbeddedAudio = false,
+  preloadedExternalBgTextures,
+}) => {
+  const frame = useCurrentFrame();
+  const { fps, width } = useVideoConfig();
+
+  const [loadedExtTextures, setLoadedExtTextures] = useState<Map<string, Texture> | null>(null);
+  const hasExternalBgs = useMemo(
+    () => script.shots.some((s) => Boolean(s.externalBackground?.imagePath)),
+    [script.shots],
+  );
+
+  // Khi chạy headless trong @remotion/renderer, tải ảnh nền ngoài và giữ delayRender cho tới khi xong
+  useEffect(() => {
+    if (preloadedExternalBgTextures || !hasExternalBgs) return;
+    let alive = true;
+    const handle = delayRender('Tải ảnh nền ngoài cho Remotion');
+    loadExternalBackgroundTextures(script)
+      .then((map) => {
+        if (alive) setLoadedExtTextures(map);
+      })
+      .finally(() => {
+        continueRender(handle);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [script, preloadedExternalBgTextures, hasExternalBgs]);
+
+  const effectiveExternalBgTextures = preloadedExternalBgTextures ?? loadedExtTextures ?? undefined;
+
+  const normalizedStyle = style ?? DEFAULT_PROJECT_STYLE;
+  const effectiveSceneQuality: SceneQuality = sceneQuality ?? normalizedStyle.sceneQuality ?? 'standard';
+
+  const resolvedStyles = useMemo(
+    () => resolveProjectStyles(script, normalizedStyle),
+    [script, normalizedStyle],
+  );
+
+  const resolvedShotStylesById = useMemo(() => {
+    const map = new Map<string, ResolvedShotStyle>();
+    const overrideLook = quickLookOverride ? defaultStyleRegistry.getLook(quickLookOverride) : undefined;
+    for (const item of resolvedStyles.shots) {
+      map.set(
+        item.shotId,
+        overrideLook
+          ? { ...item, lookId: overrideLook.manifest.id, lookAdapter: overrideLook }
+          : item,
+      );
+    }
+    return map;
+  }, [resolvedStyles.shots, quickLookOverride]);
+
+  const autoDirectByShotId = useMemo(
+    () => resolveAutoDirectForScript(script, Boolean(normalizedStyle.autoDirect)),
+    [script, normalizedStyle.autoDirect],
+  );
+
+  const timeMs = Math.min(Math.max(0, timeline.totalDurationMs - 1), frameToMs(frame, fps));
+  const state = useMemo(
+    () => resolveStateAt(timeline, script, characters, timeMs),
+    [timeline, script, characters, timeMs],
+  );
+
+  const resolvedShot = state ? resolvedShotStylesById.get(state.shot.id) : undefined;
+  const effectiveTransition = resolvedShot?.effectiveTransition ?? state?.transition ?? 'cut';
+  const stageTransitionStyle = state
+    ? computeRemotionStageTransitionStyle({
+        transition: effectiveTransition,
+        shotIndex: state.timelineShot.index,
+        shotLocalTimeMs: state.shotLocalTimeMs,
+        seed: script.meta.seed,
+        shotId: state.shot.id,
+        accentHex: resolvedShot?.transitionAccentHex,
+        fps,
+        stageWidth: width,
+      })
+    : {};
+
+  // Co giãn toàn bộ lớp overlay React/SVG theo tỷ lệ 1080×1920 chuẩn
+  const uiScale = width / STAGE_W;
+
+  return (
+    <AbsoluteFill style={{ backgroundColor: '#0b0e14', overflow: 'hidden' }}>
+      {audioUrl && !muteEmbeddedAudio && <Audio src={audioUrl} />}
+
+      {/* Nhóm sân khấu PixiJS + Three.js 3D chịu biến đổi chuyển cảnh lò xo của Remotion */}
+      <AbsoluteFill style={stageTransitionStyle}>
+        <PixiStageCanvas
+          timeline={timeline}
+          script={script}
+          characters={characters}
+          sceneQuality={effectiveSceneQuality}
+          captionStyle={captionStyle}
+          showSafeArea={showSafeArea}
+          showShotCodeHud={showShotCodeHud}
+          resolvedShotStylesById={resolvedShotStylesById}
+          autoDirectByShotId={autoDirectByShotId}
+          externalBgTexturesByPath={effectiveExternalBgTextures}
+          renderWidth={stageRenderWidth}
+          renderHeight={stageRenderHeight}
+          useRemotionOverlays
+        />
+      </AbsoluteFill>
+
+      {/* Lớp Overlay chuẩn 1080×1920 (co giãn mượt cho mọi độ phân giải 540×960 hoặc 1080×1920) */}
+      <div
+        style={{
+          position: 'absolute',
+          left: 0,
+          top: 0,
+          width: STAGE_W,
+          height: STAGE_H,
+          transform: `scale(${uiScale})`,
+          transformOrigin: 'top left',
+          pointerEvents: 'none',
+        }}
+      >
+        {/* Lớp thẻ giải thích nguyên lý dựng bằng React/SVG + Remotion spring */}
+        {state?.shot.explainer && (
+          <RemotionExplainerOverlay
+            block={state.shot.explainer}
+            shotLocalTimeMs={state.shotLocalTimeMs}
+            hasCharacters={state.characters.length > 0}
+            theme={resolvedShot?.lookAdapter.explainerTheme}
+          />
+        )}
+
+        {/* Lớp phụ đề tiếng Việt căn chính giữa khung hình (tắt hoàn toàn bong bóng thoại nhân vật) */}
+        {captionsEnabled && state?.activeLine && (
+          <RemotionCaptionOverlay
+            activeLine={state.activeLine}
+            timeMs={timeMs}
+            stylePreset={captionStyle}
+            hasExplainer={Boolean(state.shot.explainer)}
+          />
+        )}
+
+        {/* Lớp phủ chuyển cảnh Remotion (paper-wipe, color-flash, whip-pan, wipe) */}
+        {state && (
+          <RemotionTransitionOverlay
+            transition={effectiveTransition}
+            shotIndex={state.timelineShot.index}
+            shotLocalTimeMs={state.shotLocalTimeMs}
+            seed={script.meta.seed}
+            shotId={state.shot.id}
+            accentHex={resolvedShot?.transitionAccentHex}
+          />
+        )}
+
+        {/* HUD mã cảnh SH001 nếu bật */}
+        {showShotCodeHud && state && (
+          <div
+            style={{
+              position: 'absolute',
+              left: 42,
+              top: SAFE_TOP + 24,
+              width: 152,
+              height: 54,
+              borderRadius: 12,
+              backgroundColor: 'rgba(11, 14, 20, 0.8)',
+              border: '2px solid rgba(56, 189, 248, 0.7)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontFamily: "'JetBrains Mono', monospace",
+              fontSize: 24,
+              fontWeight: 800,
+              color: '#f8fafc',
+              zIndex: 50,
+            }}
+          >
+            {state.shot.id}
+          </div>
+        )}
+
+        {/* Lưới vùng an toàn 9:16 (12% đỉnh, 20% đáy, 16% cạnh phải) nếu bật */}
+        {showSafeArea && (
+          <div style={{ position: 'absolute', inset: 0, zIndex: 55 }}>
+            <div
+              style={{
+                position: 'absolute',
+                left: 0,
+                right: 0,
+                top: 0,
+                height: SAFE_TOP,
+                backgroundColor: 'rgba(239, 68, 68, 0.14)',
+                borderBottom: '2px dashed rgba(248, 113, 113, 0.8)',
+              }}
+            />
+            <div
+              style={{
+                position: 'absolute',
+                left: 0,
+                right: 0,
+                top: SAFE_BOTTOM,
+                bottom: 0,
+                backgroundColor: 'rgba(239, 68, 68, 0.14)',
+                borderTop: '2px dashed rgba(248, 113, 113, 0.8)',
+              }}
+            />
+            <div
+              style={{
+                position: 'absolute',
+                right: 0,
+                top: SAFE_TOP,
+                bottom: STAGE_H - SAFE_BOTTOM,
+                width: '16%',
+                backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                borderLeft: '2px dashed rgba(251, 191, 36, 0.75)',
+              }}
+            />
+          </div>
+        )}
+      </div>
+    </AbsoluteFill>
+  );
+};

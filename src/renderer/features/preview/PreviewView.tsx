@@ -18,8 +18,13 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { Player, type PlayerRef } from '@remotion/player';
 import type { Texture } from 'pixi.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CartoonVideoComposition,
+  type CartoonVideoCompositionProps,
+} from '../../../remotion/CartoonVideoComposition';
 import { DeterministicFrameRenderer } from '../../../render/frameRenderer';
 import { resolveAutoDirectForScript } from '../../../scene/autoDirect';
 import {
@@ -39,7 +44,7 @@ import {
   type SceneQuality,
   type Timeline,
 } from '../../../shared/schemas';
-import { msToFrame, resolveStateAt } from '../../../shared/timeline';
+import { makeLineKey, msToFrame, resolveStateAt } from '../../../shared/timeline';
 import {
   defaultStyleRegistry,
   normalizeProjectStyleConfig,
@@ -86,6 +91,7 @@ export function PreviewView({
   const [isPlaying, setIsPlaying] = useState(false);
   const [showSafeArea, setShowSafeArea] = useState(false);
   const [showLipSyncDebug, setShowLipSyncDebug] = useState(false);
+  const [previewEngine, setPreviewEngine] = useState<'remotion' | 'pixi'>('remotion');
   const [quality, setQuality] = useState<'50' | '100'>('50');
   const [muted, setMuted] = useState(false);
   const [loopShotId, setLoopShotId] = useState<string | null>(null);
@@ -104,9 +110,11 @@ export function PreviewView({
   const [mobileListOpen, setMobileListOpen] = useState(false);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
 
-  // Refs ổn định cho PixiJS & vòng phát rAF tách khỏi React state (bảo toàn ≥24 fps trên GTX 1650)
+  // Refs ổn định cho PixiJS / Remotion Player & vòng phát rAF tách khỏi React state (bảo toàn ≥24 fps trên GTX 1650)
   const stageHostRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<DeterministicFrameRenderer | null>(null);
+  const remotionPlayerRef = useRef<PlayerRef | null>(null);
+  const lastRemotionFrameRef = useRef<number>(-1);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const playheadMsRef = useRef<number>(0);
@@ -159,18 +167,70 @@ export function PreviewView({
     [timeline, project.script, project.characters, resolvedStyles.shots, quickLookOverride],
   );
 
+  const stageWidth = quality === '100' ? 1080 : 540;
+  const stageHeight = quality === '100' ? 1920 : 960;
+
+  const remotionInputProps = useMemo<CartoonVideoCompositionProps>(
+    () => ({
+      script: project.script,
+      characters: project.characters,
+      timeline,
+      style: project.style ?? DEFAULT_PROJECT_STYLE,
+      sceneQuality: effectiveSceneQuality,
+      captionsEnabled: project.settings.captionsEnabled,
+      captionStyle: effectiveCaptionStyle,
+      showSafeArea,
+      showShotCodeHud: project.settings.showShotCodeHud,
+      quickLookOverride,
+      stageRenderWidth: stageWidth,
+      stageRenderHeight: stageHeight,
+      audioUrl: null,
+      muteEmbeddedAudio: true,
+      preloadedExternalBgTextures: externalBgTextures,
+    }),
+    [
+      project.script,
+      project.characters,
+      timeline,
+      project.style,
+      effectiveSceneQuality,
+      project.settings.captionsEnabled,
+      effectiveCaptionStyle,
+      showSafeArea,
+      project.settings.showShotCodeHud,
+      quickLookOverride,
+      stageWidth,
+      stageHeight,
+      externalBgTextures,
+    ],
+  );
+
   const renderSingleFrameAt = useCallback(
     (ms: number) => {
-      const renderer = rendererRef.current;
-      if (!renderer || project.script.shots.length === 0) return;
+      if (project.script.shots.length === 0) return;
       const clamped = Math.max(0, Math.min(timeline.totalDurationMs, ms));
+      const targetFrame = Math.min(
+        Math.max(0, timeline.totalFrames - 1),
+        msToFrame(clamped, timeline.fps),
+      );
+
+      if (previewEngine === 'remotion') {
+        if (lastRemotionFrameRef.current !== targetFrame) {
+          lastRemotionFrameRef.current = targetFrame;
+          remotionPlayerRef.current?.seekTo(targetFrame);
+        }
+        return;
+      }
+
+      const renderer = rendererRef.current;
+      if (!renderer) return;
       renderer.renderAtTime(clamped, timeline, project.script, project.characters, {
         showSafeArea,
         captionsEnabled: project.settings.captionsEnabled,
         captionStyle: effectiveCaptionStyle,
         showShotCodeHud: project.settings.showShotCodeHud,
         seed: project.script.meta.seed,
-        frameIndex: msToFrame(clamped, timeline.fps),
+        frameIndex: targetFrame,
         resolvedShotStyle: getResolvedShotAt(clamped),
         sceneQuality: effectiveSceneQuality,
         autoDirectByShotId,
@@ -178,6 +238,7 @@ export function PreviewView({
       });
     },
     [
+      previewEngine,
       timeline,
       project.script,
       project.characters,
@@ -192,14 +253,12 @@ export function PreviewView({
     ],
   );
 
-  // Chỉ khởi tạo Pixi renderer khi mount hoặc khi người dùng chủ động đổi 50% ↔ 100% (KHÔNG bao giờ recreate khi resize!)
+  // Chỉ khởi tạo Pixi renderer rời khi đang chọn chế độ Pixi trực tiếp (tránh giữ 2 WebGL context cùng lúc trên GPU 4GB VRAM)
   useEffect(() => {
-    if (project.script.shots.length === 0) return;
+    if (previewEngine === 'remotion' || project.script.shots.length === 0) return;
     let alive = true;
-    const width = quality === '100' ? 1080 : 540;
-    const height = quality === '100' ? 1920 : 960;
     const renderer = new DeterministicFrameRenderer();
-    renderer.init({ width, height }).then((canvas) => {
+    renderer.init({ width: stageWidth, height: stageHeight }).then((canvas) => {
       if (!alive) {
         renderer.destroy();
         return;
@@ -218,7 +277,20 @@ export function PreviewView({
       rendererRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quality, project.script.shots.length > 0]);
+  }, [previewEngine, stageWidth, stageHeight, project.script.shots.length > 0]);
+
+  // Đồng bộ lại vị trí khung hình khi chuyển giữa Remotion Player ↔ Pixi hoặc đổi chất lượng sân khấu
+  useEffect(() => {
+    if (previewEngine === 'remotion') {
+      lastRemotionFrameRef.current = -1;
+      const targetFrame = Math.min(
+        Math.max(0, timeline.totalFrames - 1),
+        msToFrame(playheadMsRef.current, timeline.fps),
+      );
+      lastRemotionFrameRef.current = targetFrame;
+      remotionPlayerRef.current?.seekTo(targetFrame);
+    }
+  }, [previewEngine, stageWidth, stageHeight, timeline.totalFrames, timeline.fps]);
 
   // Vẽ lại khung hình khi dừng phát và dữ liệu/tùy chọn thay đổi
   useEffect(() => {
@@ -246,6 +318,38 @@ export function PreviewView({
       setMixingAudio(false);
     }
   }, [project, timeline, muted]);
+
+  // Tự động hủy bản mix âm thanh cũ khi kịch bản, người nói, tệp WAV hoặc nhạc nền thay đổi
+  const audioMixSignature = useMemo(() => {
+    const linesSig = project.script.shots
+      .map((s) =>
+        s.lines
+          .map((l, idx) => {
+            const key = makeLineKey(s.id, idx);
+            const meta = project.audioMap[key];
+            return `${key}:${l.speaker}:${l.text.length}:${meta?.fileName ?? ''}:${meta?.voice ?? ''}:${meta?.durationMs ?? 0}`;
+          })
+          .join('|'),
+      )
+      .join('||');
+    return `${timeline.totalDurationMs}|${project.settings.musicId}|${project.settings.musicVolume}|${linesSig}`;
+  }, [project.script.shots, project.audioMap, project.settings.musicId, project.settings.musicVolume, timeline.totalDurationMs]);
+
+  const prevAudioSigRef = useRef<string>(audioMixSignature);
+  useEffect(() => {
+    if (prevAudioSigRef.current === audioMixSignature) return;
+    prevAudioSigRef.current = audioMixSignature;
+    setIsPlaying(false);
+    if (audioElRef.current) {
+      audioElRef.current.pause();
+      audioElRef.current.removeAttribute('src');
+      audioElRef.current.load();
+    }
+    setMixedAudioUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+  }, [audioMixSignature]);
 
   useEffect(() => {
     return () => {
@@ -426,7 +530,7 @@ export function PreviewView({
     let missing = 0;
     for (const s of project.script.shots) {
       s.lines.forEach((_, idx) => {
-        if (!project.audioMap[`${s.id}:${idx}`]) missing += 1;
+        if (!project.audioMap[makeLineKey(s.id, idx)]) missing += 1;
       });
     }
     return missing;
@@ -486,6 +590,20 @@ export function PreviewView({
       {/* Hiển thị & Gỡ lỗi */}
       <div className="p-3.5 rounded-[var(--radius-md)] bg-surface border border-border space-y-3">
         <div className="text-xs font-semibold text-text">Hiển thị & Gỡ lỗi</div>
+
+        <FormField label="Động cơ xem trước">
+          <SegmentedControl<'remotion' | 'pixi'>
+            ariaLabel="Chọn động cơ xem trước"
+            size="sm"
+            fullWidth
+            value={previewEngine}
+            onChange={setPreviewEngine}
+            options={[
+              { value: 'remotion', label: 'Remotion (React/SVG)' },
+              { value: 'pixi', label: 'Pixi trực tiếp' },
+            ]}
+          />
+        </FormField>
 
         <FormField label="Chất lượng sân khấu">
           <SegmentedControl<'50' | '100'>
@@ -624,6 +742,9 @@ export function PreviewView({
       {/* Trạng thái khung hình hiện tại */}
       <div className="p-3.5 rounded-[var(--radius-md)] bg-surface border border-border space-y-2 text-xs">
         <div className="font-semibold text-text">Khung hình đang phát</div>
+        <div className="text-[11px] text-text-muted truncate" title={project.script.meta.topic}>
+          Chủ đề: <span className="text-text font-medium">{project.script.meta.topic}</span>
+        </div>
         <div className="grid grid-cols-2 gap-y-1 text-text-muted">
           <span>Cảnh:</span>
           <span className="font-mono text-text text-right">{activeState?.shot.id ?? '—'}</span>
@@ -654,12 +775,30 @@ export function PreviewView({
           <span>Thời tiết:</span>
           <span className="text-text text-right">{WEATHER_FX_LABELS[activeState?.shot.weather ?? 'none']}</span>
         </div>
-        {activeState?.activeLine && (
-          <div className="pt-2 border-t border-border">
-            <div className="text-[11px] font-semibold text-text-subtle">Câu thoại đang phát:</div>
-            <p className="text-xs text-text mt-0.5 leading-relaxed">“{activeState.activeLine.text}”</p>
-          </div>
-        )}
+        {activeState?.activeLine && (() => {
+          const speakerChar = project.characters.find((c) => c.id === activeState.activeLine!.speaker);
+          const isOnScreen = activeState.characters.some((c) => c.isSpeaking);
+          const audioMeta = project.audioMap[activeState.activeLine!.key];
+          return (
+            <div className="pt-2 border-t border-border space-y-1">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-text">
+                  Người nói: {speakerChar?.name ?? activeState.activeSpeakerName}
+                  {speakerChar ? ` (${speakerChar.gender === 'female' ? 'Nữ' : 'Nam'})` : ''}
+                </span>
+                <span className="text-text-subtle">
+                  {isOnScreen ? 'Trên hình' : 'Thuyết minh'}
+                </span>
+              </div>
+              {audioMeta?.voice && (
+                <div className="text-[11px] text-text-muted">
+                  Giọng WAV: <span className="font-mono text-text">{audioMeta.voice}</span>
+                </div>
+              )}
+              <p className="text-xs text-text mt-0.5 leading-relaxed">“{activeState.activeLine.text}”</p>
+            </div>
+          );
+        })()}
       </div>
     </div>
   );
@@ -727,7 +866,29 @@ export function PreviewView({
           >
             {/* Khung sân khấu 9:16 giữ bộ đệm nội bộ cố định, chỉ scale bằng CSS */}
             <div className="relative mx-auto aspect-[9/16] max-h-[46dvh] sm:max-h-[56dvh] lg:max-h-[60dvh] w-auto rounded-[var(--radius-md)] overflow-hidden bg-slate-950 border border-border-strong shadow-[var(--shadow-md)]">
-              <div ref={stageHostRef} className="pixi-stage-host w-full h-full" />
+              {previewEngine === 'remotion' ? (
+                <Player
+                  ref={remotionPlayerRef}
+                  component={CartoonVideoComposition}
+                  inputProps={remotionInputProps}
+                  durationInFrames={Math.max(1, timeline.totalFrames)}
+                  fps={timeline.fps}
+                  compositionWidth={stageWidth}
+                  compositionHeight={stageHeight}
+                  initialFrame={Math.min(
+                    Math.max(0, timeline.totalFrames - 1),
+                    msToFrame(playheadMsRef.current, timeline.fps),
+                  )}
+                  controls={false}
+                  clickToPlay={false}
+                  doubleClickToFullscreen={false}
+                  spaceKeyToPlayOrPause={false}
+                  acknowledgeRemotionLicense
+                  style={{ width: '100%', height: '100%' }}
+                />
+              ) : (
+                <div ref={stageHostRef} className="pixi-stage-host w-full h-full" />
+              )}
 
               {/* Lớp phủ gỡ lỗi khẩu hình Lip-sync */}
               {showLipSyncDebug && (

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { createPrng, hashStringToSeed } from '../shared/prng';
+import { hashStringToSeed } from '../shared/prng';
 import type { CameraAngle, CameraMove, CustomBackground, ShotSize, TimeOfDay } from '../shared/schemas';
 import { buildThreeScene, type BuiltThreeScene } from './threeScenes';
 import { disposeAllCachedThreeTextures } from './threeTextures';
@@ -134,13 +134,16 @@ export class ThreeStageRenderer {
 
   init(width: number, height: number): boolean {
     if (typeof document === 'undefined') return false;
-    if (this.ready && this.width === width && this.height === height) return true;
+    // Giới hạn kích thước kết xuất 3D nội bộ tối đa 540×960 để giữ VRAM nhẹ (an toàn cho GPU 4GB khi xuất 1080×1920)
+    const targetW = Math.max(270, Math.min(540, Math.round(width)));
+    const targetH = Math.max(480, Math.min(960, Math.round(height)));
+    if (this.ready && this.width === targetW && this.height === targetH) return true;
     if (this.ready) {
       this.destroy();
     }
 
-    this.width = Math.max(270, Math.min(1080, Math.round(width)));
-    this.height = Math.max(480, Math.min(1920, Math.round(height)));
+    this.width = targetW;
+    this.height = targetH;
     this.isSoftwareGl = detectSoftwareWebGl();
 
     try {
@@ -154,13 +157,14 @@ export class ThreeStageRenderer {
       renderer.setSize(this.width, this.height, false);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.02;
+      renderer.toneMappingExposure = 1.06;
       renderer.shadowMap.enabled = !this.isSoftwareGl;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.domElement.addEventListener(
         'webglcontextlost',
         (evt) => {
           evt.preventDefault();
+          this.ready = false;
         },
         false,
       );
@@ -344,51 +348,66 @@ export class ThreeStageRenderer {
     }
 
     // 3. Góc nhìn xiên 3/4 đặc trưng của từng phòng (vd cung điện) + hướng nhẹ về nhân vật đang nói
-    const focusDelta = (params.focusXNorm - 0.5) * 0.55;
-    let yawRad = built.defaultYawOffsetRad + focusDelta * 0.14;
+    const focusDelta = (params.focusXNorm - 0.5) * 0.42;
+    let yawRad = built.defaultYawOffsetRad + focusDelta * 0.1;
     let dollyDelta = 0;
-    let panX = focusDelta * 0.42;
+    let panX = focusDelta * 0.3;
     let panY = 0;
     let rollZ = 0;
 
-    // 4. Chuyển động máy quay 3D thật (cameraMove)
+    // 4. Chuyển động máy quay 3D thật (cameraMove) — mượt, liên tục, không giật khung hình
     const smoothP = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
     switch (params.cameraMove) {
       case 'zoom-in':
-        dollyDelta = -0.68 * smoothP;
+        dollyDelta = -0.58 * smoothP;
         break;
       case 'zoom-out':
-        dollyDelta = -0.62 * (1 - smoothP);
+        dollyDelta = -0.52 * (1 - smoothP);
         break;
       case 'push-in':
-        dollyDelta = -0.82 * smoothP;
-        panY = 0.08 * smoothP;
+        dollyDelta = -0.68 * smoothP;
+        panY = 0.05 * smoothP;
+        break;
+      case 'pull-out':
+        dollyDelta = 0.58 * smoothP;
+        panY = 0.03 * smoothP;
         break;
       case 'pan-left':
-        panX += 0.48 - 0.96 * smoothP;
-        yawRad += 0.06 - 0.12 * smoothP;
+        panX += 0.34 - 0.68 * smoothP;
+        yawRad += 0.042 - 0.084 * smoothP;
         break;
       case 'pan-right':
-        panX += -0.48 + 0.96 * smoothP;
-        yawRad += -0.06 + 0.12 * smoothP;
+        panX += -0.34 + 0.68 * smoothP;
+        yawRad += -0.042 + 0.084 * smoothP;
+        break;
+      case 'whip-pan': {
+        const settle = 1 - Math.pow(1 - Math.min(1, p * 2.2), 3);
+        panX += (1 - settle) * 0.42;
+        yawRad += (1 - settle) * 0.05;
+        break;
+      }
+      case 'follow':
+        panX += focusDelta * 0.24;
+        dollyDelta = -0.22 * smoothP;
         break;
       case 'drift':
-        panX += Math.sin(tSec * 0.72) * 0.22;
-        panY += Math.cos(tSec * 0.58) * 0.07;
-        yawRad += Math.sin(tSec * 0.52) * 0.032;
+        panX += Math.sin(tSec * 0.65) * 0.15;
+        panY += Math.cos(tSec * 0.52) * 0.045;
+        yawRad += Math.sin(tSec * 0.48) * 0.022;
         break;
       case 'shake': {
-        const step = Math.floor(params.shotLocalTimeMs / 34);
-        const rng = createPrng(hashStringToSeed(`3dshake:${params.seed}:${params.shotId}:${step}`));
-        panX += rng.range(-0.08, 0.08);
-        panY += rng.range(-0.06, 0.06);
-        rollZ = rng.range(-0.016, 0.016);
+        // Rung chấn điện ảnh liên tục và tắt dần nhanh trong ~0.6s (không nhảy bước ngẫu nhiên từng khung)
+        const phase = (hashStringToSeed(`3dshake:${params.seed}:${params.shotId}`) % 628) / 100;
+        const decay = Math.exp(-tSec * 4.2);
+        panX += (Math.sin(tSec * 26 + phase) * 0.024 + Math.sin(tSec * 41 + phase * 1.6) * 0.01) * decay;
+        panY += Math.cos(tSec * 22 + phase * 1.2) * 0.016 * decay;
+        rollZ = Math.sin(tSec * 18 + phase) * 0.0045 * decay;
         break;
       }
       case 'static':
       default:
         // Hơi thở cực nhẹ của máy quay để không gian 3D có cảm giác sống động nhưng vẫn giữ ổn định khung
-        panX += Math.sin(tSec * 0.45) * 0.035;
+        panX += Math.sin(tSec * 0.42) * 0.022;
         break;
     }
 
@@ -441,69 +460,82 @@ export class ThreeStageRenderer {
       return null;
     }
 
-    const built = this.getOrBuildScene(params);
-
-    // Gắn đúng nhóm bối cảnh và tiền cảnh vào 2 scene WebGL
-    if (this.activeBgGroup !== built.bgGroup) {
-      if (this.activeBgGroup) this.bgScene.remove(this.activeBgGroup);
-      this.bgScene.add(built.bgGroup);
-      this.activeBgGroup = built.bgGroup;
+    const gl = this.renderer.getContext();
+    if (!gl || gl.isContextLost()) {
+      this.ready = false;
+      return null;
     }
-    if (this.activeFgGroup !== built.fgGroup) {
-      if (this.activeFgGroup) this.fgScene.remove(this.activeFgGroup);
-      if (built.fgGroup.children.length > 0) {
-        this.fgScene.add(built.fgGroup);
-        this.activeFgGroup = built.fgGroup;
-      } else {
-        this.activeFgGroup = null;
+
+    try {
+      const built = this.getOrBuildScene(params);
+
+      // Gắn đúng nhóm bối cảnh và tiền cảnh vào 2 scene WebGL
+      if (this.activeBgGroup !== built.bgGroup) {
+        if (this.activeBgGroup) this.bgScene.remove(this.activeBgGroup);
+        this.bgScene.add(built.bgGroup);
+        this.activeBgGroup = built.bgGroup;
       }
-    }
+      if (this.activeFgGroup !== built.fgGroup) {
+        if (this.activeFgGroup) this.fgScene.remove(this.activeFgGroup);
+        if (built.fgGroup.children.length > 0) {
+          this.fgScene.add(built.fgGroup);
+          this.activeFgGroup = built.fgGroup;
+        } else {
+          this.activeFgGroup = null;
+        }
+      }
 
-    // Cập nhật nền bầu trời, sương mù chiều sâu và cường độ phản xạ theo thời điểm trong ngày
-    _tmpColor.setHex(built.backgroundHex);
-    this.bgScene.background = _tmpColor;
-    if (!this.bgScene.fog || !(this.bgScene.fog instanceof THREE.Fog)) {
-      this.bgScene.fog = new THREE.Fog(built.fogHex, built.fogNear, built.fogFar);
-    } else {
-      this.bgScene.fog.color.setHex(built.fogHex);
-      this.bgScene.fog.near = built.fogNear;
-      this.bgScene.fog.far = built.fogFar;
-    }
-    this.bgScene.environmentIntensity =
-      params.timeOfDay === 'night' ? 0.14 : params.timeOfDay === 'sunset' ? 0.22 : 0.24;
+      // Cập nhật nền bầu trời, sương mù chiều sâu, phơi sáng và cường độ phản xạ theo thời điểm trong ngày
+      _tmpColor.setHex(built.backgroundHex);
+      this.bgScene.background = _tmpColor;
+      if (!this.bgScene.fog || !(this.bgScene.fog instanceof THREE.Fog)) {
+        this.bgScene.fog = new THREE.Fog(built.fogHex, built.fogNear, built.fogFar);
+      } else {
+        this.bgScene.fog.color.setHex(built.fogHex);
+        this.bgScene.fog.near = built.fogNear;
+        this.bgScene.fog.far = built.fogFar;
+      }
+      this.bgScene.environmentIntensity =
+        params.timeOfDay === 'night' ? 0.18 : params.timeOfDay === 'sunset' ? 0.28 : 0.34;
+      this.renderer.toneMappingExposure =
+        params.timeOfDay === 'night' ? 0.96 : params.timeOfDay === 'sunset' ? 1.03 : 1.08;
 
-    // Cập nhật animation tất định (kim đồng hồ, ánh nến, cánh đồng, mây...)
-    const timeSec = params.timeMs / 1000;
-    for (const anim of built.animables) {
-      anim.update(timeSec);
-    }
+      // Cập nhật animation tất định (kim đồng hồ, ánh nến, cánh đồng, mây...)
+      const timeSec = params.timeMs / 1000;
+      for (const anim of built.animables) {
+        anim.update(timeSec);
+      }
 
-    // Cập nhật camera 3D và ánh sáng phát quang từ đạo cụ
-    this.updateCamera(params, built);
-    this.updateGlowLights(params.glowLights, timeSec);
+      // Cập nhật camera 3D và ánh sáng phát quang từ đạo cụ
+      this.updateCamera(params, built);
+      this.updateGlowLights(params.glowLights, timeSec);
 
-    // Lượt 1: Dựng lớp bối cảnh 3D chính (đục hoàn toàn) và sao chép vào bgOutCanvas ổn định
-    this.renderer.setClearColor(built.backgroundHex, 1);
-    this.renderer.clear();
-    this.renderer.render(this.bgScene, this.camera);
-    this.bgOutCtx.clearRect(0, 0, this.width, this.height);
-    this.bgOutCtx.drawImage(this.renderer.domElement, 0, 0, this.width, this.height);
-
-    // Lượt 2 (tùy chọn): Dựng lớp tiền cảnh 3D trong suốt (bàn làm việc gỗ) để kẹp nhân vật 2D phía sau
-    const hasFg = built.fgGroup.children.length > 0;
-    if (hasFg) {
-      this.renderer.setClearColor(0x000000, 0);
+      // Lượt 1: Dựng lớp bối cảnh 3D chính (đục hoàn toàn) và sao chép vào bgOutCanvas ổn định
+      this.renderer.setClearColor(built.backgroundHex, 1);
       this.renderer.clear();
-      this.renderer.render(this.fgScene, this.camera);
-      this.fgOutCtx.clearRect(0, 0, this.width, this.height);
-      this.fgOutCtx.drawImage(this.renderer.domElement, 0, 0, this.width, this.height);
-    }
+      this.renderer.render(this.bgScene, this.camera);
+      this.bgOutCtx.clearRect(0, 0, this.width, this.height);
+      this.bgOutCtx.drawImage(this.renderer.domElement, 0, 0, this.width, this.height);
 
-    return {
-      bgCanvas: this.bgOutCanvas,
-      fgCanvas: hasFg ? this.fgOutCanvas : null,
-      hasForegroundDesk: hasFg,
-    };
+      // Lượt 2 (tùy chọn): Dựng lớp tiền cảnh 3D trong suốt (bàn làm việc gỗ) để kẹp nhân vật 2D phía sau
+      const hasFg = built.fgGroup.children.length > 0;
+      if (hasFg) {
+        this.renderer.setClearColor(0x000000, 0);
+        this.renderer.clear();
+        this.renderer.render(this.fgScene, this.camera);
+        this.fgOutCtx.clearRect(0, 0, this.width, this.height);
+        this.fgOutCtx.drawImage(this.renderer.domElement, 0, 0, this.width, this.height);
+      }
+
+      return {
+        bgCanvas: this.bgOutCanvas,
+        fgCanvas: hasFg ? this.fgOutCanvas : null,
+        hasForegroundDesk: hasFg,
+      };
+    } catch {
+      this.ready = false;
+      return null;
+    }
   }
 
   destroy(): void {
@@ -530,7 +562,15 @@ export class ThreeStageRenderer {
     }
 
     if (this.renderer) {
+      const gl = this.renderer.getContext();
       this.renderer.dispose();
+      try {
+        if (gl && !gl.isContextLost()) {
+          gl.getExtension('WEBGL_lose_context')?.loseContext();
+        }
+      } catch {
+        // Bỏ qua nếu ngữ cảnh đã được giải phóng bởi trình duyệt
+      }
       this.renderer = null;
     }
     this.bgScene = null;

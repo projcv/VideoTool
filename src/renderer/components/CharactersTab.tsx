@@ -196,7 +196,13 @@ export function CharactersTab({ project, localVoices, onUpdateProject, onSaveNow
       })
       .then(() => {
         if (!mounted) {
+          const gl = (app.renderer as { gl?: WebGLRenderingContext | null } | undefined)?.gl;
           app.destroy(true);
+          try {
+            if (gl && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
+          } catch {
+            // Bỏ qua nếu ngữ cảnh đã giải phóng
+          }
           return;
         }
         pixiAppRef.current = app;
@@ -211,7 +217,13 @@ export function CharactersTab({ project, localVoices, onUpdateProject, onSaveNow
     return () => {
       mounted = false;
       if (pixiAppRef.current) {
+        const gl = (pixiAppRef.current.renderer as { gl?: WebGLRenderingContext | null } | undefined)?.gl;
         pixiAppRef.current.destroy(true, { children: true });
+        try {
+          if (gl && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
+        } catch {
+          // Bỏ qua nếu ngữ cảnh đã giải phóng
+        }
         pixiAppRef.current = null;
       }
     };

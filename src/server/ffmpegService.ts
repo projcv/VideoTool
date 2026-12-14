@@ -27,8 +27,50 @@ export interface SystemCapabilities {
   ffmpegAvailable: boolean;
   ffmpegVersion: string | null;
   ffprobeAvailable: boolean;
+  remotionAvailable: boolean;
+  remotionBrowserPath: string | null;
   serverLocalTtsConfigured: boolean;
   geminiConfigured: boolean;
+}
+
+export function detectRemotionBrowserExecutable(): string | null {
+  const fromEnv = process.env.REMOTION_BROWSER_EXECUTABLE?.trim();
+  if (fromEnv && fs.existsSync(fromEnv)) return fromEnv;
+
+  const candidates: string[] = [];
+  if (process.platform === 'win32') {
+    const localAppData = process.env.LOCALAPPDATA ?? '';
+    candidates.push(
+      'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+      'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+      ...(localAppData ? [path.join(localAppData, 'Google', 'Chrome', 'Application', 'chrome.exe')] : []),
+      'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+      'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    );
+  } else if (process.platform === 'darwin') {
+    candidates.push(
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      '/Applications/Chromium.app/Contents/MacOS/Chromium',
+      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    );
+  } else {
+    candidates.push(
+      '/usr/bin/google-chrome',
+      '/usr/bin/google-chrome-stable',
+      '/usr/bin/chromium',
+      '/usr/bin/chromium-browser',
+      '/snap/bin/chromium',
+    );
+  }
+
+  for (const p of candidates) {
+    try {
+      if (fs.existsSync(p)) return p;
+    } catch {
+      // Bỏ qua đường dẫn không truy cập được
+    }
+  }
+  return null;
 }
 
 function getFfmpegBin(): string {
@@ -63,10 +105,14 @@ export async function detectCapabilities(): Promise<SystemCapabilities> {
     ffprobeAvailable = false;
   }
 
+  const remotionBrowserPath = detectRemotionBrowserExecutable();
+
   return {
     ffmpegAvailable,
     ffmpegVersion,
     ffprobeAvailable,
+    remotionAvailable: true,
+    remotionBrowserPath,
     serverLocalTtsConfigured: Boolean(process.env.VIENEU_TTS_URL?.trim()),
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
   };
@@ -187,6 +233,140 @@ export function cancelFfmpegExportSession(jobId: string): void {
   sessions.delete(jobId);
 }
 
+/** Trộn âm 48kHz (voice + auto-ducked music + SFX), chuẩn hóa -14 LUFS, ghép MP4, ghi SRT và chạy ffprobe QA */
+export async function finalizeVideoWithAudioAndQa(params: {
+  jobId: string;
+  project: Project;
+  timeline: Timeline;
+  silentVideoPath: string;
+  finalVideoPath: string;
+  srtPath: string;
+  width: number;
+  height: number;
+  fps: number;
+  overflowWarnings: number;
+  /** Nếu video đầu vào đã được nhúng sẵn âm thanh (ví dụ qua Remotion khi máy thiếu FFmpeg), bỏ qua bước mux lại */
+  skipAudioMux?: boolean;
+}): Promise<{
+  videoFileName: string;
+  srtFileName: string;
+  qaReport: QaReport;
+}> {
+  const { audioDir, outDir } = ensureProjectDirs(params.project.id);
+  const rawMixPath = resolveInside(outDir, `.tmp-${params.jobId}-raw-mix.wav`);
+  const mixedAudioPath = resolveInside(outDir, `.tmp-${params.jobId}-mix.wav`);
+
+  // 1. Ghi phụ đề .srt khớp Timeline
+  const srtContent = buildSrt(params.timeline, params.project.characters);
+  writeFileAtomic(params.srtPath, srtContent);
+
+  // 2. Gom toàn bộ tệp WAV thoại và trộn bằng bộ trộn dùng chung 48kHz (Voice + Nhạc auto-ducking + SFX)
+  const voiceClips: VoiceClipInput[] = [];
+  for (const shot of params.timeline.shots) {
+    for (const line of shot.lines) {
+      const meta = params.project.audioMap[line.key];
+      if (!meta) continue;
+      const p = resolveInside(audioDir, meta.fileName);
+      if (fs.existsSync(p)) {
+        voiceClips.push({ startMs: line.startMs, wavBytes: new Uint8Array(fs.readFileSync(p)) });
+      }
+    }
+  }
+
+  const projectStyle = params.project.style ?? DEFAULT_PROJECT_STYLE;
+  const resolvedStyles = resolveProjectStyles(params.project.script, projectStyle);
+  const musicPackId =
+    params.project.settings.musicId === 'none'
+      ? 'none'
+      : (projectStyle.music?.pack ?? params.project.settings.musicId);
+
+  const mixed = mixProjectAudioPcm48k({
+    script: params.project.script,
+    timeline: params.timeline,
+    voiceClips,
+    musicPackId,
+    musicVolume: params.project.settings.musicVolume,
+    musicSeed: projectStyle.music?.seed ?? params.project.script.meta.seed,
+    sfxEnabled: Boolean(projectStyle.sfx),
+    resolvedShots: resolvedStyles.shots,
+    sampleRate: SHARED_AUDIO_SAMPLE_RATE,
+  });
+
+  const totalSec = (params.timeline.totalDurationMs / 1000).toFixed(3);
+  const hasFinalAudio = mixed.hasVoice || mixed.hasMusic || mixed.sfxEvents.length > 0;
+
+  if (!params.skipAudioMux) {
+    if (hasFinalAudio) {
+      writeFileAtomic(rawMixPath, Buffer.from(mixed.wavBytes));
+      const targetLufs = params.project.settings.loudnessTargetLufs;
+      await execFileAsync(
+        getFfmpegBin(),
+        [
+          '-y',
+          '-i', rawMixPath,
+          '-af', `aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=${targetLufs}:TP=-1.5:LRA=11`,
+          '-t', totalSec,
+          mixedAudioPath,
+        ],
+        { timeout: 120000 },
+      );
+    }
+
+    // 3. Mux video + audio thành MP4 hoàn chỉnh
+    if (hasFinalAudio && fs.existsSync(mixedAudioPath)) {
+      await execFileAsync(
+        getFfmpegBin(),
+        [
+          '-y',
+          '-i', params.silentVideoPath,
+          '-i', mixedAudioPath,
+          '-c:v', 'copy',
+          '-c:a', 'aac',
+          '-b:a', '192k',
+          '-movflags', '+faststart',
+          params.finalVideoPath,
+        ],
+        { timeout: 120000 },
+      );
+    } else if (params.silentVideoPath !== params.finalVideoPath) {
+      fs.renameSync(params.silentVideoPath, params.finalVideoPath);
+    }
+  } else if (params.silentVideoPath !== params.finalVideoPath) {
+    fs.renameSync(params.silentVideoPath, params.finalVideoPath);
+  }
+
+  // Dọn tệp tạm
+  [params.silentVideoPath, rawMixPath, mixedAudioPath].forEach((f) => {
+    if (f !== params.finalVideoPath && fs.existsSync(f)) {
+      fs.rmSync(f, { force: true });
+    }
+  });
+
+  // 4. Chạy ffprobe kiểm tra thực tế chất lượng xuất bản (QA Report)
+  const qaReport = await runQaProbe({
+    project: params.project,
+    timeline: params.timeline,
+    videoPath: params.finalVideoPath,
+    srtFileName: path.basename(params.srtPath),
+    expectedWidth: params.width,
+    expectedHeight: params.height,
+    expectedFps: params.fps,
+    expectedDurationMs: params.timeline.totalDurationMs,
+    overflowWarnings: params.overflowWarnings,
+    hasAudioFallback: hasFinalAudio,
+    duckingMetrics: mixed.duckingMetrics,
+  });
+
+  const qaPath = resolveInside(outDir, `${path.basename(params.finalVideoPath, '.mp4')}-qa.json`);
+  writeFileAtomic(qaPath, JSON.stringify(qaReport, null, 2));
+
+  return {
+    videoFileName: path.basename(params.finalVideoPath),
+    srtFileName: path.basename(params.srtPath),
+    qaReport,
+  };
+}
+
 /** Hoàn tất pipe video, trộn giọng + nhạc nền (ducking + loudnorm), ghép MP4 và chạy QA bằng ffprobe */
 export async function finishFfmpegExportSession(params: {
   jobId: string;
@@ -213,112 +393,18 @@ export async function finishFfmpegExportSession(params: {
       throw new Error(`FFmpeg mã hóa khung hình thất bại (mã ${exitCode}): ${session.stderrLines.slice(-4).join(' ')}`);
     }
 
-    const { audioDir, outDir } = ensureProjectDirs(params.project.id);
-    const rawMixPath = resolveInside(outDir, `.tmp-${session.jobId}-raw-mix.wav`);
-    const mixedAudioPath = resolveInside(outDir, `.tmp-${session.jobId}-mix.wav`);
-
-    // 1. Ghi phụ đề .srt khớp Timeline
-    const srtContent = buildSrt(params.timeline, params.project.characters);
-    writeFileAtomic(session.srtPath, srtContent);
-
-    // 2. Gom toàn bộ tệp WAV thoại và trộn bằng bộ trộn dùng chung 48kHz (Voice + Nhạc auto-ducking + SFX)
-    const voiceClips: VoiceClipInput[] = [];
-    for (const shot of params.timeline.shots) {
-      for (const line of shot.lines) {
-        const meta = params.project.audioMap[line.key];
-        if (!meta) continue;
-        const p = resolveInside(audioDir, meta.fileName);
-        if (fs.existsSync(p)) {
-          voiceClips.push({ startMs: line.startMs, wavBytes: new Uint8Array(fs.readFileSync(p)) });
-        }
-      }
-    }
-
-    const projectStyle = params.project.style ?? DEFAULT_PROJECT_STYLE;
-    const resolvedStyles = resolveProjectStyles(params.project.script, projectStyle);
-    const musicPackId =
-      params.project.settings.musicId === 'none'
-        ? 'none'
-        : (projectStyle.music?.pack ?? params.project.settings.musicId);
-
-    const mixed = mixProjectAudioPcm48k({
-      script: params.project.script,
-      timeline: params.timeline,
-      voiceClips,
-      musicPackId,
-      musicVolume: params.project.settings.musicVolume,
-      musicSeed: projectStyle.music?.seed ?? params.project.script.meta.seed,
-      sfxEnabled: Boolean(projectStyle.sfx),
-      resolvedShots: resolvedStyles.shots,
-      sampleRate: SHARED_AUDIO_SAMPLE_RATE,
-    });
-
-    const totalSec = (params.timeline.totalDurationMs / 1000).toFixed(3);
-    const hasFinalAudio = mixed.hasVoice || mixed.hasMusic || mixed.sfxEvents.length > 0;
-    if (hasFinalAudio) {
-      writeFileAtomic(rawMixPath, Buffer.from(mixed.wavBytes));
-      const targetLufs = params.project.settings.loudnessTargetLufs;
-      await execFileAsync(
-        getFfmpegBin(),
-        [
-          '-y',
-          '-i', rawMixPath,
-          '-af', `aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=${targetLufs}:TP=-1.5:LRA=11`,
-          '-t', totalSec,
-          mixedAudioPath,
-        ],
-        { timeout: 120000 },
-      );
-    }
-
-    // 3. Mux video + audio thành MP4 hoàn chỉnh
-    if (hasFinalAudio && fs.existsSync(mixedAudioPath)) {
-      await execFileAsync(
-        getFfmpegBin(),
-        [
-          '-y',
-          '-i', session.tempVideoPath,
-          '-i', mixedAudioPath,
-          '-c:v', 'copy',
-          '-c:a', 'aac',
-          '-b:a', '192k',
-          '-movflags', '+faststart',
-          session.finalVideoPath,
-        ],
-        { timeout: 120000 },
-      );
-    } else {
-      fs.renameSync(session.tempVideoPath, session.finalVideoPath);
-    }
-
-    // Dọn tệp tạm
-    [session.tempVideoPath, rawMixPath, mixedAudioPath].forEach((f) => {
-      if (fs.existsSync(f)) fs.rmSync(f, { force: true });
-    });
-
-    // 4. Chạy ffprobe kiểm tra thực tế chất lượng xuất bản (QA Report)
-    const qaReport = await runQaProbe({
+    return await finalizeVideoWithAudioAndQa({
+      jobId: session.jobId,
       project: params.project,
       timeline: params.timeline,
-      videoPath: session.finalVideoPath,
-      srtFileName: path.basename(session.srtPath),
-      expectedWidth: session.width,
-      expectedHeight: session.height,
-      expectedFps: session.fps,
-      expectedDurationMs: params.timeline.totalDurationMs,
+      silentVideoPath: session.tempVideoPath,
+      finalVideoPath: session.finalVideoPath,
+      srtPath: session.srtPath,
+      width: session.width,
+      height: session.height,
+      fps: session.fps,
       overflowWarnings: params.overflowWarnings,
-      hasAudioFallback: hasFinalAudio,
-      duckingMetrics: mixed.duckingMetrics,
     });
-
-    const qaPath = resolveInside(outDir, `${path.basename(session.finalVideoPath, '.mp4')}-qa.json`);
-    writeFileAtomic(qaPath, JSON.stringify(qaReport, null, 2));
-
-    return {
-      videoFileName: path.basename(session.finalVideoPath),
-      srtFileName: path.basename(session.srtPath),
-      qaReport,
-    };
   } finally {
     sessions.delete(params.jobId);
   }

@@ -18,6 +18,7 @@ import type {
   TimelineWord,
   TransitionType,
 } from './schemas';
+import { computeSpringPoseBlend } from '../remotion/motionPhysics';
 
 export function makeLineKey(shotId: string, lineIndex: number): string {
   return `${shotId}-${lineIndex}`;
@@ -280,10 +281,24 @@ export interface ResolvedCharacterState {
   slot: 'left' | 'center' | 'right';
   facing: 'left' | 'right';
   pose: Pose;
+  /** Tư thế ngay trước thời điểm chuyển để nội suy mượt không bị giật khung */
+  prevPose: Pose;
+  /** Hệ số hòa trộn tư thế 0..1 (1 = đã ổn định ở pose hiện tại) */
+  poseBlend: number;
   emotion: Emotion;
   mouthShape: MouthShape;
   isSpeaking: boolean;
+  /** True khi có nhân vật khác đang nói và nhân vật này đang lắng nghe */
+  isListening: boolean;
+  /** Hướng quay/nghiêng nhẹ đầu về phía người đang nói (-1 trái, 0 thẳng, +1 phải) */
+  listenerLookBias: number;
 }
+
+const SLOT_DEFAULT_X: Record<'left' | 'center' | 'right', number> = {
+  left: 300,
+  center: 540,
+  right: 780,
+};
 
 export interface ResolvedSceneState {
   timeMs: number;
@@ -320,8 +335,10 @@ export function resolveStateAt(
   const shotLocalTimeMs = Math.max(0, clampedMs - timelineShot.startMs);
   const shotProgress = timelineShot.durationMs > 0 ? Math.min(1, shotLocalTimeMs / timelineShot.durationMs) : 0;
 
-  const activeLine =
-    timelineShot.lines.find((line) => clampedMs >= line.startMs && clampedMs < line.endMs) ?? null;
+  const activeLineIdx = timelineShot.lines.findIndex(
+    (line) => clampedMs >= line.startMs && clampedMs < line.endMs,
+  );
+  const activeLine = activeLineIdx >= 0 ? timelineShot.lines[activeLineIdx]! : null;
   const lineLocalTimeMs = activeLine ? Math.max(0, clampedMs - activeLine.startMs) : 0;
   const lineProgress =
     activeLine && activeLine.durationMs > 0 ? Math.min(1, lineLocalTimeMs / activeLine.durationMs) : 0;
@@ -336,17 +353,75 @@ export function resolveStateAt(
   const fallbackChar = characters[0];
   const activeSpeakerName = activeLine ? (charMap.get(activeLine.speaker)?.name ?? activeLine.speaker) : '';
 
+  const speakerPlacement = activeLine
+    ? shot.characters.find((p) => p.characterId === activeLine.speaker)
+    : undefined;
+  const speakerX = speakerPlacement
+    ? (speakerPlacement.x ?? SLOT_DEFAULT_X[speakerPlacement.slot])
+    : null;
+
+  const POSE_BLEND_IN_MS = 260;
+  const POSE_BLEND_OUT_MS = 280;
+
   const resolvedCharacters: ResolvedCharacterState[] = shot.characters
     .map((placement) => {
       const charObj = charMap.get(placement.characterId) ?? fallbackChar;
       if (!charObj) return null;
       const isSpeaking = activeLine?.speaker === placement.characterId;
-      const pose: Pose = isSpeaking && activeLine ? activeLine.pose : placement.initialPose;
+      const isListening = Boolean(activeLine && !isSpeaking);
+
+      // Tìm câu gần nhất nhân vật này vừa nói trước đó trong cùng cảnh để chuyển tư thế liền mạch
+      let lastOwnLine: TimelineLine | null = null;
+      for (const l of timelineShot.lines) {
+        if (l.speaker === placement.characterId && l.endMs <= clampedMs) {
+          lastOwnLine = l;
+        }
+      }
+
+      // Khi nhân vật khác đang nói, người nghe thả lỏng các cử chỉ quá động (point/shrug/talk) về dáng lắng nghe tự nhiên
+      const restingPose: Pose =
+        isListening &&
+        (placement.initialPose === 'point' ||
+          placement.initialPose === 'shrug' ||
+          placement.initialPose === 'talk')
+          ? 'idle'
+          : placement.initialPose;
+
+      let pose: Pose;
+      let prevPose: Pose;
+      let poseBlend = 1;
+
+      if (isSpeaking && activeLine) {
+        pose = activeLine.pose;
+        prevPose = lastOwnLine ? lastOwnLine.pose : restingPose;
+        if (prevPose !== pose && lineLocalTimeMs < POSE_BLEND_IN_MS) {
+          poseBlend = computeSpringPoseBlend(lineLocalTimeMs, POSE_BLEND_IN_MS, timeline.fps);
+        }
+      } else {
+        pose = restingPose;
+        if (lastOwnLine && clampedMs - lastOwnLine.endMs < POSE_BLEND_OUT_MS && lastOwnLine.pose !== pose) {
+          prevPose = lastOwnLine.pose;
+          poseBlend = computeSpringPoseBlend(clampedMs - lastOwnLine.endMs, POSE_BLEND_OUT_MS, timeline.fps);
+        } else {
+          prevPose = pose;
+          poseBlend = 1;
+        }
+      }
+
       const emotion: Emotion = isSpeaking && activeLine ? activeLine.emotion : placement.initialEmotion;
       const mouthShape: MouthShape =
         isSpeaking && activeLine
           ? mouthShapeAt(activeLine.envelope, lineLocalTimeMs, activeLine.envelopeWindowMs)
           : 'closed';
+
+      const myX = placement.x ?? SLOT_DEFAULT_X[placement.slot];
+      let listenerLookBias = 0;
+      if (isListening && speakerX !== null && Math.abs(speakerX - myX) > 36) {
+        const towardRight = speakerX > myX;
+        const facingRight = placement.facing === 'right';
+        // Nếu đang nhìn đúng phía người nói -> hơi nghiêng lắng nghe (+0.6), nếu ngược phía -> nghiêng nhẹ quay lại (-0.5)
+        listenerLookBias = towardRight === facingRight ? 0.6 : -0.5;
+      }
 
       return {
         characterId: placement.characterId,
@@ -355,9 +430,13 @@ export function resolveStateAt(
         slot: placement.slot,
         facing: placement.facing,
         pose,
+        prevPose,
+        poseBlend,
         emotion,
         mouthShape,
         isSpeaking,
+        isListening,
+        listenerLookBias,
       };
     })
     .filter((item): item is ResolvedCharacterState => item !== null);
