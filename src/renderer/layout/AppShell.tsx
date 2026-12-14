@@ -15,6 +15,7 @@ import {
   Play,
   PlaySquare,
   Settings,
+  ShieldCheck,
   Sparkles,
   Sun,
   X,
@@ -46,6 +47,7 @@ export interface AppShellProps {
   onOpenGuide: () => void;
   onOpenShortcuts: () => void;
   onOpenOnboarding: () => void;
+  onOpenLicense?: () => void;
   onOpenUiKit?: () => void;
   pipelineRunning: boolean;
   pipelineProgressLabel?: string;
@@ -96,6 +98,7 @@ export function AppShell({
   onOpenGuide,
   onOpenShortcuts,
   onOpenOnboarding,
+  onOpenLicense,
   onOpenUiKit,
   pipelineRunning,
   pipelineProgressLabel,
@@ -336,6 +339,20 @@ export function AppShell({
                   <Compass className="w-4 h-4 text-text-muted" strokeWidth={1.75} />
                   <span>{VI.app.actions.showOnboarding}</span>
                 </button>
+                {onOpenLicense && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onOpenLicense();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-medium text-text hover:bg-surface-subtle rounded-[var(--radius-sm)]"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-text-muted" strokeWidth={1.75} />
+                    <span>Quản lý bản quyền</span>
+                  </button>
+                )}
                 {onOpenUiKit && (
                   <button
                     type="button"

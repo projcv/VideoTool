@@ -19,6 +19,7 @@ Cách chạy độc lập bằng venv nội bộ của dự án:
 from __future__ import annotations
 
 import base64
+import hmac
 import io
 import logging
 import os
@@ -31,7 +32,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import numpy as np
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -281,17 +282,37 @@ app = FastAPI(
     lifespan=_lifespan,
 )
 
-# Cho phép trình duyệt Cartoon Studio (localhost hoặc AI Studio preview) gọi trực tiếp dịch vụ local
+VIENEU_API_TOKEN = os.environ.get("VIENEU_API_TOKEN", "").strip()
+
+
+def _verify_local_token(request: Request) -> None:
+    if not VIENEU_API_TOKEN:
+        return
+    token = (request.headers.get("x-local-token") or "").strip()
+    if not token:
+        auth = (request.headers.get("authorization") or "").strip()
+        if auth.lower().startswith("bearer "):
+            token = auth[7:].strip()
+    if not token or not hmac.compare_digest(token, VIENEU_API_TOKEN):
+        raise HTTPException(status_code=401, detail="Thiếu hoặc sai token truy cập dịch vụ TTS cục bộ.")
+
+
+# Khi chạy cùng Cartoon Studio có VIENEU_API_TOKEN, khóa CORS về loopback; khi chạy độc lập thủ công giữ tương thích cũ
+_cors_origins = (
+    ["http://127.0.0.1:3000", "http://localhost:3000"]
+    if VIENEU_API_TOKEN
+    else ["*"]
+)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins,
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["*"],
+    allow_headers=["Content-Type", "Authorization", "X-Local-Token"],
 )
 
 
-@app.get("/health")
+@app.get("/health", dependencies=[Depends(_verify_local_token)])
 def health():
     if BRIDGE.tts is None:
         return {
@@ -314,7 +335,7 @@ def health():
     }
 
 
-@app.get("/voices")
+@app.get("/voices", dependencies=[Depends(_verify_local_token)])
 def list_voices():
     try:
         return {"voices": BRIDGE.list_voices()}
@@ -322,7 +343,7 @@ def list_voices():
         raise HTTPException(status_code=503, detail=f"VieNeu-TTS chưa sẵn sàng: {exc}") from exc
 
 
-@app.post("/synthesize")
+@app.post("/synthesize", dependencies=[Depends(_verify_local_token)])
 def synthesize(req: SynthesizeRequest):
     text = req.text.strip()
     if not text:

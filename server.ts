@@ -22,7 +22,17 @@ import {
 import { synthesizeWithGeminiTts } from './src/server/geminiService';
 import { computeContentHash, ProjectStore } from './src/server/projectStore';
 import { StudioLibraryStore } from './src/server/libraryStore';
-import { ensureLocalTtsStarted } from './src/server/localTtsService';
+import {
+  ensureLocalTtsStarted,
+  getLocalTtsAuthHeaders,
+  getLocalTtsTarget,
+} from './src/server/localTtsService';
+import { licenseManager } from './src/server/license/licenseManager';
+import {
+  createLocalApiGuard,
+  SERVER_SESSION_TOKEN,
+} from './src/server/security/localApiGuard';
+import { createRequireLicenseMiddleware } from './src/server/security/requireLicense';
 import { ProjectSchema, StudioLibrarySchema, TimelineSchema } from './src/shared/schemas';
 import { normalizeVietnameseForTts } from './src/shared/viNormalizer';
 
@@ -82,6 +92,147 @@ async function createApp() {
   if (sweptTempCount > 0) {
     console.log(`Đã dọn ${sweptTempCount} tệp tạm xuất video bị bỏ rơi.`);
   }
+
+  // Bảo vệ toàn bộ /api bằng khóa phiên cục bộ + cổng bản quyền deny-by-default (mount một lần ở gốc)
+  app.use('/api', createLocalApiGuard(), createRequireLicenseMiddleware(licenseManager));
+
+  // 0. Kiểm tra sức khỏe dịch vụ (thuộc danh sách công khai)
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      ok: true,
+      service: 'cartoon-studio',
+      enforcement: licenseManager.getEnforcementMode(),
+    });
+  });
+
+  // 0.5. Quản lý bản quyền phía máy chủ (chỉ backend xác minh JWS, renderer chỉ hiển thị)
+  app.get('/api/license/status', async (_req, res) => {
+    try {
+      const snapshot = await licenseManager.getStatusSnapshot();
+      res.json(snapshot);
+    } catch (err) {
+      res.status(500).json(formatError(err));
+    }
+  });
+
+  app.post('/api/license/activate', async (req, res) => {
+    try {
+      const body = z
+        .object({
+          licenseKey: z.string().min(6, 'Vui lòng nhập mã bản quyền hợp lệ.').max(120),
+        })
+        .parse(req.body);
+      const snapshot = await licenseManager.activate(body.licenseKey);
+      res.json(snapshot);
+    } catch (err) {
+      res.status(400).json(formatError(err));
+    }
+  });
+
+  app.post('/api/license/validate', async (_req, res) => {
+    try {
+      const snapshot = await licenseManager.validate('validate');
+      res.json(snapshot);
+    } catch (err) {
+      res.status(403).json(formatError(err));
+    }
+  });
+
+  app.post('/api/license/heartbeat', async (_req, res) => {
+    try {
+      const snapshot = await licenseManager.validate('heartbeat');
+      res.json(snapshot);
+    } catch (err) {
+      res.status(403).json(formatError(err));
+    }
+  });
+
+  app.post('/api/license/deactivate', async (_req, res) => {
+    try {
+      const snapshot = await licenseManager.deactivate();
+      res.json(snapshot);
+    } catch (err) {
+      res.status(400).json(formatError(err));
+    }
+  });
+
+  // 0.8. Proxy xác thực tới dịch vụ VieNeu-TTS cục bộ (giữ bí mật VIENEU_API_TOKEN ở phía server)
+  app.get('/api/local-tts/health', async (_req, res) => {
+    const { baseUrl } = getLocalTtsTarget();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    try {
+      const upstream = await fetch(`${baseUrl}/health`, {
+        headers: getLocalTtsAuthHeaders(),
+        signal: controller.signal,
+      });
+      const data = await upstream.json().catch(() => ({}));
+      res.status(upstream.status).json(data);
+    } catch (err) {
+      res.status(503).json({
+        status: 'unreachable',
+        message: err instanceof Error ? err.message : 'Không kết nối được tới dịch vụ VieNeu-TTS cục bộ.',
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
+  app.get('/api/local-tts/voices', async (_req, res) => {
+    const { baseUrl } = getLocalTtsTarget();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    try {
+      const upstream = await fetch(`${baseUrl}/voices`, {
+        headers: getLocalTtsAuthHeaders(),
+        signal: controller.signal,
+      });
+      const data = await upstream.json().catch(() => ({ voices: [] }));
+      res.status(upstream.status).json(data);
+    } catch (err) {
+      res.status(503).json({
+        voices: [],
+        message: err instanceof Error ? err.message : 'Không tải được danh sách giọng VieNeu-TTS.',
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
+  app.post('/api/local-tts/synthesize', async (req, res) => {
+    const { baseUrl } = getLocalTtsTarget();
+    const controller = new AbortController();
+    req.on('close', () => {
+      if (!res.writableEnded) controller.abort();
+    });
+    try {
+      const body = z
+        .object({
+          text: z.string().min(1).max(4000),
+          voice: z.string().min(1).max(160).default('default'),
+          speed: z.number().min(0.5).max(2).default(1.0),
+        })
+        .parse(req.body);
+      const upstream = await fetch(`${baseUrl}/synthesize`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getLocalTtsAuthHeaders(),
+        },
+        body: JSON.stringify({
+          text: body.text,
+          voice: body.voice,
+          speed: body.speed,
+          return_format: 'json',
+        }),
+        signal: controller.signal,
+      });
+      const data = await upstream.json().catch(() => ({}));
+      res.status(upstream.status).json(data);
+    } catch (err) {
+      res.status(502).json(formatError(err));
+    }
+  });
 
   // 1. Kiểm tra năng lực hệ thống (FFmpeg, FFprobe, Gemini, TTS env)
   app.get('/api/system/capabilities', async (_req, res) => {
@@ -273,12 +424,29 @@ async function createApp() {
         return;
       }
 
-      const wavBuffer = await synthesizeWithGeminiTts({
-        text: normalizedText,
-        voiceName: body.voice,
-        emotion: body.emotion,
-        signal: controller.signal,
-      });
+      let wavBuffer: Buffer;
+      if (licenseManager.isAiProxyEnabled()) {
+        const proxied = await licenseManager.callAiProxy<{ audioBase64: string }>(
+          '/api/ai/tts',
+          {
+            text: normalizedText,
+            voiceName: body.voice,
+            emotion: body.emotion,
+          },
+          controller.signal,
+        );
+        if (!proxied.audioBase64) {
+          throw new Error('Máy chủ AI Proxy không trả về dữ liệu âm thanh hợp lệ.');
+        }
+        wavBuffer = Buffer.from(proxied.audioBase64, 'base64');
+      } else {
+        wavBuffer = await synthesizeWithGeminiTts({
+          text: normalizedText,
+          voiceName: body.voice,
+          emotion: body.emotion,
+          signal: controller.signal,
+        });
+      }
 
       const meta = store.saveLineAudio(req.params.id, {
         shotId: body.shotId,
@@ -548,6 +716,12 @@ async function createApp() {
     }
   });
 
+  const injectSessionTokenMeta = (html: string): string => {
+    const metaTag = `<meta name="cs-session-token" content="${SERVER_SESSION_TOKEN}" />`;
+    if (html.includes('name="cs-session-token"')) return html;
+    return html.replace('</head>', `    ${metaTag}\n  </head>`);
+  };
+
   // Mount Vite middleware ở chế độ dev, hoặc tệp tĩnh dist/ ở production
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
@@ -555,14 +729,43 @@ async function createApp() {
       server: { middlewareMode: true },
       appType: 'spa',
     });
+    app.get(['/', '/index.html'], async (req, res, next) => {
+      try {
+        const indexPath = path.resolve(process.cwd(), 'index.html');
+        const rawHtml = fs.readFileSync(indexPath, 'utf8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, injectSessionTokenMeta(rawHtml));
+        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(transformed);
+      } catch (err) {
+        next(err);
+      }
+    });
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
+    const distIndexPath = path.join(distDir, 'index.html');
+    const serveIndex = (_req: express.Request, res: express.Response) => {
+      const rawHtml = fs.readFileSync(distIndexPath, 'utf8');
+      res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(injectSessionTokenMeta(rawHtml));
+    };
+    app.get(['/', '/index.html'], serveIndex);
+    app.use(express.static(distDir, { index: false }));
+    app.get('*', serveIndex);
   }
+
+  // Định kỳ làm mới lease khi đến mốc refreshAfter (nếu có cấu hình LICENSE_SERVER_URL)
+  const refreshTimer = setInterval(() => {
+    void (async () => {
+      try {
+        const snap = await licenseManager.getStatusSnapshot();
+        if (snap.serverConfigured && snap.needsRefresh) {
+          await licenseManager.validate('heartbeat');
+        }
+      } catch {
+        // Khi mất mạng vẫn giữ lease ngoại tuyến tới hạn exp
+      }
+    })();
+  }, 15 * 60 * 1000);
+  refreshTimer.unref?.();
 
   app.listen(PORT, HOST, () => {
     console.log(`Cartoon Studio server đang chạy tại http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);

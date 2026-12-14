@@ -200,7 +200,16 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
   return btoa(binary);
 }
 
-/** Kiểm tra kết nối trực tiếp từ trình duyệt tới dịch vụ VieNeu-TTS FastAPI local */
+function isLoopbackBaseUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(cleanBaseUrl(rawUrl));
+    return parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '::1';
+  } catch {
+    return false;
+  }
+}
+
+/** Kiểm tra kết nối tới dịch vụ VieNeu-TTS local (ưu tiên proxy qua máy chủ để bảo vệ token nội bộ) */
 export async function checkLocalTtsHealth(baseUrl: string): Promise<LocalTtsHealth> {
   const url = cleanBaseUrl(baseUrl);
   if (!url) {
@@ -209,6 +218,18 @@ export async function checkLocalTtsHealth(baseUrl: string): Promise<LocalTtsHeal
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 3500);
   try {
+    if (isLoopbackBaseUrl(url)) {
+      const data = await studioApi.getLocalTtsProxyHealth(controller.signal);
+      if (data.status === 'unreachable') {
+        return { reachable: false, error: data.message ?? 'Không kết nối được tới dịch vụ VieNeu-TTS cục bộ.' };
+      }
+      return {
+        reachable: true,
+        engine: data.engine ?? 'vieneu-tts',
+        sampleRate: data.sample_rate ?? 24000,
+      };
+    }
+
     const res = await fetch(`${url}/health`, { signal: controller.signal });
     if (!res.ok) {
       return { reachable: false, error: `HTTP ${res.status} từ /health` };
@@ -232,6 +253,42 @@ export async function checkLocalTtsHealth(baseUrl: string): Promise<LocalTtsHeal
   }
 }
 
+function mapRawVoicesToOptions(
+  list: Array<
+    string | { id?: string; name?: string; label?: string; gender?: string; region?: string; featured?: number | null }
+  >,
+): TtsVoiceOption[] {
+  return list.map((item) => {
+    if (typeof item === 'string') {
+      const inferred = inferVoiceGender({ id: item }) ?? undefined;
+      const region = inferVoiceRegion({ id: item }) ?? undefined;
+      return { id: item, label: `${item} (VieNeu local)`, source: 'vieneu-local' as const, gender: inferred, region };
+    }
+    const obj = item as {
+      id?: string;
+      name?: string;
+      label?: string;
+      gender?: string;
+      region?: string;
+      featured?: number | null;
+    };
+    const id = obj.id ?? obj.name ?? 'default';
+    const rawLabel = obj.label ?? obj.name ?? id;
+    const hasStar = obj.featured !== undefined && obj.featured !== null && !rawLabel.startsWith('⭐');
+    const label = `${hasStar ? '⭐ ' : ''}${rawLabel} (VieNeu local)`;
+    const inferred = inferVoiceGender({ id, label, gender: obj.gender }) ?? undefined;
+    const region = inferVoiceRegion({ id, label, region: obj.region }) ?? undefined;
+    return {
+      id,
+      label,
+      source: 'vieneu-local' as const,
+      gender: inferred,
+      region,
+      featured: obj.featured ?? null,
+    };
+  });
+}
+
 /** Tải danh sách giọng đọc từ VieNeu-TTS local */
 export async function fetchLocalTtsVoices(baseUrl: string): Promise<TtsVoiceOption[]> {
   const url = cleanBaseUrl(baseUrl);
@@ -239,6 +296,12 @@ export async function fetchLocalTtsVoices(baseUrl: string): Promise<TtsVoiceOpti
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 3500);
   try {
+    if (isLoopbackBaseUrl(url)) {
+      const data = await studioApi.getLocalTtsProxyVoices(controller.signal);
+      const list = Array.isArray(data.voices) ? data.voices : [];
+      return mapRawVoicesToOptions(list);
+    }
+
     const res = await fetch(`${url}/voices`, { signal: controller.signal });
     if (!res.ok) return [];
     const data = (await res.json()) as {
@@ -247,35 +310,11 @@ export async function fetchLocalTtsVoices(baseUrl: string): Promise<TtsVoiceOpti
       >;
     };
     const list = Array.isArray(data.voices) ? data.voices : Array.isArray(data) ? (data as unknown[]) : [];
-    return list.map((item) => {
-      if (typeof item === 'string') {
-        const inferred = inferVoiceGender({ id: item }) ?? undefined;
-        const region = inferVoiceRegion({ id: item }) ?? undefined;
-        return { id: item, label: `${item} (VieNeu local)`, source: 'vieneu-local' as const, gender: inferred, region };
-      }
-      const obj = item as {
-        id?: string;
-        name?: string;
-        label?: string;
-        gender?: string;
-        region?: string;
-        featured?: number | null;
-      };
-      const id = obj.id ?? obj.name ?? 'default';
-      const rawLabel = obj.label ?? obj.name ?? id;
-      const hasStar = obj.featured !== undefined && obj.featured !== null && !rawLabel.startsWith('⭐');
-      const label = `${hasStar ? '⭐ ' : ''}${rawLabel} (VieNeu local)`;
-      const inferred = inferVoiceGender({ id, label, gender: obj.gender }) ?? undefined;
-      const region = inferVoiceRegion({ id, label, region: obj.region }) ?? undefined;
-      return {
-        id,
-        label,
-        source: 'vieneu-local' as const,
-        gender: inferred,
-        region,
-        featured: obj.featured ?? null,
-      };
-    });
+    return mapRawVoicesToOptions(
+      list as Array<
+        string | { id?: string; name?: string; label?: string; gender?: string; region?: string; featured?: number | null }
+      >,
+    );
   } catch {
     return [];
   } finally {
@@ -283,12 +322,21 @@ export async function fetchLocalTtsVoices(baseUrl: string): Promise<TtsVoiceOpti
   }
 }
 
-/** Gọi trực tiếp endpoint POST /synthesize của VieNeu-TTS FastAPI (hỗ trợ cả trả về WAV binary hoặc JSON base64) */
+/** Gọi endpoint tổng hợp giọng VieNeu-TTS (qua proxy bảo mật cho loopback hoặc gọi thẳng cho URL tùy chỉnh) */
 async function callLocalVieNeuSynthesize(
   baseUrl: string,
   params: { text: string; voice: string; speed: number },
   signal?: AbortSignal,
 ): Promise<string> {
+  if (isLoopbackBaseUrl(baseUrl)) {
+    const json = await studioApi.synthesizeLocalTtsProxy(params, signal);
+    const b64 = json.audio_base64 ?? json.wav_base64 ?? json.audio;
+    if (!b64) {
+      throw new Error('VieNeu-TTS trả về JSON nhưng thiếu trường audio_base64.');
+    }
+    return b64;
+  }
+
   const url = `${cleanBaseUrl(baseUrl)}/synthesize`;
   const res = await fetch(url, {
     method: 'POST',

@@ -8,6 +8,7 @@ import { AppShell, type SaveIndicatorState } from './renderer/layout/AppShell';
 import { GuideDialog } from './renderer/layout/GuideDialog';
 import { OnboardingView } from './renderer/layout/OnboardingView';
 import { ShortcutsDialog } from './renderer/layout/ShortcutsDialog';
+import { LicenseDialog } from './renderer/features/license/LicenseDialog';
 import { VI } from './renderer/i18n/vi';
 import {
   mapRuntimeErrorToFriendly,
@@ -16,7 +17,11 @@ import {
 } from './renderer/lib/errorMapper';
 import { computeAllStepStatuses, type TabId } from './renderer/lib/stepStatus';
 import { useTheme } from './renderer/lib/theme';
-import { studioApi, type SystemCapabilities } from './renderer/services/apiClient';
+import {
+  studioApi,
+  type LicenseStatusSnapshot,
+  type SystemCapabilities,
+} from './renderer/services/apiClient';
 import { exportProjectVideo, type ExportProgress, type ExportResult } from './renderer/services/exporter';
 import {
   checkLocalTtsHealth,
@@ -121,6 +126,8 @@ export default function App() {
   const [saveState, setSaveState] = useState<SaveIndicatorState>('saved');
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const [showLicenseModal, setShowLicenseModal] = useState(false);
+  const [licenseStatus, setLicenseStatus] = useState<LicenseStatusSnapshot | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [scriptFocusTarget, setScriptFocusTarget] = useState<{
     shotId?: string;
@@ -211,13 +218,25 @@ export default function App() {
     }
   }, [refreshLocalTts]);
 
-  // Khởi tạo dự án & trạng thái hệ thống
+  // Khởi tạo dự án & trạng thái hệ thống (kiểm tra bản quyền từ backend trước)
   const bootstrapApp = useCallback(async () => {
     setLoadingInit(true);
     setInitError(null);
     try {
-      const [caps, list] = await Promise.all([studioApi.getCapabilities(), studioApi.listProjects()]);
+      const [licStatus, caps] = await Promise.all([
+        studioApi.getLicenseStatus().catch(() => null),
+        studioApi.getCapabilities(),
+      ]);
+      setLicenseStatus(licStatus);
       setCapabilities(caps);
+
+      if (licStatus && licStatus.enforcement === 'required' && !licStatus.licensed) {
+        setProject(null);
+        setShowLicenseModal(true);
+        return;
+      }
+
+      const list = await studioApi.listProjects();
       const activeProject =
         list.length > 0
           ? await studioApi.openProject(list[0]!.id)
@@ -617,6 +636,31 @@ export default function App() {
     );
   }
 
+  const licenseBlocked = Boolean(
+    licenseStatus && licenseStatus.enforcement === 'required' && !licenseStatus.licensed,
+  );
+
+  if (licenseBlocked) {
+    return (
+      <div className="h-full overflow-y-auto overscroll-contain bg-canvas">
+        <LicenseDialog
+          open={true}
+          blocking={true}
+          status={licenseStatus}
+          onClose={() => {}}
+          onStatusChange={(next) => {
+            setLicenseStatus(next);
+            if (next.licensed) {
+              setShowLicenseModal(false);
+              void bootstrapApp();
+            }
+          }}
+          onNotify={notify}
+        />
+      </div>
+    );
+  }
+
   if (initError || !project || !timeline) {
     return (
       <div className="h-full overflow-y-auto overscroll-contain bg-canvas flex items-center justify-center p-6">
@@ -651,6 +695,7 @@ export default function App() {
         onOpenGuide={() => setShowGuideModal(true)}
         onOpenShortcuts={() => setShowShortcutsModal(true)}
         onOpenOnboarding={() => setShowOnboarding(true)}
+        onOpenLicense={() => setShowLicenseModal(true)}
         onOpenUiKit={import.meta.env.DEV ? () => setShowUiKit(true) : undefined}
         pipelineRunning={pipelineRunning}
         pipelineProgressLabel={pipelinePctLabel}
@@ -758,6 +803,20 @@ export default function App() {
       />
 
       <ShortcutsDialog open={showShortcutsModal} onClose={() => setShowShortcutsModal(false)} />
+
+      <LicenseDialog
+        open={showLicenseModal}
+        blocking={false}
+        status={licenseStatus}
+        onClose={() => setShowLicenseModal(false)}
+        onStatusChange={(next) => {
+          setLicenseStatus(next);
+          if (next.enforcement === 'required' && !next.licensed) {
+            setProject(null);
+          }
+        }}
+        onNotify={notify}
+      />
     </>
   );
 }

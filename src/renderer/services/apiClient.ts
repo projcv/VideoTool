@@ -38,34 +38,158 @@ export interface RemotionExportJobStatus {
   error?: string;
 }
 
+export interface LicenseStatusSnapshot {
+  enforcement: 'off' | 'optional' | 'required';
+  state:
+    | 'DEV_UNRESTRICTED'
+    | 'ACTIVE'
+    | 'UNACTIVATED'
+    | 'EXPIRED'
+    | 'CLOCK_ROLLBACK'
+    | 'UPDATE_REQUIRED'
+    | 'INVALID';
+  licensed: boolean;
+  serverConfigured: boolean;
+  aiProxyEnabled: boolean;
+  appVersion: string;
+  deviceId: string;
+  deviceLabel: string;
+  fingerprintVersion: number;
+  deviceHashShort: string;
+  plan: string | null;
+  features: string[];
+  licenseId: string | null;
+  leaseExpiresAt: string | null;
+  leaseRefreshAfter: string | null;
+  licenseExpiresAt: string | null;
+  needsRefresh: boolean;
+  clockRollbackDetected: boolean;
+  lastErrorCode: string | null;
+  lastMessage: string | null;
+  lastSyncedAt: string | null;
+}
+
+let cachedSessionToken: string | null = null;
+
+function getSessionToken(): string | null {
+  if (cachedSessionToken !== null) return cachedSessionToken || null;
+  if (typeof document === 'undefined') return null;
+  const meta = document.querySelector('meta[name="cs-session-token"]');
+  cachedSessionToken = meta?.getAttribute('content')?.trim() ?? '';
+  return cachedSessionToken || null;
+}
+
+function appendSessionTokenQuery(url: string): string {
+  const token = getSessionToken();
+  if (!token) return url;
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}st=${encodeURIComponent(token)}`;
+}
+
+async function apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const token = getSessionToken();
+  const headers = new Headers(init.headers);
+  if (token && !headers.has('X-Session-Token')) {
+    headers.set('X-Session-Token', token);
+  }
+  return fetch(input, { ...init, headers });
+}
+
 async function parseJsonResponse<T>(res: Response): Promise<T> {
-  const data = (await res.json().catch(() => ({}))) as { message?: string } & T;
+  const data = (await res.json().catch(() => ({}))) as { message?: string; code?: string } & T;
   if (!res.ok) {
-    throw new Error(data.message || `Lỗi máy chủ (HTTP ${res.status})`);
+    const err = new Error(data.message || `Lỗi máy chủ (HTTP ${res.status})`) as Error & {
+      code?: string;
+      status?: number;
+    };
+    err.code = data.code;
+    err.status = res.status;
+    throw err;
   }
   return data;
 }
 
 export const studioApi = {
+  async getLicenseStatus(): Promise<LicenseStatusSnapshot> {
+    const res = await apiFetch('/api/license/status');
+    return parseJsonResponse<LicenseStatusSnapshot>(res);
+  },
+
+  async activateLicense(licenseKey: string): Promise<LicenseStatusSnapshot> {
+    const res = await apiFetch('/api/license/activate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ licenseKey }),
+    });
+    return parseJsonResponse<LicenseStatusSnapshot>(res);
+  },
+
+  async validateLicense(): Promise<LicenseStatusSnapshot> {
+    const res = await apiFetch('/api/license/validate', { method: 'POST' });
+    return parseJsonResponse<LicenseStatusSnapshot>(res);
+  },
+
+  async heartbeatLicense(): Promise<LicenseStatusSnapshot> {
+    const res = await apiFetch('/api/license/heartbeat', { method: 'POST' });
+    return parseJsonResponse<LicenseStatusSnapshot>(res);
+  },
+
+  async deactivateLicense(): Promise<LicenseStatusSnapshot> {
+    const res = await apiFetch('/api/license/deactivate', { method: 'POST' });
+    return parseJsonResponse<LicenseStatusSnapshot>(res);
+  },
+
+  async getLocalTtsProxyHealth(signal?: AbortSignal): Promise<{
+    status?: string;
+    engine?: string;
+    sample_rate?: number;
+    message?: string;
+  }> {
+    const res = await apiFetch('/api/local-tts/health', { signal });
+    return parseJsonResponse(res);
+  },
+
+  async getLocalTtsProxyVoices(signal?: AbortSignal): Promise<{
+    voices?: Array<
+      string | { id?: string; name?: string; label?: string; gender?: string; region?: string; featured?: number | null }
+    >;
+  }> {
+    const res = await apiFetch('/api/local-tts/voices', { signal });
+    return parseJsonResponse(res);
+  },
+
+  async synthesizeLocalTtsProxy(
+    payload: { text: string; voice: string; speed: number },
+    signal?: AbortSignal,
+  ): Promise<{ audio_base64?: string; wav_base64?: string; audio?: string }> {
+    const res = await apiFetch('/api/local-tts/synthesize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    });
+    return parseJsonResponse(res);
+  },
+
   async getCapabilities(): Promise<SystemCapabilities> {
-    const res = await fetch('/api/system/capabilities');
+    const res = await apiFetch('/api/system/capabilities');
     return parseJsonResponse<SystemCapabilities>(res);
   },
 
   async listProjects(): Promise<ProjectSummary[]> {
-    const res = await fetch('/api/projects');
+    const res = await apiFetch('/api/projects');
     const data = await parseJsonResponse<{ projects: ProjectSummary[] }>(res);
     return data.projects;
   },
 
   async openProject(id: string): Promise<Project> {
-    const res = await fetch(`/api/projects/${encodeURIComponent(id)}`);
+    const res = await apiFetch(`/api/projects/${encodeURIComponent(id)}`);
     const data = await parseJsonResponse<{ project: Project }>(res);
     return data.project;
   },
 
   async createProject(name: string, topic?: string): Promise<Project> {
-    const res = await fetch('/api/projects', {
+    const res = await apiFetch('/api/projects', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, topic }),
@@ -75,7 +199,7 @@ export const studioApi = {
   },
 
   async saveProject(project: Project): Promise<Project> {
-    const res = await fetch(`/api/projects/${encodeURIComponent(project.id)}`, {
+    const res = await apiFetch(`/api/projects/${encodeURIComponent(project.id)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(project),
@@ -85,7 +209,7 @@ export const studioApi = {
   },
 
   async duplicateProject(id: string, name: string): Promise<Project> {
-    const res = await fetch(`/api/projects/${encodeURIComponent(id)}/duplicate`, {
+    const res = await apiFetch(`/api/projects/${encodeURIComponent(id)}/duplicate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name }),
@@ -95,7 +219,7 @@ export const studioApi = {
   },
 
   async deleteProject(id: string): Promise<void> {
-    const res = await fetch(`/api/projects/${encodeURIComponent(id)}`, {
+    const res = await apiFetch(`/api/projects/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
     await parseJsonResponse<{ ok: boolean }>(res);
@@ -111,7 +235,7 @@ export const studioApi = {
       pronunciationMap?: Record<string, string>;
     },
   ): Promise<{ hit: boolean; cacheHash: string; normalizedText: string; meta: AudioLineMeta | null }> {
-    const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/tts/check-cache`, {
+    const res = await apiFetch(`/api/projects/${encodeURIComponent(projectId)}/tts/check-cache`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -132,7 +256,7 @@ export const studioApi = {
     },
     signal?: AbortSignal,
   ): Promise<{ meta: AudioLineMeta; cacheHit: boolean }> {
-    const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/tts/save-local`, {
+    const res = await apiFetch(`/api/projects/${encodeURIComponent(projectId)}/tts/save-local`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -154,7 +278,7 @@ export const studioApi = {
     },
     signal?: AbortSignal,
   ): Promise<{ meta: AudioLineMeta; cacheHit: boolean }> {
-    const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/tts/gemini`, {
+    const res = await apiFetch(`/api/projects/${encodeURIComponent(projectId)}/tts/gemini`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -164,18 +288,22 @@ export const studioApi = {
   },
 
   audioUrl(projectId: string, fileName: string): string {
-    return `/api/projects/${encodeURIComponent(projectId)}/audio/${encodeURIComponent(fileName)}`;
+    return appendSessionTokenQuery(
+      `/api/projects/${encodeURIComponent(projectId)}/audio/${encodeURIComponent(fileName)}`,
+    );
   },
 
   outUrl(projectId: string, fileName: string): string {
-    return `/api/projects/${encodeURIComponent(projectId)}/out/${encodeURIComponent(fileName)}`;
+    return appendSessionTokenQuery(
+      `/api/projects/${encodeURIComponent(projectId)}/out/${encodeURIComponent(fileName)}`,
+    );
   },
 
   async uploadExternalBackground(
     projectId: string,
     payload: { fileName: string; mimeType: 'image/png' | 'image/jpeg' | 'image/webp'; dataBase64: string },
   ): Promise<{ fileName: string; imagePath: string; sizeBytes: number }> {
-    const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/backgrounds/upload`, {
+    const res = await apiFetch(`/api/projects/${encodeURIComponent(projectId)}/backgrounds/upload`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -184,13 +312,13 @@ export const studioApi = {
   },
 
   async getLibrary(): Promise<StudioLibrary> {
-    const res = await fetch('/api/library');
+    const res = await apiFetch('/api/library');
     const data = await parseJsonResponse<{ library: StudioLibrary }>(res);
     return data.library;
   },
 
   async saveLibrary(library: StudioLibrary): Promise<StudioLibrary> {
-    const res = await fetch('/api/library', {
+    const res = await apiFetch('/api/library', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(library),
@@ -205,7 +333,7 @@ export const studioApi = {
     mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
     dataBase64: string;
   }): Promise<{ fileName: string; imagePath: string; sizeBytes: number }> {
-    const res = await fetch('/api/library/upload-asset', {
+    const res = await apiFetch('/api/library/upload-asset', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -217,7 +345,7 @@ export const studioApi = {
     projectId: string,
     payload: { width: number; height: number; fps: number; totalFrames: number; crf: number; encoder: string },
   ): Promise<{ jobId: string; fileName: string }> {
-    const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/export/init`, {
+    const res = await apiFetch(`/api/projects/${encodeURIComponent(projectId)}/export/init`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -230,7 +358,7 @@ export const studioApi = {
       rgba.byteOffset === 0 && rgba.byteLength === rgba.buffer.byteLength
         ? (rgba.buffer as ArrayBuffer)
         : (rgba.slice().buffer as ArrayBuffer);
-    const res = await fetch(
+    const res = await apiFetch(
       `/api/projects/${encodeURIComponent(projectId)}/export/${encodeURIComponent(jobId)}/frame`,
       {
         method: 'POST',
@@ -252,7 +380,7 @@ export const studioApi = {
       batchRgba.byteOffset === 0 && batchRgba.byteLength === batchRgba.buffer.byteLength
         ? (batchRgba.buffer as ArrayBuffer)
         : (batchRgba.slice().buffer as ArrayBuffer);
-    const res = await fetch(
+    const res = await apiFetch(
       `/api/projects/${encodeURIComponent(projectId)}/export/${encodeURIComponent(jobId)}/frames`,
       {
         method: 'POST',
@@ -270,7 +398,7 @@ export const studioApi = {
     timeline: Timeline,
     overflowWarnings: number,
   ): Promise<{ videoFileName: string; srtFileName: string; qaReport: QaReport }> {
-    const res = await fetch(
+    const res = await apiFetch(
       `/api/projects/${encodeURIComponent(projectId)}/export/${encodeURIComponent(jobId)}/finish`,
       {
         method: 'POST',
@@ -282,7 +410,7 @@ export const studioApi = {
   },
 
   async cancelFfmpegExport(projectId: string, jobId: string): Promise<void> {
-    await fetch(`/api/projects/${encodeURIComponent(projectId)}/export/${encodeURIComponent(jobId)}/cancel`, {
+    await apiFetch(`/api/projects/${encodeURIComponent(projectId)}/export/${encodeURIComponent(jobId)}/cancel`, {
       method: 'POST',
     }).catch(() => {});
   },
@@ -291,7 +419,7 @@ export const studioApi = {
     projectId: string,
     payload: { timeline: Timeline; width: number; height: number; fps: number; crf: number },
   ): Promise<{ jobId: string; status: RemotionExportJobStatus }> {
-    const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/export/remotion/start`, {
+    const res = await apiFetch(`/api/projects/${encodeURIComponent(projectId)}/export/remotion/start`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -304,7 +432,7 @@ export const studioApi = {
     jobId: string,
     signal?: AbortSignal,
   ): Promise<RemotionExportJobStatus> {
-    const res = await fetch(
+    const res = await apiFetch(
       `/api/projects/${encodeURIComponent(projectId)}/export/remotion/${encodeURIComponent(jobId)}/status`,
       { signal },
     );
@@ -312,7 +440,7 @@ export const studioApi = {
   },
 
   async cancelRemotionExport(projectId: string, jobId: string): Promise<void> {
-    await fetch(
+    await apiFetch(
       `/api/projects/${encodeURIComponent(projectId)}/export/remotion/${encodeURIComponent(jobId)}/cancel`,
       { method: 'POST' },
     ).catch(() => {});

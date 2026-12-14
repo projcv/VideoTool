@@ -1,7 +1,11 @@
 node_modules/
 build/
 dist/
+dist-commercial/
+release/
+out/
 coverage/
+*.map
 .DS_Store
 *.log
 *.lnk
@@ -9,8 +13,17 @@ __pycache__/
 *.pyc
 .venv/
 services/tts/.venv/
-.env*
+resources/tts/models/
+.cartoon-studio/
+
+# Environment & private signing keys (NEVER commit)
+.env
+.env.*
 !.env.example
+**/private.pem
+**/*.p12
+**/*.pfx
+**/*.key
 
 # AI Studio workspace & uploaded attachments
 .aistudio/

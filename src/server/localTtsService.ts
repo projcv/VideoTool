@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -11,8 +12,9 @@ function getEmbeddedPythonPath(): string {
 let ttsProcess: ChildProcess | null = null;
 let startingPromise: Promise<void> | null = null;
 let shutdownRegistered = false;
+let managedTtsToken: string | null = process.env.VIENEU_API_TOKEN?.trim() || null;
 
-function getLocalTtsTarget(): { host: string; port: number; baseUrl: string } {
+export function getLocalTtsTarget(): { host: string; port: number; baseUrl: string } {
   const raw = (process.env.VIENEU_TTS_URL || 'http://127.0.0.1:8000').trim().replace(/\/+$/, '');
   try {
     const parsed = new URL(raw);
@@ -23,8 +25,16 @@ function getLocalTtsTarget(): { host: string; port: number; baseUrl: string } {
   }
 }
 
-function isLoopbackHost(host: string): boolean {
+export function isLoopbackHost(host: string): boolean {
   return host === '127.0.0.1' || host === 'localhost' || host === '::1';
+}
+
+export function getLocalTtsAuthHeaders(): Record<string, string> {
+  if (!managedTtsToken) return {};
+  return {
+    'X-Local-Token': managedTtsToken,
+    Authorization: `Bearer ${managedTtsToken}`,
+  };
 }
 
 function resolvePythonBin(): string | null {
@@ -50,7 +60,10 @@ async function isTtsReachable(baseUrl: string): Promise<boolean> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 1200);
   try {
-    const res = await fetch(`${baseUrl}/health`, { signal: controller.signal });
+    const res = await fetch(`${baseUrl}/health`, {
+      headers: getLocalTtsAuthHeaders(),
+      signal: controller.signal,
+    });
     return res.ok;
   } catch {
     return false;
@@ -83,7 +96,7 @@ function registerShutdownHook(): void {
 
 /**
  * Tự động khởi chạy cầu nối VieNeu-TTS local cùng với máy chủ Cartoon Studio
- * để người dùng chỉ cần chạy 1 lệnh duy nhất.
+ * kèm mã token phiên ngẫu nhiên truyền qua biến môi trường (không truyền qua CLI args).
  */
 export async function ensureLocalTtsStarted(): Promise<void> {
   if (process.env.DISABLE_AUTO_LOCAL_TTS === '1') {
@@ -118,14 +131,25 @@ export async function ensureLocalTtsStarted(): Promise<void> {
       return;
     }
 
+    // Sinh token ngẫu nhiên mỗi phiên khởi động cho tiến trình TTS cục bộ
+    if (!managedTtsToken && process.env.DISABLE_LOCAL_TTS_TOKEN !== '1') {
+      managedTtsToken = randomBytes(24).toString('hex');
+    }
+
     registerShutdownHook();
     console.log(`[VieNeu-TTS] Đang tự động khởi động dịch vụ TTS local tại ${baseUrl}...`);
+
+    const childEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      ...(managedTtsToken ? { VIENEU_API_TOKEN: managedTtsToken } : {}),
+    };
 
     const child = spawn(
       pythonBin,
       ['-m', 'uvicorn', 'services.tts.app:app', '--host', host, '--port', String(port)],
       {
         cwd: process.cwd(),
+        env: childEnv,
         stdio: ['ignore', 'pipe', 'pipe'],
         shell: false,
         windowsHide: true,
