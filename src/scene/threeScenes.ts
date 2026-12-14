@@ -24,6 +24,7 @@ import {
   getShophouseFacadeTexture,
   getSidewalkPaverTexture,
   getSkyDomeTexture,
+  getSoftRadialGlowTexture,
   getStripedAwningTexture,
   getStripedWallpaperTexture,
   getTechGridTexture,
@@ -175,51 +176,46 @@ function addSkyDome(
   group.add(dome);
 }
 
-/** Thêm mặt trời / mặt trăng có quầng sáng rõ khối trên vòm trời */
+/** Thêm mặt trời / mặt trăng có quầng sáng tỏa mượt trên vòm trời (không tạo vòng tròn cắt cạnh) */
 function addSkyCelestials(
   t: Tracker,
   group: THREE.Group,
   timeOfDay: TimeOfDay,
 ): void {
+  const addSoftCorona = (pos: THREE.Vector3, hex: string, scale: number, opacity: number) => {
+    const tex = getSoftRadialGlowTexture(hex);
+    if (!tex) return;
+    const mat = t.trackMat(
+      new THREE.SpriteMaterial({
+        map: tex,
+        transparent: true,
+        opacity,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      }),
+    );
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.copy(pos);
+    sprite.scale.set(scale, scale, 1);
+    group.add(sprite);
+  };
+
   if (timeOfDay === 'night') {
     const moon = t.makeSphere(1.5, 18, 14, t.trackMat(new THREE.MeshBasicMaterial({ color: 0xfef9c3, fog: false })));
     moon.position.set(6.5, 13.5, -44);
     group.add(moon);
-
-    const halo = t.makeSphere(
-      2.9,
-      16,
-      12,
-      t.trackMat(new THREE.MeshBasicMaterial({ color: 0x60a5fa, transparent: true, opacity: 0.2, fog: false, depthWrite: false })),
-    );
-    halo.position.copy(moon.position);
-    group.add(halo);
+    addSoftCorona(moon.position, '#60A5FA', 9.5, 0.36);
   } else if (timeOfDay === 'sunset') {
     const sun = t.makeSphere(2.4, 20, 14, t.trackMat(new THREE.MeshBasicMaterial({ color: 0xfef08a, fog: false })));
     sun.position.set(2.8, 6.2, -46);
     group.add(sun);
-
-    const glow = t.makeSphere(
-      4.8,
-      18,
-      12,
-      t.trackMat(new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.26, fog: false, depthWrite: false })),
-    );
-    glow.position.copy(sun.position);
-    group.add(glow);
+    addSoftCorona(sun.position, '#FB923C', 15.5, 0.48);
   } else {
     const sun = t.makeSphere(1.8, 18, 12, t.trackMat(new THREE.MeshBasicMaterial({ color: 0xfffbeb, fog: false })));
     sun.position.set(-8.5, 16.5, -46);
     group.add(sun);
-
-    const glow = t.makeSphere(
-      3.4,
-      16,
-      12,
-      t.trackMat(new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.2, fog: false, depthWrite: false })),
-    );
-    glow.position.copy(sun.position);
-    group.add(glow);
+    addSoftCorona(sun.position, '#FDE68A', 11.5, 0.38);
   }
 }
 
@@ -1642,22 +1638,43 @@ export function buildThreeScene(opts: BuildThreeSceneOptions): BuiltThreeScene {
         ),
       );
 
-      // Lớp tinh vân ánh sáng dịu tạo chiều sâu không gian vũ trụ
-      const nebulaGlow = t.makeSphere(
-        7.5,
-        18,
-        14,
-        t.trackMat(
-          new THREE.MeshBasicMaterial({
-            color: accentCol,
-            transparent: true,
-            opacity: 0.1,
-            depthWrite: false,
-          }),
-        ),
-      );
-      nebulaGlow.position.set(4.5, 4.2, -26);
-      bgGroup.add(nebulaGlow);
+      // Lớp tinh vân tỏa mềm bằng radial sprite (tuyệt đối không dùng khối cầu mờ phẳng lộ viền tròn)
+      const nebTexA = getSoftRadialGlowTexture(customBackground.accent || '#38BDF8', maxAnisotropy);
+      if (nebTexA) {
+        const nebA = new THREE.Sprite(
+          t.trackMat(
+            new THREE.SpriteMaterial({
+              map: nebTexA,
+              transparent: true,
+              opacity: 0.22,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+              fog: false,
+            }),
+          ),
+        );
+        nebA.position.set(4.8, 4.4, -29);
+        nebA.scale.set(20, 13, 1);
+        bgGroup.add(nebA);
+      }
+      const nebTexB = getSoftRadialGlowTexture(customBackground.wall || '#4C1D95', maxAnisotropy);
+      if (nebTexB) {
+        const nebB = new THREE.Sprite(
+          t.trackMat(
+            new THREE.SpriteMaterial({
+              map: nebTexB,
+              transparent: true,
+              opacity: 0.16,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+              fog: false,
+            }),
+          ),
+        );
+        nebB.position.set(-4.2, 1.2, -31);
+        nebB.scale.set(22, 14, 1);
+        bgGroup.add(nebB);
+      }
 
       const planet = t.makeSphere(
         2.2,
@@ -1668,23 +1685,24 @@ export function buildThreeScene(opts: BuildThreeSceneOptions): BuiltThreeScene {
       planet.position.set(-2.3, 3.6, -14.5);
       bgGroup.add(planet);
 
-      // Vầng khí quyển phát sáng mềm ôm quanh hành tinh
-      const atmo = t.makeSphere(
-        2.36,
-        24,
-        20,
-        t.trackMat(
-          new THREE.MeshBasicMaterial({
-            color: accentCol,
-            transparent: true,
-            opacity: 0.18,
-            side: THREE.BackSide,
-            depthWrite: false,
-          }),
-        ),
-      );
-      atmo.position.copy(planet.position);
-      bgGroup.add(atmo);
+      // Vầng khí quyển tỏa mềm phía sau hành tinh (không tạo vòng cắt cạnh cứng)
+      if (nebTexA) {
+        const atmoSprite = new THREE.Sprite(
+          t.trackMat(
+            new THREE.SpriteMaterial({
+              map: nebTexA,
+              transparent: true,
+              opacity: 0.28,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+              fog: false,
+            }),
+          ),
+        );
+        atmoSprite.position.set(planet.position.x, planet.position.y, planet.position.z - 0.6);
+        atmoSprite.scale.set(6.4, 6.4, 1);
+        bgGroup.add(atmoSprite);
+      }
 
       const ringGeo = t.trackGeo(new THREE.TorusGeometry(3.35, 0.14, 12, 52));
       const ring = new THREE.Mesh(

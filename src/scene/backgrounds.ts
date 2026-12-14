@@ -191,12 +191,14 @@ function drawCustomBackground(bg: CustomBackground, fallbackId: string, timeMs =
     case 'tech':
     case 'studio': {
       g.rect(0, 0, 1080, 1920).fill({ color: wall });
-      g.circle(540, 860, 440).fill({ color: accent, alpha: 0.14 });
-      g.circle(540, 860, 260).fill({ color: accent, alpha: 0.08 });
+      for (let step = 7; step >= 1; step -= 1) {
+        const frac = step / 7;
+        g.circle(540, 860, 110 + frac * 390).fill({ color: accent, alpha: Math.pow(1 - frac * 0.88, 1.7) * 0.07 });
+      }
       for (let gx = 60; gx < 1080; gx += 60) {
         g.moveTo(gx, 0).lineTo(gx, 1920).stroke({ width: 1.5, color: accent, alpha: 0.14 });
       }
-      for (let gy = 60; gy < 1920; gy += 60) {
+      for (let gy = 0; gy < 1920; gy += 60) {
         g.moveTo(0, gy).lineTo(1080, gy).stroke({ width: 1.5, color: accent, alpha: 0.14 });
       }
       g.roundRect(56, 252, 968, 1260, 24).stroke({ width: 2.5, color: accent, alpha: 0.3 });
@@ -206,11 +208,16 @@ function drawCustomBackground(bg: CustomBackground, fallbackId: string, timeMs =
     }
 
     case 'space': {
-      // Nền vũ trụ sâu thẳm kèm tinh vân và 90 ngôi sao lấp lánh tất định
+      // Nền vũ trụ sâu thẳm kèm tinh vân tỏa mềm nhiều lớp và 90 ngôi sao lấp lánh tất định
       g.rect(0, 0, 1080, 1920).fill({ color: skyTop });
       g.rect(0, 720, 1080, 1200).fill({ color: skyBottom, alpha: 0.65 });
-      g.circle(260, 560, 340).fill({ color: accent, alpha: 0.14 });
-      g.circle(840, 1180, 380).fill({ color: wall, alpha: 0.18 });
+      for (let step = 8; step >= 1; step -= 1) {
+        const frac = step / 8;
+        const a1 = Math.pow(1 - frac * 0.9, 1.8) * 0.055;
+        const a2 = Math.pow(1 - frac * 0.9, 1.8) * 0.065;
+        g.ellipse(260, 560, 100 + frac * 320, 70 + frac * 220).fill({ color: accent, alpha: a1 });
+        g.ellipse(840, 1180, 120 + frac * 340, 80 + frac * 230).fill({ color: wall, alpha: a2 });
+      }
       const rng = createPrng(hashStringToSeed(`space:${bg.id ?? fallbackId}`));
       const tSec = timeMs / 1000;
       for (let i = 0; i < 90; i += 1) {
@@ -228,7 +235,10 @@ function drawCustomBackground(bg: CustomBackground, fallbackId: string, timeMs =
 
     case 'minimal':
     default: {
-      g.circle(540, 780, 420).fill({ color: accent, alpha: 0.14 });
+      for (let step = 7; step >= 1; step -= 1) {
+        const frac = step / 7;
+        g.circle(540, 780, 100 + frac * 370).fill({ color: accent, alpha: Math.pow(1 - frac * 0.88, 1.7) * 0.065 });
+      }
       g.roundRect(96, 300, 888, 920, 32).stroke({ width: 2.5, color: accent, alpha: 0.25 });
       break;
     }

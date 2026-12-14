@@ -44,26 +44,19 @@ void main() {
   float edgeBlurWeight = smoothstep(0.24, 0.56, length(normPos - vec2(0.5, 0.58))) * 0.42;
   vec3 rgb = mix(baseRgb, softRgb, 0.24 + edgeBlurWeight);
 
-  // Warm highlights and cool indigo shadows
+  // Subtle natural tonal depth without staining dark/space/cool scenes amber
   float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
-  vec3 coolShadow = vec3(0.11, 0.13, 0.24);
-  vec3 warmHighlight = vec3(1.06, 0.96, 0.84);
-  rgb = mix(mix(rgb, coolShadow, 0.26), rgb * warmHighlight, smoothstep(0.18, 0.82, luma));
-
-  // Warm top-left key light glow
-  vec2 lightPos = vec2(0.22, 0.18);
-  float lightDist = length((normPos - lightPos) * vec2(1.0, 1.35));
-  float pulse = 0.94 + 0.06 * sin(uTimeSec * 2.1 + uSeed * 0.11);
-  float warmGlow = exp(-lightDist * 2.4) * 0.20 * pulse;
-  rgb += vec3(1.0, 0.78, 0.42) * warmGlow;
+  vec3 deepShadow = rgb * vec3(0.94, 0.96, 1.02);
+  vec3 softHighlight = rgb * vec3(1.02, 1.00, 0.97);
+  rgb = mix(deepShadow, softHighlight, smoothstep(0.20, 0.85, luma));
 
   // Deterministic subtle canvas grain
-  float canvasGrain = (hash21(floor(px * 0.75) + vec2(uSeed * 0.17, 5.2)) - 0.5) * 0.036;
+  float canvasGrain = (hash21(floor(px * 0.75) + vec2(uSeed * 0.17, 5.2)) - 0.5) * 0.026;
   rgb += vec3(canvasGrain);
 
-  // Soft cinematic vignette
+  // Soft neutral cinematic vignette
   vec2 centered = normPos - vec2(0.5, 0.52);
-  float vig = 1.0 - smoothstep(0.18, 0.60, dot(centered, centered)) * 0.34;
+  float vig = 1.0 - smoothstep(0.24, 0.68, dot(centered, centered)) * 0.24;
   rgb = clamp(rgb * vig, 0.0, 1.0);
 
   finalColor = vec4(rgb * c0.a, c0.a);
@@ -116,7 +109,7 @@ export const PAINTED_DEPTH_EXPLAINER_THEME: ExplainerStyleTheme = {
 };
 
 /**
- * Dựng lớp sàn phối cảnh 2.5D + sương chiều sâu + bụi sáng đèn lồng tất định cho look painted-depth.
+ * Dựng lớp sàn phối cảnh 2.5D + sương chiều sâu + bụi sáng điện ảnh tất định cho look painted-depth.
  * Dùng hoàn toàn Graphics gọn nhẹ (0 RenderTexture phụ) để giữ an toàn 4GB VRAM.
  */
 export function buildPaintedDepthStageLayers(params: {
@@ -130,59 +123,60 @@ export function buildPaintedDepthStageLayers(params: {
   const { stageWidth: w, stageHeight: h, timeMs, seed, shotId } = params;
   const horizonY = params.horizonY ?? Math.round(h * 0.64);
 
-  // 1. Sàn phối cảnh & sương chiều sâu (đặt giữa nền và nhân vật)
+  // 1. Sàn phối cảnh & sương chiều sâu nhiều tầng mềm (đặt giữa nền và nhân vật)
   const floorAndHaze = new Container();
   const floorG = new Graphics();
 
-  // Dải sương ấm phía đường chân trời tạo tách lớp nền / tiền cảnh
-  floorG.rect(0, horizonY - 140, w, 170).fill({ color: 0x1e1633, alpha: 0.22 });
-  floorG.rect(0, horizonY - 45, w, 75).fill({ color: 0xf59e0b, alpha: 0.12 });
+  // Dải sương khí quyển chuyển êm quanh đường chân trời (không tạo vạch cứng)
+  const hazeBands = 6;
+  for (let b = 0; b < hazeBands; b += 1) {
+    const frac = b / (hazeBands - 1);
+    const bandH = 38 + frac * 110;
+    const alpha = (1 - frac * 0.72) * 0.032;
+    floorG.rect(0, horizonY - bandH * 0.7, w, bandH).fill({ color: 0x1e1b38, alpha });
+  }
 
-  // Mặt sàn phối cảnh tối ấm phía dưới
-  floorG.rect(0, horizonY, w, h - horizonY).fill({ color: 0x161224, alpha: 0.28 });
+  // Mặt sàn phối cảnh tối dịu phía dưới
+  floorG.rect(0, horizonY, w, h - horizonY).fill({ color: 0x141224, alpha: 0.18 });
 
-  // Các tia lưới sàn hội tụ về điểm tụ (vanishing point)
+  // Các tia lưới sàn hội tụ mảnh về điểm tụ
   const vanishX = w * 0.5;
-  const vanishY = horizonY - 40;
   for (let i = -5; i <= 5; i += 1) {
     const bottomX = vanishX + i * 240;
     floorG
       .moveTo(vanishX + i * 24, horizonY)
       .lineTo(bottomX, h)
-      .stroke({ width: 2, color: 0xfde68a, alpha: 0.11 });
+      .stroke({ width: 1.5, color: 0xe2e8f0, alpha: 0.065 });
   }
-  // Đường ngang phối cảnh thưa dần khi tiến gần mắt người xem
   const depthRows = [0.06, 0.15, 0.28, 0.45, 0.68, 0.92];
   for (const frac of depthRows) {
     const y = horizonY + (h - horizonY) * frac;
     floorG
       .moveTo(0, y)
       .lineTo(w, y)
-      .stroke({ width: 1.5, color: 0xfde68a, alpha: 0.08 + frac * 0.06 });
+      .stroke({ width: 1.2, color: 0xe2e8f0, alpha: 0.045 + frac * 0.04 });
   }
   floorAndHaze.addChild(floorG);
 
-  // 2. Chùm sáng ấm & hạt bụi ánh sáng lơ lửng phía trước (đặt trên nhân vật)
+  // 2. Hạt bụi bokeh ánh sáng mềm lơ lửng (KHÔNG vẽ mảng đa giác tia sáng cạnh cứng giả)
   const lightMotes = new Container();
   const motesG = new Graphics();
   const tSec = timeMs / 1000;
 
-  // Luồng sáng xiên mềm từ trên-trái
-  motesG
-    .poly([0, 0, w * 0.46, 0, w * 0.82, h * 0.85, w * 0.18, h * 0.85])
-    .fill({ color: 0xfef08a, alpha: 0.055 });
-
   const rng = createPrng(hashStringToSeed(`${seed}:${shotId}:painted-motes`));
-  for (let i = 0; i < 18; i += 1) {
-    const baseX = rng.range(40, w - 40);
-    const baseY = rng.range(180, h * 0.82);
-    const radius = rng.range(2.2, 6.4);
-    const speed = rng.range(0.35, 1.1);
+  for (let i = 0; i < 16; i += 1) {
+    const baseX = rng.range(50, w - 50);
+    const baseY = rng.range(200, h * 0.8);
+    const radius = rng.range(1.8, 4.4);
+    const speed = rng.range(0.35, 1.0);
     const phase = rng.range(0, Math.PI * 2);
-    const mx = baseX + Math.sin(tSec * speed + phase) * 24;
-    const my = baseY - ((tSec * 18 * speed + phase * 30) % 220) + 110;
-    const alpha = 0.16 + 0.18 * (0.5 + 0.5 * Math.sin(tSec * 1.9 + phase));
-    motesG.circle(mx, my, radius).fill({ color: 0xfde68a, alpha });
+    const mx = baseX + Math.sin(tSec * speed + phase) * 22;
+    const my = baseY - ((tSec * 16 * speed + phase * 30) % 210) + 105;
+    const alpha = 0.12 + 0.16 * (0.5 + 0.5 * Math.sin(tSec * 1.8 + phase));
+    // Quầng bokeh mềm nhiều lớp đồng tâm
+    motesG.circle(mx, my, radius * 2.8).fill({ color: 0xfef3c7, alpha: alpha * 0.18 });
+    motesG.circle(mx, my, radius * 1.6).fill({ color: 0xfef9c3, alpha: alpha * 0.4 });
+    motesG.circle(mx, my, radius).fill({ color: 0xffffff, alpha: alpha * 0.85 });
   }
   lightMotes.addChild(motesG);
 

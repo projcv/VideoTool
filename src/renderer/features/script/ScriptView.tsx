@@ -18,10 +18,10 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BACKGROUND_MANIFEST } from '../../../shared/assets';
-import type { Project, Script, Shot } from '../../../shared/schemas';
+import { DEFAULT_PROJECT_STYLE, type Project, type Script, type Shot } from '../../../shared/schemas';
 import { parseAndValidateScriptJson } from '../../../shared/scriptSpec';
 import { buildTimeline, makeLineKey } from '../../../shared/timeline';
-import { SAMPLE_SCRIPTS_V32, syncSettingsWithStyle } from '../../../styles';
+import { normalizeProjectStyleConfig, SAMPLE_SCRIPTS_V32, syncSettingsWithStyle } from '../../../styles';
 import { VI } from '../../i18n/vi';
 import {
   mapRuntimeErrorToFriendly,
@@ -376,7 +376,13 @@ export function ScriptView({
     const sample = SAMPLE_SCRIPTS_V32.find((s) => s.id === sampleId);
     if (!sample) return;
     const clonedScript = JSON.parse(JSON.stringify(sample.script)) as Script;
-    const nextStyle = sample.script.style ? { ...project.style, ...sample.script.style } : project.style;
+    const nextStyle = normalizeProjectStyleConfig(
+      sample.script.style ?? {
+        ...DEFAULT_PROJECT_STYLE,
+        sceneQuality: project.style.sceneQuality,
+        autoDirect: project.style.autoDirect,
+      },
+    );
     const recommendedChars = sample.recommendedCharacters
       ? (JSON.parse(JSON.stringify(sample.recommendedCharacters)) as Project['characters'])
       : null;
@@ -413,10 +419,27 @@ export function ScriptView({
       onNotify('error', 'Không thể áp dụng JSON vì vẫn còn lỗi kiểm duyệt. Hãy xem danh sách lỗi bên cạnh.');
       return;
     }
-    commitScript(res.script);
+    const nextScript = res.script;
+    lastCommittedRef.current = nextScript;
+    setHistory((prev) => pushHistory(prev, nextScript));
+    onUpdateProject((prev) => {
+      if (nextScript.style) {
+        const nextStyle = normalizeProjectStyleConfig(nextScript.style);
+        return {
+          ...prev,
+          style: nextStyle,
+          settings: syncSettingsWithStyle(prev.settings, nextStyle),
+          script: nextScript,
+        };
+      }
+      return {
+        ...prev,
+        script: nextScript,
+      };
+    });
     setJsonDirty(false);
     setMode('form');
-    onNotify('success', `Đã đồng bộ ${res.script.shots.length} cảnh từ JSON nâng cao sang biểu mẫu.`);
+    onNotify('success', `Đã đồng bộ ${nextScript.shots.length} cảnh từ JSON nâng cao sang biểu mẫu.`);
   };
 
   const renderShotListHeader = (onPicked?: () => void) => (

@@ -1352,6 +1352,42 @@ export function getFoliageTexture(
   return finalizeTexture(key, canvas, 2, 2, anisotropy);
 }
 
+/**
+ * Tạo texture quầng sáng tỏa tròn chuyển mờ mượt từ tâm về 0% ở mép (Gaussian falloff)
+ * dùng cho tinh vân vũ trụ, quầng mặt trời/mặt trăng và hào quang khí quyển 3D (không lộ viền đĩa tròn cứng).
+ */
+export function getSoftRadialGlowTexture(
+  colorHex: string,
+  anisotropy = 2,
+): THREE.CanvasTexture | null {
+  const normHex = colorHex.trim().toUpperCase();
+  const key = `soft-radial-glow:${normHex}`;
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const pack = makeCanvas(256, 256);
+  if (!pack) return null;
+  const { canvas, ctx } = pack;
+
+  const clean = normHex.replace('#', '');
+  const n = Number.parseInt(clean, 16);
+  const r = Number.isNaN(n) ? 148 : (n >> 16) & 0xff;
+  const g = Number.isNaN(n) ? 197 : (n >> 8) & 0xff;
+  const b = Number.isNaN(n) ? 255 : n & 0xff;
+
+  ctx.clearRect(0, 0, 256, 256);
+  const grad = ctx.createRadialGradient(128, 128, 0, 128, 128, 124);
+  grad.addColorStop(0.0, `rgba(${r}, ${g}, ${b}, 0.92)`);
+  grad.addColorStop(0.22, `rgba(${r}, ${g}, ${b}, 0.56)`);
+  grad.addColorStop(0.48, `rgba(${r}, ${g}, ${b}, 0.22)`);
+  grad.addColorStop(0.75, `rgba(${r}, ${g}, ${b}, 0.05)`);
+  grad.addColorStop(1.0, `rgba(${r}, ${g}, ${b}, 0.0)`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  return finalizeTexture(key, canvas, 1, 1, anisotropy, true);
+}
+
 export function disposeAllCachedThreeTextures(): void {
   for (const tex of textureCache.values()) {
     tex.dispose();

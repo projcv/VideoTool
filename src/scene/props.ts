@@ -599,18 +599,25 @@ export function buildPropView(propId: string, options: PropViewOptions = {}): Co
     }
 
     case 'sun': {
+      // Quầng sáng tỏa mềm nhiều vòng đồng tâm thay cho 1 vòng tròn cứng
+      for (let step = 5; step >= 1; step -= 1) {
+        const frac = step / 5;
+        g.circle(0, 0, 58 + frac * 38).fill({
+          color: 0xfde047,
+          alpha: Math.pow(1 - frac * 0.85, 1.6) * 0.16,
+        });
+      }
       const rays = new Graphics();
       const rayCount = 12;
       for (let i = 0; i < rayCount; i += 1) {
         const a = (i / rayCount) * Math.PI * 2;
         rays
           .moveTo(Math.cos(a) * 62, Math.sin(a) * 62)
-          .lineTo(Math.cos(a) * 84, Math.sin(a) * 84)
-          .stroke({ width: 7, color: 0xfbbf24, cap: 'round' });
+          .lineTo(Math.cos(a) * 82, Math.sin(a) * 82)
+          .stroke({ width: 6.5, color: 0xfbbf24, alpha: 0.9, cap: 'round' });
       }
       rays.rotation = timeSec * 0.45 * speed;
       container.addChild(rays);
-      g.circle(0, 0, 74).fill({ color: 0xfde047, alpha: 0.24 });
       g.circle(0, 0, 56).fill({ color: parseHexColor(options.color, 0xf59e0b) }).stroke({ width: 5, color: OUTLINE });
       g.circle(-16, -16, 18).fill({ color: 0xfef08a, alpha: 0.7 });
       break;
@@ -618,7 +625,13 @@ export function buildPropView(propId: string, options: PropViewOptions = {}): Co
 
     case 'moon': {
       const base = parseHexColor(options.color, 0xe2e8f0);
-      g.circle(0, 0, 56).fill({ color: 0xf8fafc, alpha: 0.16 });
+      for (let step = 4; step >= 1; step -= 1) {
+        const frac = step / 4;
+        g.circle(0, 0, 46 + frac * 22).fill({
+          color: 0xe2e8f0,
+          alpha: Math.pow(1 - frac * 0.85, 1.6) * 0.1,
+        });
+      }
       g.circle(0, 0, 44).fill({ color: base }).stroke({ width: 4.5, color: OUTLINE });
       g.circle(-14, -12, 9).fill({ color: 0x94a3b8, alpha: 0.75 });
       g.circle(14, 10, 12).fill({ color: 0x94a3b8, alpha: 0.65 });

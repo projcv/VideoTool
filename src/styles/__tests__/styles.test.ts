@@ -1058,6 +1058,52 @@ describe('Giai đoạn 10 — QA mở rộng (Nhịp đọc WPM & Kiểm duyệt
     expect(spec).toContain('tra-da-via-he');
     expect(spec).toContain('"ding"');
   });
+
+  it('nạp kịch bản mới không có khối style không bị ám look painted-depth từ video trước', () => {
+    const prevProject = createStarterProject();
+    prevProject.style = {
+      ...prevProject.style,
+      primaryLook: 'painted-depth',
+      allowedLooks: ['painted-depth', 'diagram-math'],
+      sceneQuality: 'enhanced',
+      autoDirect: true,
+    };
+
+    const incomingSpaceScript = {
+      version: '3.2',
+      meta: { topic: 'Khám phá hệ Mặt Trời', language: 'vi', targetDurationMs: 20000, seed: 99 },
+      backgrounds: [
+        {
+          id: 'deep-space',
+          label: 'Vũ trụ sâu',
+          style: 'space',
+          skyTop: '#020617',
+          skyBottom: '#0F172A',
+          wall: '#1E1B4B',
+          floor: '#020617',
+          accent: '#38BDF8',
+          timeOfDay: 'night',
+        },
+      ],
+      shots: [
+        {
+          id: 'SH001',
+          backgroundId: 'deep-space',
+          characters: [],
+          props: [{ propId: 'earth', x: 540, y: 900, scale: 1.4, motion: 'spin', layer: 'mid' }],
+          lines: [{ speaker: 'minh-nv', text: 'Trái Đất quay quanh Mặt Trời mỗi năm một vòng.' }],
+          camera: 'static',
+          transition: 'cut',
+        },
+      ],
+    };
+
+    const parsed = parseAndValidateScriptJson(JSON.stringify(incomingSpaceScript), prevProject);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.style?.primaryLook).toBe('classic');
+    expect(parsed.style?.sceneQuality).toBe('enhanced');
+    expect(parsed.style?.autoDirect).toBe(true);
+  });
 });
 
 

@@ -495,10 +495,21 @@ export class ThreeStageRenderer {
         this.bgScene.fog.near = built.fogNear;
         this.bgScene.fog.far = built.fogFar;
       }
-      this.bgScene.environmentIntensity =
-        params.timeOfDay === 'night' ? 0.18 : params.timeOfDay === 'sunset' ? 0.28 : 0.34;
-      this.renderer.toneMappingExposure =
-        params.timeOfDay === 'night' ? 0.96 : params.timeOfDay === 'sunset' ? 1.03 : 1.08;
+      const isSpaceBg = params.customBackground?.style === 'space';
+      this.bgScene.environmentIntensity = isSpaceBg
+        ? 0.08
+        : params.timeOfDay === 'night'
+          ? 0.18
+          : params.timeOfDay === 'sunset'
+            ? 0.28
+            : 0.34;
+      this.renderer.toneMappingExposure = isSpaceBg
+        ? 1.0
+        : params.timeOfDay === 'night'
+          ? 0.96
+          : params.timeOfDay === 'sunset'
+            ? 1.03
+            : 1.08;
 
       // Cập nhật animation tất định (kim đồng hồ, ánh nến, cánh đồng, mây...)
       const timeSec = params.timeMs / 1000;

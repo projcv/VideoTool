@@ -1048,8 +1048,16 @@ export function parseAndValidateScriptJson(rawText: string, project: Project): S
     seenShotIds.add(shot.id);
   });
 
-  // Kiểm duyệt tính hợp lệ & nhất quán của Style Pack (chặn look không nằm trong allowedLooks, cảnh báo tổ hợp kém tương thích)
-  const effectiveStyle = normalizeProjectStyleConfig(script.style ?? project.style ?? DEFAULT_PROJECT_STYLE);
+  // Kiểm duyệt tính hợp lệ & nhất quán của Style Pack:
+  // Nếu kịch bản mới không khai báo style riêng, đặt lại về classic sạch (chỉ giữ sceneQuality/autoDirect)
+  // để tránh hiệu ứng ánh sáng/bộ lọc của video cũ bị ám sang video mới.
+  const effectiveStyle = normalizeProjectStyleConfig(
+    script.style ?? {
+      ...DEFAULT_PROJECT_STYLE,
+      sceneQuality: project.style?.sceneQuality ?? DEFAULT_PROJECT_STYLE.sceneQuality,
+      autoDirect: project.style?.autoDirect ?? DEFAULT_PROJECT_STYLE.autoDirect,
+    },
+  );
   const styleResolution = resolveProjectStyles(script, effectiveStyle);
   for (const styleErr of styleResolution.errors) {
     errors.push(styleErr.message);

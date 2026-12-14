@@ -1419,8 +1419,14 @@ function populateSceneLayers(
       const midHex = isNight ? '#0F172A' : isSunset ? '#312E81' : '#1E293B';
       const botHex = isNight ? '#0B1120' : isSunset ? '#1E1B4B' : '#111827';
       drawVerticalGradient(sky, -PAD, -PAD, W + PAD * 2, H + PAD * 2, topHex, midHex, botHex, 24);
-      // Hào quang trung tâm nhẹ
-      far.circle(W * 0.5, clampedHorizon * 0.78, 460).fill({ color: 0x38bdf8, alpha: 0.08 });
+      // Hào quang trung tâm tỏa mềm nhiều lớp (không tạo vòng đĩa cắt cạnh)
+      for (let step = 7; step >= 1; step -= 1) {
+        const frac = step / 7;
+        far.circle(W * 0.5, clampedHorizon * 0.78, 100 + frac * 400).fill({
+          color: 0x38bdf8,
+          alpha: Math.pow(1 - frac * 0.88, 1.7) * 0.045,
+        });
+      }
       // Lưới kỹ thuật mảnh trên nền
       for (let gx = 0; gx <= W; gx += 90) {
         mid.moveTo(gx, 0).lineTo(gx, groundTopY).stroke({ width: 1, color: 0x38bdf8, alpha: 0.09 });
@@ -1471,8 +1477,13 @@ function populateCustomBackground(
   drawVerticalGradient(sky, -PAD, -PAD, W + PAD * 2, H + PAD * 2, customBg.skyTop, customBg.skyBottom, customBg.floor, 24);
 
   if (customBg.style === 'space') {
-    far.ellipse(260, 460, 380, 220).fill({ color: accentCol, alpha: 0.14 });
-    far.ellipse(820, 780, 340, 210).fill({ color: wallCol, alpha: 0.18 });
+    for (let step = 8; step >= 1; step -= 1) {
+      const frac = step / 8;
+      const a1 = Math.pow(1 - frac * 0.9, 1.8) * 0.055;
+      const a2 = Math.pow(1 - frac * 0.9, 1.8) * 0.065;
+      far.ellipse(260, 460, 90 + frac * 340, 60 + frac * 200).fill({ color: accentCol, alpha: a1 });
+      far.ellipse(820, 780, 90 + frac * 300, 60 + frac * 190).fill({ color: wallCol, alpha: a2 });
+    }
     for (let i = 0; i < 90; i += 1) {
       const sx = rng.range(0, W);
       const sy = rng.range(0, H);
@@ -1582,7 +1593,13 @@ function populateCustomBackground(
       drawPerspectiveGround(nearGround, groundTopY, horizonY, floorCol, mixNumColor(floorCol, 0x0f172a, 0.25), accentCol, 0.24, 9);
     }
   } else if (customBg.style === 'tech' || customBg.style === 'studio') {
-    far.circle(W * 0.5, horizonY * 0.85, 440).fill({ color: accentCol, alpha: 0.12 });
+    for (let step = 7; step >= 1; step -= 1) {
+      const frac = step / 7;
+      far.circle(W * 0.5, horizonY * 0.85, 100 + frac * 380).fill({
+        color: accentCol,
+        alpha: Math.pow(1 - frac * 0.88, 1.7) * 0.055,
+      });
+    }
     for (let gx = 0; gx <= W; gx += 90) {
       mid.moveTo(gx, 0).lineTo(gx, groundTopY).stroke({ width: 1.5, color: accentCol, alpha: 0.14 });
     }
@@ -1591,7 +1608,13 @@ function populateCustomBackground(
     }
     drawPerspectiveGround(nearGround, groundTopY, horizonY, floorCol, mixNumColor(floorCol, 0x020617, 0.35), accentCol, 0.24, 9);
   } else if (customBg.style === 'minimal') {
-    far.circle(W * 0.5, horizonY * 0.72, 420).fill({ color: accentCol, alpha: 0.14 });
+    for (let step = 7; step >= 1; step -= 1) {
+      const frac = step / 7;
+      far.circle(W * 0.5, horizonY * 0.72, 100 + frac * 360).fill({
+        color: accentCol,
+        alpha: Math.pow(1 - frac * 0.88, 1.7) * 0.06,
+      });
+    }
     drawPerspectiveGround(nearGround, groundTopY, horizonY, floorCol, mixNumColor(floorCol, 0x0f172a, 0.2), accentCol, 0.14, 6);
   } else {
     // 'room'

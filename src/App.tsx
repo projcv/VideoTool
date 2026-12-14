@@ -26,10 +26,10 @@ import {
   type TtsVoiceOption,
 } from './renderer/services/ttsClient';
 import { Button, Skeleton, type StepperItem, type ToastItem } from './renderer/ui';
-import type { Project, Script } from './shared/schemas';
+import { DEFAULT_PROJECT_STYLE, type Project, type Script } from './shared/schemas';
 import { buildScriptGuideMarkdown, type ScriptImportValidationResult } from './shared/scriptSpec';
 import { buildTimeline, formatTimecode } from './shared/timeline';
-import { SAMPLE_SCRIPTS_V32, syncSettingsWithStyle } from './styles';
+import { normalizeProjectStyleConfig, SAMPLE_SCRIPTS_V32, syncSettingsWithStyle } from './styles';
 
 // Tải lười từng màn hình để tối ưu tốc độ mở ban đầu
 const CreateView = lazy(() =>
@@ -338,7 +338,13 @@ export default function App() {
       return;
     }
     const clonedScript = JSON.parse(JSON.stringify(sample.script)) as Script;
-    const nextStyle = sample.script.style ? { ...project.style, ...sample.script.style } : project.style;
+    const nextStyle = normalizeProjectStyleConfig(
+      sample.script.style ?? {
+        ...DEFAULT_PROJECT_STYLE,
+        sceneQuality: project.style.sceneQuality,
+        autoDirect: project.style.autoDirect,
+      },
+    );
     const recommendedChars = sample.recommendedCharacters
       ? (JSON.parse(JSON.stringify(sample.recommendedCharacters)) as Project['characters'])
       : null;
@@ -372,7 +378,13 @@ export default function App() {
     const current = projectRef.current;
     if (!current || !validation.ok || !validation.script) return;
     const nextCharacters = replaceCharacters && validation.characters ? validation.characters : current.characters;
-    const nextStyle = validation.style ?? current.style;
+    const nextStyle = normalizeProjectStyleConfig(
+      validation.style ?? {
+        ...DEFAULT_PROJECT_STYLE,
+        sceneQuality: current.style.sceneQuality,
+        autoDirect: current.style.autoDirect,
+      },
+    );
     const nextTopic = validation.script.meta.topic.trim();
     const nextProject: Project = {
       ...current,

@@ -710,6 +710,8 @@ export function composeSceneOnStage(
       world.addChild(paperFrame);
     }
 
+    const isSpaceSceneStd = state.customBackground?.style === 'space';
+
     if (activeLook?.manifest.id === 'painted-depth') {
       bgLayer.x = -camX * 0.45;
       bgLayer.y = -camY * 0.35;
@@ -717,20 +719,23 @@ export function composeSceneOnStage(
       fgPropsLayer.x = camX * 0.22;
       fgPropsLayer.y = camY * 0.15;
 
-      const { floorAndHaze, lightMotes } = buildPaintedDepthStageLayers({
-        stageWidth: STAGE_W,
-        stageHeight: STAGE_H,
-        timeMs: state.timeMs,
-        seed: options.seed,
-        shotId: state.shot.id,
-      });
-      floorAndHaze.x = -camX * 0.25;
-      world.addChildAt(floorAndHaze, Math.min(1, world.children.length));
-      world.addChild(lightMotes);
+      if (!isSpaceSceneStd) {
+        const { floorAndHaze, lightMotes } = buildPaintedDepthStageLayers({
+          stageWidth: STAGE_W,
+          stageHeight: STAGE_H,
+          timeMs: state.timeMs,
+          seed: options.seed,
+          shotId: state.shot.id,
+        });
+        floorAndHaze.x = -camX * 0.25;
+        world.addChildAt(floorAndHaze, Math.min(1, world.children.length));
+        world.addChild(lightMotes);
+      }
     }
 
     const activeWeather = resolvedShot?.weather ?? state.shot.weather ?? 'none';
-    if (activeWeather !== 'none') {
+    const suppressedWeatherStd = isSpaceSceneStd && activeWeather === 'sunbeams';
+    if (activeWeather !== 'none' && !suppressedWeatherStd) {
       const weatherLayer = buildWeatherFxLayer({
         weather: activeWeather,
         stageWidth: STAGE_W,
@@ -1236,7 +1241,10 @@ export function composeSceneOnStage(
       world.addChild(paperFrame);
     }
 
-    if (activeLook?.manifest.id === 'painted-depth') {
+    const isSpaceSceneEnh = state.customBackground?.style === 'space';
+    const isAbstractSceneEnh = sceneRef.category === 'abstract' || isSpaceSceneEnh;
+
+    if (activeLook?.manifest.id === 'painted-depth' && !isSpaceSceneEnh) {
       const { floorAndHaze, lightMotes } = buildPaintedDepthStageLayers({
         stageWidth: STAGE_W,
         stageHeight: STAGE_H,
@@ -1245,8 +1253,8 @@ export function composeSceneOnStage(
         shotId: state.shot.id,
         horizonY,
       });
-      // Khi đang dùng sàn 3D thật, KHÔNG đè tấm sàn giả 2D lên trên — chỉ giữ hạt bụi ánh sáng điện ảnh!
-      if (!useThree3D) {
+      // Khi đang dùng sàn 3D thật hoặc bối cảnh trừu tượng/vũ trụ, KHÔNG đè tấm sàn giả 2D lên trên
+      if (!useThree3D && !isAbstractSceneEnh) {
         floorAndHaze.x = -(moveRes.camX + perspCam.framingOffsetX * 0.35) * 0.22;
         world.addChildAt(floorAndHaze, Math.min(5, world.children.length));
       }
@@ -1254,7 +1262,8 @@ export function composeSceneOnStage(
     }
 
     const activeWeather = resolvedShot?.weather ?? state.shot.weather ?? 'none';
-    if (activeWeather !== 'none') {
+    const suppressedWeatherEnh = (isSpaceSceneEnh || timeOfDay === 'night') && activeWeather === 'sunbeams';
+    if (activeWeather !== 'none' && !suppressedWeatherEnh) {
       const weatherLayer = buildWeatherFxLayer({
         weather: activeWeather,
         stageWidth: STAGE_W,

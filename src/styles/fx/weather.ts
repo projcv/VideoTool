@@ -127,17 +127,72 @@ export function buildWeatherFxLayer(params: WeatherFxRenderParams): Container | 
     }
 
     case 'sunbeams': {
-      // 3 luồng tia nắng xiên ấm áp + hạt bụi lấp lánh
-      const pulse = 0.88 + 0.12 * Math.sin(tSec * 1.4);
-      g.poly([0, 0, 290, 0, 760, h * 0.86, 360, h * 0.86]).fill({ color: 0xfef08a, alpha: 0.12 * pulse });
-      g.poly([240, 0, 520, 0, w, h * 0.72, 740, h * 0.72]).fill({ color: 0xfde047, alpha: 0.08 * pulse });
-      g.circle(120, 140, 210).fill({ color: 0xfef08a, alpha: 0.16 * pulse });
+      // Quầng nắng mềm nhiều vòng đồng tâm đặt ngoài góc trên-trái (không tạo đĩa tròn cắt cạnh)
+      const pulse = 0.9 + 0.1 * Math.sin(tSec * 1.3);
+      const originX = -60;
+      const originY = -40;
+      const haloSteps = 10;
+      for (let step = haloSteps; step >= 1; step -= 1) {
+        const frac = step / haloSteps;
+        const r = 110 + frac * 460;
+        const alpha = Math.pow(1 - frac, 1.8) * 0.095 * pulse;
+        if (alpha > 0.002) {
+          g.circle(originX + 110, originY + 90, r).fill({ color: 0xfef3c7, alpha });
+        }
+      }
+
+      // Các tia nắng phân đoạn mờ dần cả theo chiều dài lẫn chiều ngang (không cắt ngang đột ngột)
+      const beamSpecs = [
+        { angleDeg: 58, spreadDeg: 8.5, length: h * 0.88, peakAlpha: 0.022 },
+        { angleDeg: 47, spreadDeg: 7.0, length: h * 0.82, peakAlpha: 0.018 },
+        { angleDeg: 36, spreadDeg: 6.0, length: h * 0.72, peakAlpha: 0.015 },
+      ];
+      const segments = 10;
+      for (let bi = 0; bi < beamSpecs.length; bi += 1) {
+        const spec = beamSpecs[bi]!;
+        const swayDeg = Math.sin(tSec * 0.65 + bi * 1.7) * 1.2;
+        const centerRad = ((spec.angleDeg + swayDeg) * Math.PI) / 180;
+        // 3 lớp độ rộng lồng nhau tạo biên tia mềm tự nhiên
+        const widthScales = [1.0, 0.66, 0.36];
+        const widthWeights = [0.42, 0.68, 1.0];
+        for (let wi = 0; wi < widthScales.length; wi += 1) {
+          const halfSpread = ((spec.spreadDeg * widthScales[wi]!) * Math.PI) / 180;
+          const a1 = centerRad - halfSpread;
+          const a2 = centerRad + halfSpread;
+          for (let s = 0; s < segments; s += 1) {
+            const f0 = s / segments;
+            const f1 = (s + 1) / segments;
+            const r0 = 40 + f0 * spec.length;
+            const r1 = 40 + f1 * spec.length;
+            // Mờ mượt từ nguồn sáng về 0 trước khi kết thúc (không có đường cắt đáy)
+            const fadeLen = Math.pow(1 - (f0 + f1) * 0.5, 1.85);
+            const alpha = spec.peakAlpha * widthWeights[wi]! * fadeLen * pulse;
+            if (alpha < 0.0012) continue;
+            g.poly([
+              originX + Math.cos(a1) * r0,
+              originY + Math.sin(a1) * r0,
+              originX + Math.cos(a2) * r0,
+              originY + Math.sin(a2) * r0,
+              originX + Math.cos(a2) * r1,
+              originY + Math.sin(a2) * r1,
+              originX + Math.cos(a1) * r1,
+              originY + Math.sin(a1) * r1,
+            ]).fill({ color: 0xfef9c3, alpha });
+          }
+        }
+      }
+
+      // Hạt bụi nắng lấp lánh mềm nhiều lớp
       for (let i = 0; i < 16; i += 1) {
         const px = rng.range(60, w - 60);
-        const py = rng.range(120, h * 0.78);
+        const py = rng.range(120, h * 0.72);
         const phase = rng.range(0, Math.PI * 2);
-        const alpha = 0.25 + 0.35 * (0.5 + 0.5 * Math.sin(tSec * 2.4 + phase));
-        g.circle(px + Math.sin(tSec + phase) * 14, py, rng.range(2.5, 5.5)).fill({ color: 0xfef9c3, alpha });
+        const r = rng.range(2.0, 4.5);
+        const alpha = 0.16 + 0.26 * (0.5 + 0.5 * Math.sin(tSec * 2.1 + phase));
+        const mx = px + Math.sin(tSec * 0.9 + phase) * 14;
+        const my = py + Math.cos(tSec * 0.7 + phase) * 8;
+        g.circle(mx, my, r * 2.4).fill({ color: 0xfef08a, alpha: alpha * 0.2 });
+        g.circle(mx, my, r).fill({ color: 0xfffbeb, alpha });
       }
       break;
     }
