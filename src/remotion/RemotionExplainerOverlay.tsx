@@ -9,6 +9,8 @@ export interface RemotionExplainerOverlayProps {
   shotLocalTimeMs: number;
   hasCharacters: boolean;
   theme?: ExplainerStyleTheme;
+  stageWidth?: number;
+  stageHeight?: number;
 }
 
 const DEFAULT_BAR_COLORS = ['#38bdf8', '#22c55e', '#f59e0b', '#ec4899', '#a855f7'];
@@ -27,8 +29,11 @@ export const RemotionExplainerOverlay: React.FC<RemotionExplainerOverlayProps> =
   shotLocalTimeMs,
   hasCharacters,
   theme,
+  stageWidth = 1080,
+  stageHeight = 1920,
 }) => {
   const { fps } = useVideoConfig();
+  const isLandscape = stageWidth > stageHeight;
   const localFrame = Math.max(0, (shotLocalTimeMs / 1000) * fps);
 
   const cardSpring = spring({
@@ -53,16 +58,17 @@ export const RemotionExplainerOverlay: React.FC<RemotionExplainerOverlayProps> =
   const fontMono = theme?.fontMono ?? "'JetBrains Mono', monospace";
   const gridColor = colorNumToCss(theme?.gridColor, '#29abca');
 
-  const topPx = hasCharacters ? 260 : 320;
-  const maxCardH = hasCharacters ? 540 : 660;
+  const topPx = isLandscape ? 56 : hasCharacters ? 260 : 320;
+  const maxCardH = isLandscape ? (hasCharacters ? 420 : 560) : hasCharacters ? 540 : 660;
+  const sideInsetPx = isLandscape ? 180 : 72;
   const translateY = (1 - cardSpring) * 26;
 
   return (
     <div
       style={{
         position: 'absolute',
-        left: 72,
-        right: 72,
+        left: sideInsetPx,
+        right: sideInsetPx,
         top: topPx,
         maxHeight: maxCardH,
         transform: `translateY(${translateY.toFixed(2)}px) scale(${(0.94 + 0.06 * cardSpring).toFixed(4)})`,

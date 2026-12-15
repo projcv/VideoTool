@@ -70,7 +70,12 @@ export const CartoonVideoComposition: React.FC<CartoonVideoCompositionProps> = (
   preloadedExternalBgTextures,
 }) => {
   const frame = useCurrentFrame();
-  const { fps, width } = useVideoConfig();
+  const { fps, width, height } = useVideoConfig();
+  const isLandscape = stageRenderWidth > stageRenderHeight || width > height;
+  const stageW = isLandscape ? STAGE_H : STAGE_W;
+  const stageH = isLandscape ? STAGE_W : STAGE_H;
+  const safeTop = isLandscape ? Math.round(stageH * 0.08) : SAFE_TOP;
+  const safeBottom = isLandscape ? Math.round(stageH * 0.88) : SAFE_BOTTOM;
 
   const [loadedExtTextures, setLoadedExtTextures] = useState<Map<string, Texture> | null>(null);
   const hasExternalBgs = useMemo(
@@ -171,8 +176,8 @@ export const CartoonVideoComposition: React.FC<CartoonVideoCompositionProps> = (
 
   const timeMs = Math.min(Math.max(0, timeline.totalDurationMs - 1), frameToMs(frame, fps));
   const state = useMemo(
-    () => resolveStateAt(timeline, script, characters, timeMs),
-    [timeline, script, characters, timeMs],
+    () => resolveStateAt(timeline, script, characters, timeMs, stageW),
+    [timeline, script, characters, timeMs, stageW],
   );
 
   const resolvedShot = state ? resolvedShotStylesById.get(state.shot.id) : undefined;
@@ -190,8 +195,8 @@ export const CartoonVideoComposition: React.FC<CartoonVideoCompositionProps> = (
       })
     : {};
 
-  // Co giãn toàn bộ lớp overlay React/SVG theo tỷ lệ 1080×1920 chuẩn
-  const uiScale = width / STAGE_W;
+  // Co giãn toàn bộ lớp overlay React/SVG theo tỷ lệ sân khấu chuẩn
+  const uiScale = width / stageW;
 
   return (
     <AbsoluteFill style={{ backgroundColor: '#0b0e14', overflow: 'hidden' }}>
@@ -216,14 +221,14 @@ export const CartoonVideoComposition: React.FC<CartoonVideoCompositionProps> = (
         />
       </AbsoluteFill>
 
-      {/* Lớp Overlay chuẩn 1080×1920 (co giãn mượt cho mọi độ phân giải 540×960 hoặc 1080×1920) */}
+      {/* Lớp Overlay chuẩn (co giãn mượt cho mọi độ phân giải 9:16 hoặc 16:9) */}
       <div
         style={{
           position: 'absolute',
           left: 0,
           top: 0,
-          width: STAGE_W,
-          height: STAGE_H,
+          width: stageW,
+          height: stageH,
           transform: `scale(${uiScale})`,
           transformOrigin: 'top left',
           pointerEvents: 'none',
@@ -236,6 +241,8 @@ export const CartoonVideoComposition: React.FC<CartoonVideoCompositionProps> = (
             shotLocalTimeMs={state.shotLocalTimeMs}
             hasCharacters={state.characters.length > 0}
             theme={resolvedShot?.lookAdapter.explainerTheme}
+            stageWidth={stageW}
+            stageHeight={stageH}
           />
         )}
 
@@ -246,6 +253,8 @@ export const CartoonVideoComposition: React.FC<CartoonVideoCompositionProps> = (
             timeMs={timeMs}
             stylePreset={captionStyle}
             hasExplainer={Boolean(state.shot.explainer)}
+            stageWidth={stageW}
+            stageHeight={stageH}
           />
         )}
 
@@ -267,7 +276,7 @@ export const CartoonVideoComposition: React.FC<CartoonVideoCompositionProps> = (
             style={{
               position: 'absolute',
               left: 42,
-              top: SAFE_TOP + 24,
+              top: safeTop + 24,
               width: 152,
               height: 54,
               borderRadius: 12,
@@ -296,7 +305,7 @@ export const CartoonVideoComposition: React.FC<CartoonVideoCompositionProps> = (
                 left: 0,
                 right: 0,
                 top: 0,
-                height: SAFE_TOP,
+                height: safeTop,
                 backgroundColor: 'rgba(239, 68, 68, 0.14)',
                 borderBottom: '2px dashed rgba(248, 113, 113, 0.8)',
               }}
@@ -306,7 +315,7 @@ export const CartoonVideoComposition: React.FC<CartoonVideoCompositionProps> = (
                 position: 'absolute',
                 left: 0,
                 right: 0,
-                top: SAFE_BOTTOM,
+                top: safeBottom,
                 bottom: 0,
                 backgroundColor: 'rgba(239, 68, 68, 0.14)',
                 borderTop: '2px dashed rgba(248, 113, 113, 0.8)',
@@ -316,8 +325,8 @@ export const CartoonVideoComposition: React.FC<CartoonVideoCompositionProps> = (
               style={{
                 position: 'absolute',
                 right: 0,
-                top: SAFE_TOP,
-                bottom: STAGE_H - SAFE_BOTTOM,
+                top: safeTop,
+                bottom: stageH - safeBottom,
                 width: '16%',
                 backgroundColor: 'rgba(245, 158, 11, 0.12)',
                 borderLeft: '2px dashed rgba(251, 191, 36, 0.75)',

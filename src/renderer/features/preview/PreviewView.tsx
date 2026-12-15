@@ -39,6 +39,8 @@ import {
 import {
   CaptionStyleSchema,
   DEFAULT_PROJECT_STYLE,
+  getStageDimensionsForAspectRatio,
+  type AspectRatio,
   type CaptionStyle,
   type Project,
   type SceneQuality,
@@ -167,8 +169,12 @@ export function PreviewView({
     [timeline, project.script, project.characters, resolvedStyles.shots, quickLookOverride],
   );
 
-  const stageWidth = quality === '100' ? 1080 : 540;
-  const stageHeight = quality === '100' ? 1920 : 960;
+  const aspectRatio: AspectRatio =
+    project.settings.aspectRatio ?? (project.settings.width > project.settings.height ? '16:9' : '9:16');
+  const isLandscape = aspectRatio === '16:9';
+  const stageDims = getStageDimensionsForAspectRatio(aspectRatio, quality === '100' ? 'final-1080p' : 'draft-540p');
+  const stageWidth = stageDims.width;
+  const stageHeight = stageDims.height;
 
   const remotionInputProps = useMemo<CartoonVideoCompositionProps>(
     () => ({
@@ -877,8 +883,14 @@ export function PreviewView({
               pinMobileStage ? 'sticky top-0 z-20 sm:static' : '',
             ].join(' ')}
           >
-            {/* Khung sân khấu 9:16 giữ bộ đệm nội bộ cố định, chỉ scale bằng CSS */}
-            <div className="relative mx-auto aspect-[9/16] max-h-[46dvh] sm:max-h-[56dvh] lg:max-h-[60dvh] w-auto rounded-[var(--radius-md)] overflow-hidden bg-slate-950 border border-border-strong shadow-[var(--shadow-md)]">
+            {/* Khung sân khấu giữ tỷ lệ theo project (9:16 hoặc 16:9), scale bằng CSS */}
+            <div
+              className={`relative mx-auto ${
+                isLandscape
+                  ? 'aspect-video w-full max-w-[920px]'
+                  : 'aspect-[9/16] max-h-[46dvh] sm:max-h-[56dvh] lg:max-h-[60dvh] w-auto'
+              } rounded-[var(--radius-md)] overflow-hidden bg-slate-950 border border-border-strong shadow-[var(--shadow-md)]`}
+            >
               {previewEngine === 'remotion' ? (
                 <Player
                   ref={remotionPlayerRef}

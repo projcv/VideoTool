@@ -27,6 +27,8 @@ import {
 import {
   CaptionStyleSchema,
   DEFAULT_PROJECT_STYLE,
+  getStageDimensionsForAspectRatio,
+  type AspectRatio,
   type CaptionStyle,
   type Project,
   type QaReport,
@@ -570,10 +572,17 @@ export function ExportView({
                           },
                         }))
                       }
-                      options={[
-                        { value: 'final-1080p', label: 'Chính thức 1080×1920 (30fps)' },
-                        { value: 'draft-540p', label: 'Bản nháp nhanh 540×960 (15fps)' },
-                      ]}
+                      options={(() => {
+                        const ar: AspectRatio =
+                          project.settings.aspectRatio ??
+                          (project.settings.width > project.settings.height ? '16:9' : '9:16');
+                        const fullD = getStageDimensionsForAspectRatio(ar, 'final-1080p');
+                        const draftD = getStageDimensionsForAspectRatio(ar, 'draft-540p');
+                        return [
+                          { value: 'final-1080p', label: `Chính thức ${fullD.width}×${fullD.height} (${ar} · 30fps)` },
+                          { value: 'draft-540p', label: `Bản nháp nhanh ${draftD.width}×${draftD.height} (${ar} · 15fps)` },
+                        ];
+                      })()}
                     />
                   )}
                 </FormField>

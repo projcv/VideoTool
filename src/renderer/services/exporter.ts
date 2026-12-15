@@ -12,6 +12,7 @@ import {
 } from '../../shared/goldenFixtures';
 import {
   DEFAULT_PROJECT_STYLE,
+  getStageDimensionsForAspectRatio,
   QaReportSchema,
   type CaptionStyle,
   type Project,
@@ -63,8 +64,10 @@ export async function exportProjectVideo(params: {
 }): Promise<ExportResult> {
   const { project, timeline, preferFfmpeg, onProgress, signal } = params;
   const isDraft = project.settings.exportPreset === 'draft-540p';
-  const width = isDraft ? 540 : project.settings.width;
-  const height = isDraft ? 960 : project.settings.height;
+  const aspectRatio = project.settings.aspectRatio ?? (project.settings.width > project.settings.height ? '16:9' : '9:16');
+  const dims = getStageDimensionsForAspectRatio(aspectRatio, project.settings.exportPreset);
+  const width = isDraft ? dims.width : project.settings.width;
+  const height = isDraft ? dims.height : project.settings.height;
   const fps = isDraft ? 15 : project.settings.fps;
 
   const exportTimeline: Timeline = {
@@ -485,11 +488,15 @@ async function runBrowserFallbackExport(params: {
   const videoFileName = `${baseName}.webm`;
   const srtFileName = `${baseName}.srt`;
 
+  const expectedDims = getStageDimensionsForAspectRatio(
+    project.settings.aspectRatio ?? (project.settings.width > project.settings.height ? '16:9' : '9:16'),
+    project.settings.exportPreset,
+  );
   const checks = [
     {
       id: 'resolution',
-      label: 'Độ phân giải khung hình dọc',
-      passed: width === (project.settings.exportPreset === 'draft-540p' ? 540 : project.settings.width),
+      label: 'Độ phân giải khung hình',
+      passed: width === (project.settings.exportPreset === 'draft-540p' ? expectedDims.width : project.settings.width),
       actual: `${width}×${height}`,
       expected: `${width}×${height}`,
     },

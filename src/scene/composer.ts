@@ -70,6 +70,23 @@ const SLOT_X: Record<'left' | 'center' | 'right', number> = {
 };
 const CHAR_GROUND_Y = 1410;
 
+function getStageMetrics(stageWidth?: number, stageHeight?: number) {
+  const stageW = Math.max(320, Math.round(stageWidth ?? STAGE_W));
+  const stageH = Math.max(240, Math.round(stageHeight ?? STAGE_H));
+  const isLandscape = stageW > stageH;
+  const safeTop = isLandscape ? Math.round(stageH * 0.08) : SAFE_TOP;
+  const safeBottom = isLandscape ? Math.round(stageH * 0.88) : SAFE_BOTTOM;
+  const slotX: Record<'left' | 'center' | 'right', number> = isLandscape
+    ? {
+        left: Math.round(stageW * 0.25),
+        center: Math.round(stageW * 0.5),
+        right: Math.round(stageW * 0.75),
+      }
+    : SLOT_X;
+  const charGroundY = isLandscape ? Math.round(stageH * 0.84) : CHAR_GROUND_Y;
+  return { stageW, stageH, isLandscape, safeTop, safeBottom, slotX, charGroundY };
+}
+
 export interface ComposeSceneOptions {
   showSafeArea: boolean;
   captionsEnabled: boolean;
@@ -77,6 +94,8 @@ export interface ComposeSceneOptions {
   showShotCodeHud: boolean;
   seed: number;
   frameIndex?: number;
+  stageWidth?: number;
+  stageHeight?: number;
   viewportWidth?: number;
   viewportHeight?: number;
   renderer?: Renderer;
@@ -301,6 +320,7 @@ function applyPropMotion(
   shotDurationMs: number,
   seed: number,
   fxGraphics?: Graphics,
+  stageW = STAGE_W,
 ): void {
   const startAt = prop.startAtMs ?? 0;
   const elapsedMs = Math.max(0, shotLocalTimeMs - startAt);
@@ -354,7 +374,7 @@ function applyPropMotion(
 
     case 'run': {
       // Chạy băng qua hoặc chạy tới đích kèm nhịp nhún chạy và tự quay hướng theo chiều di chuyển
-      const targetX = prop.toX ?? (prop.x < STAGE_W / 2 ? STAGE_W + 140 : -140);
+      const targetX = prop.toX ?? (prop.x < stageW / 2 ? stageW + 140 : -140);
       const targetY = prop.toY ?? prop.y;
       const progress = computeProgress(Math.max(1200, (shotDurationMs - startAt) / Math.max(0.5, speed)));
       x = prop.x + (targetX - prop.x) * progress;
@@ -368,7 +388,7 @@ function applyPropMotion(
 
     case 'fly': {
       // Bay lượn hình sin từ điểm đầu tới điểm đích (tự nghiêng theo góc bay)
-      const targetX = prop.toX ?? (prop.x < STAGE_W / 2 ? STAGE_W + 120 : -120);
+      const targetX = prop.toX ?? (prop.x < stageW / 2 ? stageW + 120 : -120);
       const targetY = prop.toY ?? prop.y;
       const progress = computeProgress(Math.max(1400, (shotDurationMs - startAt) / Math.max(0.5, speed)));
       x = prop.x + (targetX - prop.x) * progress;
@@ -440,7 +460,7 @@ function applyPropMotion(
 
     case 'skip-water': {
       // Nảy nhiều nhịp trên mặt nước kèm vòng sóng & tia nước bắn
-      const targetX = prop.toX ?? (prop.x < STAGE_W / 2 ? Math.min(STAGE_W - 80, prop.x + 480) : Math.max(80, prop.x - 480));
+      const targetX = prop.toX ?? (prop.x < stageW / 2 ? Math.min(stageW - 80, prop.x + 480) : Math.max(80, prop.x - 480));
       const targetY = prop.toY ?? Math.max(820, prop.y - 120);
       const durSec = (prop.durationMs ?? Math.max(1200, 1700 / Math.max(0.4, speed))) / 1000;
       const skip = computeWaterSkipState({
@@ -468,7 +488,7 @@ function applyPropMotion(
 
     case 'throw-arc': {
       // Ném vật thể theo vòng cung có xoay tròn + bụi tiếp đất khi chạm đích
-      const targetX = prop.toX ?? (prop.x < STAGE_W / 2 ? prop.x + 420 : prop.x - 420);
+      const targetX = prop.toX ?? (prop.x < stageW / 2 ? prop.x + 420 : prop.x - 420);
       const targetY = prop.toY ?? prop.y;
       const durMs = prop.durationMs ?? Math.max(700, 1100 / Math.max(0.4, speed));
       const progress = computeProgress(durMs);
@@ -503,6 +523,9 @@ function computeCharacterTransform(
   basePose: Pose,
   shotLocalTimeMs: number,
   shotDurationMs: number,
+  stageW = STAGE_W,
+  slotXMap: Record<'left' | 'center' | 'right', number> = SLOT_X,
+  charGroundY = CHAR_GROUND_Y,
 ): {
   x: number;
   y: number;
@@ -512,8 +535,8 @@ function computeCharacterTransform(
   pose: Pose;
   walkBlend?: number;
 } {
-  const baseX = placement.x ?? SLOT_X[placement.slot];
-  const baseY = placement.y ?? CHAR_GROUND_Y;
+  const baseX = placement.x ?? slotXMap[placement.slot];
+  const baseY = placement.y ?? charGroundY;
   const baseScale = placement.scale ?? 1;
   const speed = placement.speed ?? 1;
   const startAt = placement.startAtMs ?? 0;
@@ -531,7 +554,7 @@ function computeCharacterTransform(
   if (motion === 'walk-in-left' || motion === 'walk-in-right' || motion === 'run-in-left' || motion === 'run-in-right') {
     const isRun = motion === 'run-in-left' || motion === 'run-in-right';
     const isLeft = motion === 'walk-in-left' || motion === 'run-in-left';
-    const startX = isLeft ? -160 : STAGE_W + 160;
+    const startX = isLeft ? -160 : stageW + 160;
     const defaultDur = isRun
       ? Math.min(950, Math.max(450, shotDurationMs * 0.24))
       : Math.min(1400, Math.max(650, shotDurationMs * 0.35));
@@ -549,7 +572,7 @@ function computeCharacterTransform(
     }
   } else if (motion === 'move-to' || motion === 'run-to') {
     const isRun = motion === 'run-to';
-    const targetX = placement.toX ?? (placement.toSlot ? SLOT_X[placement.toSlot] : baseX);
+    const targetX = placement.toX ?? (placement.toSlot ? slotXMap[placement.toSlot] : baseX);
     const targetY = placement.toY ?? baseY;
     const defaultDur = isRun
       ? Math.max(600, (shotDurationMs - startAt - 450) * 0.6)
@@ -595,6 +618,9 @@ function buildCaptionLayer(
   words?: readonly TimelineWord[],
   timeMs = 0,
   _hasExplainer = false,
+  stageW = STAGE_W,
+  safeTop = SAFE_TOP,
+  safeBottom = SAFE_BOTTOM,
 ): { container: Container; overflow: boolean } {
   if (stylePreset === 'karaoke' && words && words.length > 0) {
     return buildKaraokeCaptionContainer({
@@ -602,15 +628,14 @@ function buildCaptionLayer(
       words,
       timeMs,
       stylePreset,
-      stageWidth: STAGE_W,
-      safeBottom: SAFE_BOTTOM,
-      safeTop: SAFE_TOP,
+      stageWidth: stageW,
+      safeBottom,
+      safeTop,
     });
   }
 
   const container = new Container();
-  // Chiều rộng tối đa căn đối xứng theo vùng an toàn 16% hai bên của khung dọc 9:16
-  const maxW = Math.round(STAGE_W * 0.68);
+  const maxW = Math.round(stageW * (stageW > 1200 ? 0.56 : 0.68));
 
   let fontSize = 38;
   let capText: Text | null = null;
@@ -658,10 +683,10 @@ function buildCaptionLayer(
   const finalCap = capText!;
   const boxW = Math.min(maxW, finalCap.width + 52);
   const boxH = finalCap.height + 26;
-  const centerX = STAGE_W / 2;
-  const minBoxY = SAFE_TOP + 24;
-  // Neo phần dưới khung phụ đề ngay phía trên vùng UI đáy 20% của YouTube Shorts & TikTok
-  const boxY = Math.max(minBoxY, SAFE_BOTTOM - boxH - 28);
+  const centerX = stageW / 2;
+  const minBoxY = safeTop + 24;
+  // Neo phần dưới khung phụ đề ngay phía trên vùng UI đáy
+  const boxY = Math.max(minBoxY, safeBottom - boxH - 28);
 
   if (stylePreset === 'classic-box' || stylePreset === 'minimal-bar') {
     const bg = new Graphics();
@@ -760,6 +785,9 @@ export function composeSceneOnStage(
     child.destroy({ children: true });
   }
 
+  const metrics = getStageMetrics(options.stageWidth, options.stageHeight);
+  const { stageW, stageH, safeTop, safeBottom, slotX, charGroundY } = metrics;
+
   const isEnhanced = options.sceneQuality === 'enhanced' || Boolean(state.shot.externalBackground);
 
   let overflowCount = 0;
@@ -773,7 +801,7 @@ export function composeSceneOnStage(
     options.resolvedShotStyle ?? options.resolvedShotStylesById?.get(state.shot.id);
   const activeLook = resolvedShot?.lookAdapter;
 
-  let activeSpeakerX = STAGE_W / 2;
+  let activeSpeakerX = stageW / 2;
   let camX = 0;
   let camY = 0;
   let camScale = 1;
@@ -793,9 +821,9 @@ export function composeSceneOnStage(
       const spr = new Sprite(customBgImgTex);
       const texW = Math.max(1, customBgImgTex.width);
       const texH = Math.max(1, customBgImgTex.height);
-      const coverScale = Math.max(STAGE_W / texW, STAGE_H / texH);
+      const coverScale = Math.max(stageW / texW, stageH / texH);
       spr.anchor.set(0.5);
-      spr.position.set(STAGE_W / 2, STAGE_H / 2);
+      spr.position.set(stageW / 2, stageH / 2);
       spr.scale.set(coverScale);
       bgLayer.addChild(spr);
     } else {
@@ -819,6 +847,9 @@ export function composeSceneOnStage(
         chState.pose,
         state.shotLocalTimeMs,
         state.timelineShot.durationMs,
+        stageW,
+        slotX,
+        charGroundY,
       );
       const interactionRes = resolveCharacterInteractionState({
         placement: chState.placement,
@@ -920,6 +951,7 @@ export function composeSceneOnStage(
           state.timelineShot.durationMs,
           options.seed,
           interactiveFxLayer,
+          stageW,
         );
       } else {
         applyPropMotion(
@@ -929,6 +961,7 @@ export function composeSceneOnStage(
           state.timelineShot.durationMs,
           options.seed,
           interactiveFxLayer,
+          stageW,
         );
       }
 
@@ -955,8 +988,8 @@ export function composeSceneOnStage(
     camScale = camRes.camScale;
     camRotation = camRes.camRotation;
 
-    world.pivot.set(STAGE_W / 2, STAGE_H / 2);
-    world.position.set(STAGE_W / 2 + camX, STAGE_H / 2 + camY);
+    world.pivot.set(stageW / 2, stageH / 2);
+    world.position.set(stageW / 2 + camX, stageH / 2 + camY);
     world.scale.set(camScale);
     if (camRotation !== 0) {
       world.rotation = camRotation;
@@ -973,8 +1006,8 @@ export function composeSceneOnStage(
           shotLocalTimeMs: state.shotLocalTimeMs,
           shotDurationMs: state.timelineShot.durationMs,
           seed: options.seed,
-          stageWidth: options.viewportWidth ?? STAGE_W,
-          stageHeight: options.viewportHeight ?? STAGE_H,
+          stageWidth: options.viewportWidth ?? stageW,
+          stageHeight: options.viewportHeight ?? stageH,
           cache: options.styleCache,
         }
       : undefined;
@@ -988,6 +1021,9 @@ export function composeSceneOnStage(
           chState.pose,
           state.shotLocalTimeMs,
           state.timelineShot.durationMs,
+          stageW,
+          slotX,
+          charGroundY,
         );
         paperShadows
           .ellipse(
@@ -1005,7 +1041,7 @@ export function composeSceneOnStage(
       const paperFrame = new Graphics();
       const rim = drawStyleCtx.paperRimWidth;
       paperFrame
-        .rect(rim / 2, rim / 2, STAGE_W - rim, STAGE_H - rim)
+        .rect(rim / 2, rim / 2, stageW - rim, stageH - rim)
         .stroke({ width: rim, color: drawStyleCtx.paperRimColor, alpha: 0.72 });
       world.addChild(paperFrame);
     }
@@ -1021,8 +1057,8 @@ export function composeSceneOnStage(
 
       if (!isSpaceSceneStd) {
         const { floorAndHaze, lightMotes } = buildPaintedDepthStageLayers({
-          stageWidth: STAGE_W,
-          stageHeight: STAGE_H,
+          stageWidth: stageW,
+          stageHeight: stageH,
           timeMs: state.timeMs,
           seed: options.seed,
           shotId: state.shot.id,
@@ -1038,8 +1074,8 @@ export function composeSceneOnStage(
     if (activeWeather !== 'none' && !suppressedWeatherStd) {
       const weatherLayer = buildWeatherFxLayer({
         weather: activeWeather,
-        stageWidth: STAGE_W,
-        stageHeight: STAGE_H,
+        stageWidth: stageW,
+        stageHeight: stageH,
         timeMs: state.timeMs,
         seed: options.seed,
         shotId: state.shot.id,
@@ -1088,20 +1124,20 @@ export function composeSceneOnStage(
 
     if (extTex) {
       const spr = new Sprite(extTex);
-      const targetW = STAGE_W + 320;
-      const targetH = STAGE_H + 320;
+      const targetW = stageW + 320;
+      const targetH = stageH + 320;
       const texW = Math.max(1, extTex.width);
       const texH = Math.max(1, extTex.height);
       const coverScale = Math.max(targetW / texW, targetH / texH);
       spr.anchor.set(0.5);
-      spr.position.set(STAGE_W / 2, STAGE_H / 2);
+      spr.position.set(stageW / 2, stageH / 2);
       spr.scale.set(coverScale);
       midHolder.addChild(spr);
 
       // Chỉnh màu khí quyển nhẹ theo timeOfDay (sunset ấm / night trầm xanh) để nhân vật hòa vào ảnh ngoài
       if (timeOfDay !== 'day') {
         const gradeG = new Graphics();
-        gradeG.rect(-160, -160, STAGE_W + 320, STAGE_H + 320).fill({
+        gradeG.rect(-160, -160, stageW + 320, stageH + 320).fill({
           color: hexToColorNum(lighting.ambientTint, 0x1e293b),
           alpha: timeOfDay === 'night' ? 0.34 : 0.2,
         });
@@ -1110,8 +1146,8 @@ export function composeSceneOnStage(
     } else if (useThree3D && options.threeBackdropTexture) {
       // Bối cảnh 3D thật kết xuất trực tiếp ở tỷ lệ 1:1, không double-zoom hay cắt viền
       const bg3dSprite = new Sprite(options.threeBackdropTexture);
-      bg3dSprite.width = STAGE_W;
-      bg3dSprite.height = STAGE_H;
+      bg3dSprite.width = stageW;
+      bg3dSprite.height = stageH;
       world.addChild(bg3dSprite);
     } else {
       const enhancedBg = buildEnhancedBackgroundLayers({
@@ -1124,7 +1160,7 @@ export function composeSceneOnStage(
         seed: options.seed,
         renderer: options.renderer,
         styleCache: options.styleCache,
-        viewportWidth: options.viewportWidth ?? STAGE_W,
+        viewportWidth: options.viewportWidth ?? stageW,
       });
       groundTopY = enhancedBg.groundTopY;
       skyHolder.addChild(enhancedBg.skyLayer);
@@ -1142,7 +1178,7 @@ export function composeSceneOnStage(
     // Nếu cận cảnh (close-up), phủ một lớp mờ khí quyển cực nhẹ phía sau nhân vật để tách nền tinh tế
     if (shotSize === 'close-up') {
       const dofVeil = new Graphics();
-      dofVeil.rect(-160, -160, STAGE_W + 320, STAGE_H + 320).fill({
+      dofVeil.rect(-160, -160, stageW + 320, stageH + 320).fill({
         color: hexToColorNum(lighting.hazeColor, 0x0f172a),
         alpha: useThree3D ? 0.08 : 0.14,
       });
@@ -1171,8 +1207,8 @@ export function composeSceneOnStage(
       const pl = chState.placement;
 
       // Giải mã tọa độ chân nhân vật qua standAt (ưu tiên) hoặc x/y trực tiếp
-      let resolvedBaseX = pl.x ?? SLOT_X[pl.slot];
-      let resolvedBaseY = pl.y ?? REF_GROUND_Y;
+      let resolvedBaseX = pl.x ?? slotX[pl.slot];
+      let resolvedBaseY = pl.y ?? (metrics.isLandscape ? charGroundY : REF_GROUND_Y);
       let perspectiveScale = 1;
 
       if (pl.standAt) {
@@ -1211,6 +1247,9 @@ export function composeSceneOnStage(
         chState.pose,
         state.shotLocalTimeMs,
         state.timelineShot.durationMs,
+        stageW,
+        slotX,
+        charGroundY,
       );
 
       // Áp dụng hệ số chuẩn chiều cao thực theo nhóm tuổi (enhancedRigCorrection) & phối cảnh
@@ -1411,6 +1450,7 @@ export function composeSceneOnStage(
           state.timelineShot.durationMs,
           options.seed,
           interactiveFxLayer,
+          stageW,
         );
         overlayPropsLayer.addChild(pv);
       } else {
@@ -1437,6 +1477,7 @@ export function composeSceneOnStage(
           state.timelineShot.durationMs,
           options.seed,
           interactiveFxLayer,
+          stageW,
         );
 
         // Giữ nguyên sắc rực rỡ cho đạo cụ phát sáng hoặc có viền trắng sticker
@@ -1470,7 +1511,7 @@ export function composeSceneOnStage(
     actorsLayer.sortChildren();
 
     // 5. Tính toán góc máy phối cảnh + cỡ cảnh (shotSize) + chuyển động máy quay (cameraMove)
-    const focusXForCamera = state.characters.length > 0 ? activeSpeakerX : STAGE_W / 2;
+    const focusXForCamera = state.characters.length > 0 ? activeSpeakerX : stageW / 2;
     const perspCam = resolvePerspectiveCamera({
       cameraAngle,
       shotSize,
@@ -1521,21 +1562,21 @@ export function composeSceneOnStage(
       camY = moveRes.camY * (motionDamp * 0.8) + (hasFgDesk ? 0 : perspCam.framingOffsetY * 0.2);
       camRotation = moveRes.camRotation * 0.28;
 
-      actorsStage.pivot.set(STAGE_W / 2, STAGE_H * 0.72);
-      actorsStage.position.set(STAGE_W / 2 + camX, STAGE_H * 0.72 + camY);
+      actorsStage.pivot.set(stageW / 2, stageH * 0.72);
+      actorsStage.position.set(stageW / 2 + camX, stageH * 0.72 + camY);
       actorsStage.scale.set(camScale);
       if (camRotation !== 0) actorsStage.rotation = camRotation;
 
-      fgPropsStage.pivot.set(STAGE_W / 2, STAGE_H * 0.72);
-      fgPropsStage.position.set(STAGE_W / 2 + camX, STAGE_H * 0.72 + camY);
+      fgPropsStage.pivot.set(stageW / 2, stageH * 0.72);
+      fgPropsStage.position.set(stageW / 2 + camX, stageH * 0.72 + camY);
       fgPropsStage.scale.set(camScale);
       if (camRotation !== 0) fgPropsStage.rotation = camRotation;
 
       world.addChild(actorsStage);
       if (options.threeForegroundTexture) {
         const fg3dSprite = new Sprite(options.threeForegroundTexture);
-        fg3dSprite.width = STAGE_W;
-        fg3dSprite.height = STAGE_H;
+        fg3dSprite.width = stageW;
+        fg3dSprite.height = stageH;
         world.addChild(fg3dSprite);
       }
       world.addChild(fgPropsStage);
@@ -1571,8 +1612,8 @@ export function composeSceneOnStage(
       fgOverlayHolder.x = parallaxOffsetX * (DEFAULT_PARALLAX_FACTORS.foreground - 1) * pFactor;
       fgOverlayHolder.y = parallaxOffsetY * (DEFAULT_PARALLAX_FACTORS.foreground - 1) * 0.5 * pFactor;
 
-      world.pivot.set(STAGE_W / 2, STAGE_H / 2);
-      world.position.set(STAGE_W / 2 + camX, STAGE_H / 2 + camY);
+      world.pivot.set(stageW / 2, stageH / 2);
+      world.position.set(stageW / 2 + camX, stageH / 2 + camY);
       world.scale.set(camScale);
       if (camRotation !== 0) {
         world.rotation = camRotation;
@@ -1621,7 +1662,7 @@ export function composeSceneOnStage(
       const paperFrame = new Graphics();
       const rim = drawStyleCtx.paperRimWidth;
       paperFrame
-        .rect(rim / 2, rim / 2, STAGE_W - rim, STAGE_H - rim)
+        .rect(rim / 2, rim / 2, stageW - rim, stageH - rim)
         .stroke({ width: rim, color: drawStyleCtx.paperRimColor, alpha: 0.72 });
       world.addChild(paperFrame);
     }
@@ -1631,8 +1672,8 @@ export function composeSceneOnStage(
 
     if (activeLook?.manifest.id === 'painted-depth' && !isSpaceSceneEnh) {
       const { floorAndHaze, lightMotes } = buildPaintedDepthStageLayers({
-        stageWidth: STAGE_W,
-        stageHeight: STAGE_H,
+        stageWidth: stageW,
+        stageHeight: stageH,
         timeMs: state.timeMs,
         seed: options.seed,
         shotId: state.shot.id,
@@ -1651,8 +1692,8 @@ export function composeSceneOnStage(
     if (activeWeather !== 'none' && !suppressedWeatherEnh) {
       const weatherLayer = buildWeatherFxLayer({
         weather: activeWeather,
-        stageWidth: STAGE_W,
-        stageHeight: STAGE_H,
+        stageWidth: stageW,
+        stageHeight: stageH,
         timeMs: state.timeMs,
         seed: options.seed,
         shotId: state.shot.id,
@@ -1690,6 +1731,9 @@ export function composeSceneOnStage(
       state.activeLine.words,
       state.timeMs,
       hasExplainer,
+      stageW,
+      safeTop,
+      safeBottom,
     );
     if (cap.overflow) overflowCount += 1;
     stage.addChild(cap.container);
@@ -1704,8 +1748,8 @@ export function composeSceneOnStage(
         shotIndex: state.timelineShot.index,
         shotLocalTimeMs: state.shotLocalTimeMs,
         legacyTransitionProgress: state.transitionProgress,
-        stageWidth: STAGE_W,
-        stageHeight: STAGE_H,
+        stageWidth: stageW,
+        stageHeight: stageH,
         seed: options.seed,
         shotId: state.shot.id,
         accentHex: resolvedShot?.transitionAccentHex,
@@ -1717,7 +1761,7 @@ export function composeSceneOnStage(
     const hud = new Container();
     const pill = new Graphics();
     pill
-      .roundRect(42, SAFE_TOP + 24, 152, 54, 12)
+      .roundRect(42, safeTop + 24, 152, 54, 12)
       .fill({ color: 0x0b0e14, alpha: 0.78 })
       .stroke({ width: 2, color: 0x38bdf8, alpha: 0.65 });
     const codeText = new Text({
@@ -1730,18 +1774,17 @@ export function composeSceneOnStage(
       }),
     });
     codeText.x = 66;
-    codeText.y = SAFE_TOP + 34;
+    codeText.y = safeTop + 34;
     hud.addChild(pill, codeText);
     stage.addChild(hud);
   }
 
   if (options.showSafeArea) {
     const guides = new Graphics();
-    // Vùng 12% đỉnh & 20% đáy thường bị UI TikTok/Reels che
-    guides.rect(0, 0, STAGE_W, SAFE_TOP).fill({ color: 0xef4444, alpha: 0.18 });
-    guides.rect(0, SAFE_BOTTOM, STAGE_W, STAGE_H - SAFE_BOTTOM).fill({ color: 0xef4444, alpha: 0.18 });
+    guides.rect(0, 0, stageW, safeTop).fill({ color: 0xef4444, alpha: 0.18 });
+    guides.rect(0, safeBottom, stageW, stageH - safeBottom).fill({ color: 0xef4444, alpha: 0.18 });
     guides
-      .rect(48, SAFE_TOP, STAGE_W - 96, SAFE_BOTTOM - SAFE_TOP)
+      .rect(48, safeTop, stageW - 96, safeBottom - safeTop)
       .stroke({ width: 4, color: 0x38bdf8, alpha: 0.85 });
     stage.addChild(guides);
   }

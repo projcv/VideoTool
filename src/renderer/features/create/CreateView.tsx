@@ -6,9 +6,6 @@ import {
   Download,
   FileJson,
   Play,
-  Plus,
-  RefreshCw,
-  Trash2,
   X,
   XCircle,
 } from 'lucide-react';
@@ -19,7 +16,11 @@ import {
   PRODUCTION_PROFILE_LIST,
   resolveProductionProfile,
 } from '../../../shared/productionStandard';
-import type { Project } from '../../../shared/schemas';
+import {
+  getStageDimensionsForAspectRatio,
+  type AspectRatio,
+  type Project,
+} from '../../../shared/schemas';
 import {
   buildScriptPromptSpec,
   parseAndValidateScriptJson,
@@ -41,7 +42,6 @@ import {
   type TtsVoiceOption,
 } from '../../services/ttsClient';
 import {
-  Accordion,
   Button,
   Card,
   ConfirmDialog,
@@ -49,7 +49,6 @@ import {
   FormField,
   Input,
   Select,
-  Slider,
   StatusPill,
   Stepper,
   Switch,
@@ -78,15 +77,10 @@ export interface CreateViewProps {
 
 export function CreateView({
   project,
-  capabilities,
-  localTtsHealth,
-  localVoices,
-  checkingTts,
   pipelineRunning,
   pipelineStages,
   pipelineError,
   onUpdateProject,
-  onRefreshTts,
   onApplyImportedScript,
   onRunPipeline,
   onCancelPipeline,
@@ -102,16 +96,10 @@ export function CreateView({
   const [replaceChars, setReplaceChars] = useState(true);
   const [confirmImportOpen, setConfirmImportOpen] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [newPronFrom, setNewPronFrom] = useState('');
-  const [newPronTo, setNewPronTo] = useState('');
 
   const activeProfile = useMemo(
     () => resolveProductionProfile(project.settings.productionProfileId),
     [project.settings.productionProfileId],
-  );
-  const pronunciationEntries = useMemo(
-    () => Object.entries(project.settings.ttsPronunciationMap ?? {}),
-    [project.settings.ttsPronunciationMap],
   );
 
   const timeline = useMemo(
@@ -201,36 +189,6 @@ export function CreateView({
     );
   };
 
-  const handleAddPronunciationPair = () => {
-    const src = newPronFrom.trim();
-    const dst = newPronTo.trim();
-    if (!src || !dst) return;
-    onUpdateProject((prev) => ({
-      ...prev,
-      settings: {
-        ...prev.settings,
-        ttsPronunciationMap: {
-          ...(prev.settings.ttsPronunciationMap ?? {}),
-          [src]: dst,
-        },
-      },
-    }));
-    setNewPronFrom('');
-    setNewPronTo('');
-    onNotify('success', `Đã thêm quy tắc phát âm TTS: "${src}" → "${dst}" (phụ đề vẫn giữ "${src}").`);
-  };
-
-  const handleRemovePronunciationPair = (key: string) => {
-    onUpdateProject((prev) => {
-      const next = { ...(prev.settings.ttsPronunciationMap ?? {}) };
-      delete next[key];
-      return {
-        ...prev,
-        settings: { ...prev.settings, ttsPronunciationMap: next },
-      };
-    });
-  };
-
   const runValidateDraft = (rawText: string) => {
     setJsonDraft(rawText);
     if (!rawText.trim()) {
@@ -278,9 +236,6 @@ export function CreateView({
       void commitImport();
     }
   };
-
-  const ttsConnected = Boolean(localTtsHealth?.reachable);
-  const geminiReady = Boolean(capabilities?.geminiConfigured);
 
   return (
     <div className="space-y-5">
@@ -378,6 +333,68 @@ export function CreateView({
             </FormField>
           </div>
           <div className="md:col-span-12">
+            <FormField
+              label="Tỷ lệ khung hình & Nền tảng (Aspect Ratio)"
+              hint="Chọn 9:16 cho Shorts / TikTok hoặc 16:9 ngang cho YouTube dài."
+            >
+              {() => {
+                const currentRatio: AspectRatio =
+                  project.settings.aspectRatio ?? (project.settings.width > project.settings.height ? '16:9' : '9:16');
+                return (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {(
+                      [
+                        {
+                          value: '9:16' as const,
+                          title: '9:16 Dọc (Shorts / TikTok)',
+                          desc: '1080×1920 · Diễn hoạt dọc tập trung nhân vật & phụ đề đáy',
+                        },
+                        {
+                          value: '16:9' as const,
+                          title: '16:9 Ngang (YouTube Long-form)',
+                          desc: '1920×1080 · Bối cảnh rộng điện ảnh & thẻ giải thích ngang',
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active = currentRatio === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() =>
+                            onUpdateProject((prev) => {
+                              const fullDims = getStageDimensionsForAspectRatio(opt.value, 'final-1080p');
+                              return {
+                                ...prev,
+                                settings: {
+                                  ...prev.settings,
+                                  aspectRatio: opt.value,
+                                  width: fullDims.width,
+                                  height: fullDims.height,
+                                },
+                              };
+                            })
+                          }
+                          className={`text-left p-3 rounded-[var(--radius-md)] border transition-colors ${
+                            active
+                              ? 'border-primary bg-primary-soft/40'
+                              : 'border-border bg-surface-subtle/40 hover:border-border-strong'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-text">{opt.title}</span>
+                            <span className="text-[10px] font-mono text-primary">{opt.value}</span>
+                          </div>
+                          <p className="text-[11px] text-text-muted mt-1">{opt.desc}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              }}
+            </FormField>
+          </div>
+          <div className="md:col-span-12">
             <FormField label="Ghi chú đạo diễn (tùy chọn)" hint="Sẽ tự động đính kèm vào tệp yêu cầu AI (.txt) ở Bước 4.">
               {({ id, describedBy }) => (
                 <Textarea
@@ -404,176 +421,11 @@ export function CreateView({
         <StyleStudioSection project={project} onUpdateProject={onUpdateProject} />
       </Card>
 
-      {/* BƯỚC 3 & BƯỚC 4: 2 cột cân đối trên desktop */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* BƯỚC 3: Giọng đọc */}
-        <Card
-          stepNumber={3}
-          title="Giọng đọc tiếng Việt"
-          subtitle="Hệ thống tự động chọn giọng theo từng nhân vật & giới tính (ưu tiên ⭐ · Bắc → Nam → Trung)."
-          className="lg:col-span-5"
-          badge={
-            <StatusPill tone={ttsConnected ? 'success' : geminiReady ? 'info' : 'warning'} dot>
-              {ttsConnected ? 'Giọng đọc cục bộ' : geminiReady ? 'Giọng đọc dự phòng' : 'Chưa kết nối'}
-            </StatusPill>
-          }
-        >
-          <div className="space-y-4">
-            <div className="p-3 rounded-[var(--radius-md)] bg-surface-subtle border border-border flex items-center justify-between gap-2 text-xs">
-              <div className="min-w-0">
-                <p className="font-semibold text-text">
-                  {ttsConnected
-                    ? `Giọng đọc cục bộ đang chạy (${localVoices.length} giọng)`
-                    : 'Giọng đọc cục bộ đang tắt'}
-                </p>
-                <p className="text-text-muted mt-0.5 truncate">
-                  {ttsConnected
-                    ? `Dịch vụ giọng đọc cục bộ · ${localTtsHealth?.sampleRate ?? 48000} Hz`
-                    : geminiReady
-                      ? 'Tự động chuyển sang giọng đọc dự phòng trực tuyến khi tạo giọng.'
-                      : 'Chạy start-local.bat để bật giọng đọc cục bộ miễn phí.'}
-                </p>
-              </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                loading={checkingTts}
-                leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
-                onClick={() => onRefreshTts(project.settings.ttsBaseUrl)}
-              >
-                Kiểm tra
-              </Button>
-            </div>
-
-            {/* Cấu hình kỹ thuật TTS trong Nâng cao */}
-            <Accordion title="Cấu hình máy chủ giọng đọc & tốc độ đọc" subtitle={`Tốc độ ${project.settings.ttsSpeed.toFixed(2)}× · ${project.settings.ttsBaseUrl}`}>
-              <div className="space-y-4">
-                <FormField label="Địa chỉ máy chủ giọng đọc cục bộ" hint="Mặc định: http://127.0.0.1:8000 hoặc :8123">
-                  {({ id, describedBy }) => (
-                    <Input
-                      id={id}
-                      aria-describedby={describedBy}
-                      className="font-mono text-xs"
-                      value={project.settings.ttsBaseUrl}
-                      onChange={(e) =>
-                        onUpdateProject((prev) => ({
-                          ...prev,
-                          settings: { ...prev.settings, ttsBaseUrl: e.target.value },
-                        }))
-                      }
-                    />
-                  )}
-                </FormField>
-
-                <Slider
-                  label="Tốc độ đọc mặc định"
-                  min={0.75}
-                  max={1.35}
-                  step={0.05}
-                  value={project.settings.ttsSpeed}
-                  valueLabel={`${project.settings.ttsSpeed.toFixed(2)}×`}
-                  onChange={(v) =>
-                    onUpdateProject((prev) => ({
-                      ...prev,
-                      settings: { ...prev.settings, ttsSpeed: v },
-                    }))
-                  }
-                />
-
-                <Switch
-                  checked={project.settings.ttsPreferLocal}
-                  onChange={(checked) =>
-                    onUpdateProject((prev) => ({
-                      ...prev,
-                      settings: { ...prev.settings, ttsPreferLocal: checked },
-                    }))
-                  }
-                  label="Ưu tiên giọng đọc cục bộ"
-                />
-                <Switch
-                  checked={project.settings.ttsFallbackGemini}
-                  onChange={(checked) =>
-                    onUpdateProject((prev) => ({
-                      ...prev,
-                      settings: { ...prev.settings, ttsFallbackGemini: checked },
-                    }))
-                  }
-                  label="Tự động dùng giọng đọc dự phòng khi máy chủ cục bộ tắt"
-                />
-
-                {/* Bản đồ phát âm TTS (Mục 9 cartoon-studio-production) */}
-                <div className="pt-2 border-t border-border space-y-2">
-                  <div className="text-xs font-semibold text-text">
-                    Bản đồ phát âm TTS ({pronunciationEntries.length} từ)
-                  </div>
-                  <p className="text-[11px] text-text-muted leading-relaxed">
-                    Chỉ thay đổi cách đọc khi gửi sang giọng TTS (ví dụ <span className="font-mono">Boong → Bong</span>),
-                    giữ nguyên chính tả gốc trên phụ đề và file SRT.
-                  </p>
-                  {pronunciationEntries.length > 0 && (
-                    <div className="space-y-1.5">
-                      {pronunciationEntries.map(([src, dst]) => (
-                        <div
-                          key={src}
-                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[var(--radius-sm)] bg-surface border border-border text-xs"
-                        >
-                          <span className="font-mono text-text truncate">
-                            {src} <span className="text-text-muted">→</span> {dst}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleRemovePronunciationPair(src)}
-                            className="text-text-muted hover:text-danger transition-colors"
-                            title="Xóa quy tắc này"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  <div className="grid grid-cols-12 gap-1.5 items-center">
-                    <div className="col-span-5">
-                      <Input
-                        value={newPronFrom}
-                        onChange={(e) => setNewPronFrom(e.target.value)}
-                        placeholder="Từ gốc (vd: Boong)"
-                        className="!text-xs !py-1.5"
-                      />
-                    </div>
-                    <div className="col-span-5">
-                      <Input
-                        value={newPronTo}
-                        onChange={(e) => setNewPronTo(e.target.value)}
-                        placeholder="Đọc TTS (vd: Bong)"
-                        className="!text-xs !py-1.5"
-                      />
-                    </div>
-                    <div className="col-span-2">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        fullWidth
-                        disabled={!newPronFrom.trim() || !newPronTo.trim()}
-                        onClick={handleAddPronunciationPair}
-                        aria-label="Thêm quy tắc phát âm"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </Accordion>
-          </div>
-        </Card>
-
-        {/* BƯỚC 4: Lấy & nạp kịch bản JSON */}
-        <Card
-          stepNumber={4}
-          title="Lấy & nạp kịch bản JSON"
-          subtitle="Tải tệp yêu cầu cho AI, sau đó kéo-thả tệp .json hoặc dán trực tiếp (hỗ trợ cả khối ```json)."
-          className="lg:col-span-7"
+      {/* BƯỚC 3: Lấy & nạp kịch bản JSON */}
+      <Card
+        stepNumber={3}
+        title="Lấy & nạp kịch bản JSON"
+        subtitle="Tải tệp yêu cầu cho AI, sau đó kéo-thả tệp .json hoặc dán trực tiếp (hỗ trợ cả khối ```json)."
           headerAction={
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -685,12 +537,11 @@ export function CreateView({
               </div>
             )}
           </div>
-        </Card>
-      </div>
+      </Card>
 
-      {/* BƯỚC 5: Chạy trọn quy trình */}
+      {/* BƯỚC 4: Chạy trọn quy trình */}
       <Card
-        stepNumber={5}
+        stepNumber={4}
         title="Chạy trọn quy trình tạo video"
         subtitle="Kiểm tra nhanh tóm tắt bên dưới rồi bấm chạy 1 chạm để tự động tạo giọng đọc, dựng timeline, kết xuất và kiểm thử QA."
         badge={

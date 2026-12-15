@@ -8,6 +8,8 @@ export interface RemotionCaptionOverlayProps {
   timeMs: number;
   stylePreset: CaptionStyle;
   hasExplainer: boolean;
+  stageWidth?: number;
+  stageHeight?: number;
 }
 
 /**
@@ -21,8 +23,11 @@ export const RemotionCaptionOverlay: React.FC<RemotionCaptionOverlayProps> = ({
   timeMs,
   stylePreset,
   hasExplainer: _hasExplainer,
+  stageWidth = 1080,
+  stageHeight = 1920,
 }) => {
   const { fps } = useVideoConfig();
+  const isLandscape = stageWidth > stageHeight;
 
   if (!activeLine || !activeLine.text.trim()) {
     return null;
@@ -49,9 +54,9 @@ export const RemotionCaptionOverlay: React.FC<RemotionCaptionOverlayProps> = ({
   // vừa nằm trọn phía trên thanh tiêu đề/mô tả 20% của YouTube Shorts & TikTok.
   const wrapperStyle: React.CSSProperties = {
     position: 'absolute',
-    left: '16%',
-    right: '16%',
-    bottom: '21.5%',
+    left: isLandscape ? '14%' : '16%',
+    right: isLandscape ? '14%' : '16%',
+    bottom: isLandscape ? '8%' : '21.5%',
     transform: `translateY(${translateYOffset.toFixed(2)}px) scale(${(0.96 + 0.04 * enterSpring).toFixed(4)})`,
     transformOrigin: 'center bottom',
     opacity: containerOpacity,

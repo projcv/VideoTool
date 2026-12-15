@@ -69,8 +69,10 @@ export class DeterministicFrameRenderer {
       resolution: 1,
     });
 
+    const stageW = dims.width > dims.height ? 1920 : STAGE_W;
+    const stageH = dims.width > dims.height ? 1080 : STAGE_H;
     const logicalStage = new Container();
-    logicalStage.scale.set(dims.width / STAGE_W, dims.height / STAGE_H);
+    logicalStage.scale.set(dims.width / stageW, dims.height / stageH);
     app.stage.addChild(logicalStage);
 
     this.app = app;
@@ -156,7 +158,9 @@ export class DeterministicFrameRenderer {
     options: ComposeSceneOptions,
   ): ComposeResult | null {
     if (!this.app || !this.logicalStage) return null;
-    const state = resolveStateAt(timeline, script, characters, timeMs);
+    const stageW = this.dims.width > this.dims.height ? 1920 : STAGE_W;
+    const stageH = this.dims.width > this.dims.height ? 1080 : STAGE_H;
+    const state = resolveStateAt(timeline, script, characters, timeMs, stageW);
     if (!state) return null;
 
     let threeBackdropTexture = options.threeBackdropTexture ?? null;
@@ -187,7 +191,7 @@ export class DeterministicFrameRenderer {
       const speakingChar = state.characters.find((c) => c.isSpeaking) ?? state.characters[0];
       const focusXNorm = speakingChar
         ? speakingChar.placement.x !== undefined
-          ? Math.max(0.1, Math.min(0.9, speakingChar.placement.x / STAGE_W))
+          ? Math.max(0.1, Math.min(0.9, speakingChar.placement.x / stageW))
           : SLOT_X_NORM[speakingChar.placement.slot]
         : 0.5;
 
@@ -195,8 +199,8 @@ export class DeterministicFrameRenderer {
       for (const prop of state.shot.props) {
         if (!prop.glow) continue;
         glowLights.push({
-          xNorm: Math.max(0.05, Math.min(0.95, prop.x / STAGE_W)),
-          yNorm: Math.max(0.05, Math.min(0.95, prop.y / STAGE_H)),
+          xNorm: Math.max(0.05, Math.min(0.95, prop.x / stageW)),
+          yNorm: Math.max(0.05, Math.min(0.95, prop.y / stageH)),
           colorHex: prop.glowColor ?? prop.color ?? '#38BDF8',
           intensity: 1.25,
         });
@@ -244,6 +248,8 @@ export class DeterministicFrameRenderer {
     const result = composeSceneOnStage(this.logicalStage, state, {
       ...options,
       renderer: options.renderer ?? this.app.renderer,
+      stageWidth: options.stageWidth ?? stageW,
+      stageHeight: options.stageHeight ?? stageH,
       viewportWidth: options.viewportWidth ?? this.dims.width,
       viewportHeight: options.viewportHeight ?? this.dims.height,
       styleCache: options.styleCache ?? this.styleCache,

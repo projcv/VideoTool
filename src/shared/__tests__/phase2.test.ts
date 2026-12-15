@@ -13,9 +13,15 @@ import {
 } from '../../server/localMusicService';
 import { getPublishCapabilities } from '../../server/publishService';
 import { STARTER_CHARACTERS } from '../assets';
-import { CharacterSchema } from '../schemas';
+import { CharacterSchema, getStageDimensionsForAspectRatio } from '../schemas';
 
 describe('Sharetool Integration — Local Characters, Local Music & Publish Safe', () => {
+  it('computes 9:16 and 16:9 stage dimensions for final and draft presets', () => {
+    expect(getStageDimensionsForAspectRatio('9:16', 'final-1080p')).toEqual({ width: 1080, height: 1920 });
+    expect(getStageDimensionsForAspectRatio('9:16', 'draft-540p')).toEqual({ width: 540, height: 960 });
+    expect(getStageDimensionsForAspectRatio('16:9', 'final-1080p')).toEqual({ width: 1920, height: 1080 });
+    expect(getStageDimensionsForAspectRatio('16:9', 'draft-540p')).toEqual({ width: 960, height: 540 });
+  });
   it('reports local publish capabilities cleanly as disabled when env vars are unset', () => {
     const prevYt = process.env.PUBLISH_YOUTUBE_SCRIPT;
     const prevTt = process.env.PUBLISH_TIKTOK_SCRIPT;

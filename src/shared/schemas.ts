@@ -348,6 +348,18 @@ export const CharacterSchema = z.object({
   }),
 });
 
+export const AspectRatioSchema = z.enum(['9:16', '16:9']);
+
+export function getStageDimensionsForAspectRatio(
+  aspectRatio: '9:16' | '16:9' = '9:16',
+  preset: 'final-1080p' | 'draft-540p' = 'final-1080p',
+): { width: number; height: number } {
+  if (aspectRatio === '16:9') {
+    return preset === 'draft-540p' ? { width: 960, height: 540 } : { width: 1920, height: 1080 };
+  }
+  return preset === 'draft-540p' ? { width: 540, height: 960 } : { width: 1080, height: 1920 };
+}
+
 export const LineSchema = z.object({
   id: KebabIdSchema.optional(),
   speaker: KebabIdSchema,
@@ -375,13 +387,13 @@ export const ShotCharacterPlacementSchema = z.object({
   facing: z.enum(['left', 'right']).default('right'),
   initialPose: PoseSchema.default('idle'),
   initialEmotion: EmotionSchema.default('neutral'),
-  x: z.number().min(60).max(1020).optional(),
-  y: z.number().min(700).max(1760).optional(),
+  x: z.number().min(40).max(1880).optional(),
+  y: z.number().min(360).max(1760).optional(),
   scale: z.number().min(0.55).max(1.6).default(1),
   motion: CharacterMotionSchema.default('none'),
   toSlot: CharacterSlotSchema.optional(),
-  toX: z.number().min(60).max(1020).optional(),
-  toY: z.number().min(700).max(1760).optional(),
+  toX: z.number().min(40).max(1880).optional(),
+  toY: z.number().min(360).max(1760).optional(),
   speed: z.number().min(0.2).max(4).optional(),
   startAtMs: z.number().int().min(0).max(60000).default(0),
   durationMs: z.number().int().min(200).max(30000).optional(),
@@ -498,8 +510,8 @@ export const ShotPropPlacementSchema = z.object({
   color: z.string().regex(HEX_COLOR_REGEX).optional(),
   customObject: CustomObjectSchema.optional(),
   layer: z.enum(['mid', 'foreground']).default('mid'),
-  x: z.number().min(-200).max(1280),
-  y: z.number().min(-200).max(2120),
+  x: z.number().min(-400).max(2320),
+  y: z.number().min(-400).max(2320),
   scale: z.number().min(0.25).max(3.5).default(1),
   facing: z.enum(['left', 'right']).optional(),
   rotationDeg: z.number().min(-360).max(360).optional(),
@@ -507,10 +519,10 @@ export const ShotPropPlacementSchema = z.object({
   speed: z.number().min(0.1).max(6).optional(),
   selfSpin: z.boolean().optional(),
   loop: z.boolean().optional(),
-  toX: z.number().min(-200).max(1280).optional(),
-  toY: z.number().min(-200).max(2120).optional(),
-  orbitCenterX: z.number().min(-200).max(1280).optional(),
-  orbitCenterY: z.number().min(-200).max(2120).optional(),
+  toX: z.number().min(-400).max(2320).optional(),
+  toY: z.number().min(-400).max(2320).optional(),
+  orbitCenterX: z.number().min(-400).max(2320).optional(),
+  orbitCenterY: z.number().min(-400).max(2320).optional(),
   orbitRadiusX: z.number().min(10).max(800).optional(),
   orbitRadiusY: z.number().min(10).max(800).optional(),
   orbitStartDeg: z.number().min(-360).max(360).optional(),
@@ -595,8 +607,9 @@ export const CaptionStyleSchema = z.enum([
 ]);
 
 export const SettingsSchema = z.object({
+  aspectRatio: AspectRatioSchema.default('9:16'),
   width: z.number().int().min(360).max(2160).default(1080),
-  height: z.number().int().min(640).max(3840).default(1920),
+  height: z.number().int().min(360).max(3840).default(1920),
   fps: z.number().int().min(12).max(60).default(30),
   geminiModel: z.string().min(1).default('gemini-4-hydrogen'),
   ttsBaseUrl: z.string().default('http://127.0.0.1:8000'),
@@ -793,4 +806,5 @@ export type StandAt = z.infer<typeof StandAtSchema>;
 export type ExternalBackground = z.infer<typeof ExternalBackgroundSchema>;
 export type NamedCustomBackground = z.infer<typeof NamedCustomBackgroundSchema>;
 export type NamedCustomObject = z.infer<typeof NamedCustomObjectSchema>;
+export type AspectRatio = z.infer<typeof AspectRatioSchema>;
 export type StudioLibrary = z.infer<typeof StudioLibrarySchema>;

@@ -563,6 +563,7 @@ export const CUSTOM_PART_MOTION_LABELS: Record<string, string> = {
 };
 
 export const DEFAULT_SETTINGS: Settings = {
+  aspectRatio: '9:16',
   width: 1080,
   height: 1920,
   fps: 30,

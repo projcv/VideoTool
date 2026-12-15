@@ -324,6 +324,7 @@ export function resolveStateAt(
   script: Script,
   characters: readonly Character[],
   timeMs: number,
+  stageWidth = 1080,
 ): ResolvedSceneState | null {
   if (timeline.shots.length === 0 || script.shots.length === 0) return null;
 
@@ -353,11 +354,17 @@ export function resolveStateAt(
   const fallbackChar = characters[0];
   const activeSpeakerName = activeLine ? (charMap.get(activeLine.speaker)?.name ?? activeLine.speaker) : '';
 
+  const slotDefaultX: Record<'left' | 'center' | 'right', number> = {
+    left: Math.round(stageWidth * (300 / 1080)),
+    center: Math.round(stageWidth * 0.5),
+    right: Math.round(stageWidth * (780 / 1080)),
+  };
+
   const speakerPlacement = activeLine
     ? shot.characters.find((p) => p.characterId === activeLine.speaker)
     : undefined;
   const speakerX = speakerPlacement
-    ? (speakerPlacement.x ?? SLOT_DEFAULT_X[speakerPlacement.slot])
+    ? (speakerPlacement.x ?? slotDefaultX[speakerPlacement.slot])
     : null;
 
   const POSE_BLEND_IN_MS = 260;
@@ -414,7 +421,7 @@ export function resolveStateAt(
           ? mouthShapeAt(activeLine.envelope, lineLocalTimeMs, activeLine.envelopeWindowMs)
           : 'closed';
 
-      const myX = placement.x ?? SLOT_DEFAULT_X[placement.slot];
+      const myX = placement.x ?? slotDefaultX[placement.slot];
       let listenerLookBias = 0;
       if (isListening && speakerX !== null && Math.abs(speakerX - myX) > 36) {
         const towardRight = speakerX > myX;

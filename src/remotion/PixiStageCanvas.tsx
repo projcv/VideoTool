@@ -106,7 +106,8 @@ export const PixiStageCanvas: React.FC<PixiStageCanvasProps> = ({
     if (!ready || !renderer || script.shots.length === 0) return;
 
     const timeMs = Math.min(Math.max(0, timeline.totalDurationMs - 1), frameToMs(frame, fps));
-    const activeState = resolveStateAt(timeline, script, characters, timeMs);
+    const canonicalStageW = renderWidth > renderHeight ? 1920 : 1080;
+    const activeState = resolveStateAt(timeline, script, characters, timeMs, canonicalStageW);
     const resolvedShotStyle = activeState ? resolvedShotStylesById.get(activeState.shot.id) : undefined;
     renderer.renderAtTime(timeMs, timeline, script, characters, {
       showSafeArea: useRemotionOverlays ? false : showSafeArea,
