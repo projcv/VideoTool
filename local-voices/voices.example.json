@@ -1,0 +1,12 @@
+[
+  {
+    "name": "my_local_voice",
+    "file": "sample.wav",
+    "description": "Giong doc clone cuc bo (dat file .wav vao thu muc local-voices/ nay)",
+    "gender": "male",
+    "temperature": 0.9,
+    "top_k": 40,
+    "top_p": 0.95,
+    "silence_p": 0.08
+  }
+]

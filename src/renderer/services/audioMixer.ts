@@ -47,10 +47,27 @@ export async function buildMixedPreviewWav(
 
   const projectStyle = project.style ?? DEFAULT_PROJECT_STYLE;
   const resolvedStyles = resolveProjectStyles(project.script, projectStyle);
+  const isLocalMusic = project.settings.musicId.startsWith('local-music:');
+  let customMusicWavBytes: Uint8Array | undefined;
+  if (isLocalMusic) {
+    const fileName = project.settings.musicId.slice('local-music:'.length);
+    if (fileName) {
+      try {
+        const res = await fetch(studioApi.localMusicWavUrl(fileName));
+        if (res.ok) {
+          customMusicWavBytes = new Uint8Array(await res.arrayBuffer());
+        }
+      } catch {
+        customMusicWavBytes = undefined;
+      }
+    }
+  }
   const musicPackId =
     project.settings.musicId === 'none'
       ? 'none'
-      : (projectStyle.music?.pack ?? project.settings.musicId);
+      : isLocalMusic
+        ? project.settings.musicId
+        : (projectStyle.music?.pack ?? project.settings.musicId);
 
   const mixed = mixProjectAudioPcm48k({
     script: project.script,
@@ -62,6 +79,7 @@ export async function buildMixedPreviewWav(
     sfxEnabled: Boolean(projectStyle.sfx),
     resolvedShots: resolvedStyles.shots,
     sampleRate: SHARED_AUDIO_SAMPLE_RATE,
+    customMusicWavBytes,
   });
 
   const blob = new Blob([mixed.wavBytes.buffer as ArrayBuffer], { type: 'audio/wav' });

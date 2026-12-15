@@ -1,0 +1,33 @@
+[
+  {
+    "id": "demo-host",
+    "name": "Nhân vật mẫu (Clone từ Git)",
+    "seed": 1001,
+    "rigStyle": "boong-v2",
+    "stickerOutline": false,
+    "gender": "male",
+    "ageGroup": "young",
+    "voiceId": "auto",
+    "parts": {
+      "hairStyle": "short-neat",
+      "facialHair": "none",
+      "accessory": "none",
+      "topStyle": "jacket",
+      "bottomStyle": "long-pants",
+      "footwearStyle": "sneakers"
+    },
+    "palette": {
+      "skin": "#FFFFFF",
+      "hair": "#18181B",
+      "shirt": "#3B82F6",
+      "pants": "#334155",
+      "shoes": "#18181B",
+      "accent": "#FACC15"
+    },
+    "proportions": {
+      "heightScale": 1,
+      "headScale": 1,
+      "shoulderScale": 1
+    }
+  }
+]

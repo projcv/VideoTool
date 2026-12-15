@@ -22,6 +22,19 @@ import {
 import { synthesizeWithGeminiTts } from './src/server/geminiService';
 import { computeContentHash, ProjectStore } from './src/server/projectStore';
 import { StudioLibraryStore } from './src/server/libraryStore';
+import { seedBoongAssetsIntoLibrary } from './src/server/boongSeeder';
+import {
+  deleteLocalCharacter,
+  loadLocalCharacters,
+  saveLocalCharacter,
+} from './src/server/localCharactersService';
+import {
+  decodeLocalMusicToWav48k,
+  listLocalMusicTracks,
+  resolveLocalMusicDir,
+  saveUploadedLocalMusic,
+} from './src/server/localMusicService';
+import { getPublishCapabilities, publishExportedVideo } from './src/server/publishService';
 import {
   ensureLocalTtsStarted,
   getLocalTtsAuthHeaders,
@@ -33,7 +46,7 @@ import {
   SERVER_SESSION_TOKEN,
 } from './src/server/security/localApiGuard';
 import { createRequireLicenseMiddleware } from './src/server/security/requireLicense';
-import { ProjectSchema, StudioLibrarySchema, TimelineSchema } from './src/shared/schemas';
+import { CharacterSchema, ProjectSchema, StudioLibrarySchema, TimelineSchema } from './src/shared/schemas';
 import { normalizeVietnameseForTts } from './src/shared/viNormalizer';
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -71,6 +84,7 @@ const LARGE_JSON_UPLOAD_ROUTES = [
   /^\/api\/projects\/[^/]+\/tts\/save-local$/,
   /^\/api\/projects\/[^/]+\/backgrounds\/upload$/,
   /^\/api\/library\/upload-asset$/,
+  /^\/api\/local-music\/upload$/,
 ];
 
 async function createApp() {
@@ -88,6 +102,7 @@ async function createApp() {
 
   // Khởi tạo sẵn dự án mẫu nếu thư mục projects/ còn trống và dọn tệp tạm cũ quá 2 giờ
   store.ensureStarterProject();
+  seedBoongAssetsIntoLibrary(libraryStore);
   const sweptTempCount = sweepStaleExportTempFiles();
   if (sweptTempCount > 0) {
     console.log(`Đã dọn ${sweptTempCount} tệp tạm xuất video bị bỏ rơi.`);
@@ -507,6 +522,65 @@ async function createApp() {
   });
 
   // 5.6. Kho tài nguyên dùng chung (Nhân vật, Bối cảnh, Vật thể tái sử dụng giữa các dự án)
+  app.get('/api/local-characters', (_req, res) => {
+    try {
+      res.json(loadLocalCharacters());
+    } catch (err) {
+      res.status(500).json(formatError(err));
+    }
+  });
+
+  app.post('/api/local-characters', (req, res) => {
+    try {
+      const parsed = CharacterSchema.parse(req.body);
+      res.status(201).json(saveLocalCharacter(parsed));
+    } catch (err) {
+      res.status(400).json(formatError(err));
+    }
+  });
+
+  app.delete('/api/local-characters/:id', (req, res) => {
+    try {
+      res.json(deleteLocalCharacter(req.params.id));
+    } catch (err) {
+      res.status(400).json(formatError(err));
+    }
+  });
+
+  app.get('/api/local-music', (_req, res) => {
+    try {
+      res.json({ ...listLocalMusicTracks(), musicDir: resolveLocalMusicDir() });
+    } catch (err) {
+      res.status(500).json(formatError(err));
+    }
+  });
+
+  app.get('/api/local-music/:file/wav48k', async (req, res) => {
+    try {
+      const wav = await decodeLocalMusicToWav48k(req.params.file);
+      res.setHeader('Content-Type', 'audio/wav');
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.send(Buffer.from(wav));
+    } catch (err) {
+      res.status(404).json(formatError(err));
+    }
+  });
+
+  app.post('/api/local-music/upload', (req, res) => {
+    try {
+      const body = z
+        .object({
+          fileName: z.string().min(1).max(200),
+          dataBase64: z.string().min(32),
+        })
+        .parse(req.body);
+      const track = saveUploadedLocalMusic(body);
+      res.status(201).json({ track, ...listLocalMusicTracks(), musicDir: resolveLocalMusicDir() });
+    } catch (err) {
+      res.status(400).json(formatError(err));
+    }
+  });
+
   app.get('/api/library', (_req, res) => {
     try {
       const library = libraryStore.loadLibrary();
@@ -713,6 +787,36 @@ async function createApp() {
       res.download(filePath);
     } catch (err) {
       res.status(404).json(formatError(err));
+    }
+  });
+
+  app.get('/api/publish/capabilities', (_req, res) => {
+    res.json(getPublishCapabilities());
+  });
+
+  app.post('/api/projects/:id/publish', async (req, res) => {
+    try {
+      const PublishPayload = z.object({
+        platform: z.enum(['youtube', 'tiktok']),
+        videoFileName: z.string().min(1).max(200),
+        title: z.string().max(120).optional(),
+        description: z.string().max(4000).optional(),
+        tags: z.array(z.string().max(60)).max(30).optional(),
+        privacyStatus: z.enum(['private', 'unlisted', 'public']).optional(),
+      });
+      const body = PublishPayload.parse(req.body);
+      const videoPath = store.resolveOutFile(req.params.id, body.videoFileName);
+      const result = await publishExportedVideo({
+        videoPath,
+        platform: body.platform,
+        title: body.title,
+        description: body.description,
+        tags: body.tags,
+        privacyStatus: body.privacyStatus,
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(400).json(formatError(err));
     }
   });
 

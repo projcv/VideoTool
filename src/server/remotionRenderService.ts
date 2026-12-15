@@ -19,6 +19,7 @@ import {
   makeUniqueExportBaseName,
 } from './ffmpegService';
 import { ensureProjectDirs, resolveInside, writeFileAtomic } from './projectStore';
+import { decodeLocalMusicToWav48k, extractLocalMusicFileName } from './localMusicService';
 import { acquireExportSlot, releaseExportSlot } from './renderJobManager';
 
 export interface RemotionExportJobStatus {
@@ -344,10 +345,21 @@ async function runRemotionJobInBackground(
       }
       const projectStyle = params.project.style ?? DEFAULT_PROJECT_STYLE;
       const resolvedStyles = resolveProjectStyles(params.project.script, projectStyle);
+      const localMusicFile = extractLocalMusicFileName(params.project.settings.musicId);
+      let customMusicWavBytes: Uint8Array | undefined;
+      if (localMusicFile) {
+        try {
+          customMusicWavBytes = await decodeLocalMusicToWav48k(localMusicFile);
+        } catch {
+          customMusicWavBytes = undefined;
+        }
+      }
       const musicPackId =
         params.project.settings.musicId === 'none'
           ? 'none'
-          : (projectStyle.music?.pack ?? params.project.settings.musicId);
+          : localMusicFile
+            ? params.project.settings.musicId
+            : (projectStyle.music?.pack ?? params.project.settings.musicId);
       const mixed = mixProjectAudioPcm48k({
         script: params.project.script,
         timeline: params.timeline,
@@ -358,6 +370,7 @@ async function runRemotionJobInBackground(
         sfxEnabled: Boolean(projectStyle.sfx),
         resolvedShots: resolvedStyles.shots,
         sampleRate: SHARED_AUDIO_SAMPLE_RATE,
+        customMusicWavBytes,
       });
       if (mixed.hasVoice || mixed.hasMusic || mixed.sfxEvents.length > 0) {
         writeFileAtomic(tempEmbeddedWavPath, Buffer.from(mixed.wavBytes));

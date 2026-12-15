@@ -1,4 +1,4 @@
-import type { AudioLineMeta, Project, QaReport, StudioLibrary, Timeline } from '../../shared/schemas';
+import type { AudioLineMeta, Character, Project, QaReport, StudioLibrary, Timeline } from '../../shared/schemas';
 
 export interface ProjectSummary {
   id: string;
@@ -18,6 +18,37 @@ export interface SystemCapabilities {
   remotionBrowserPath?: string | null;
   serverLocalTtsConfigured: boolean;
   geminiConfigured: boolean;
+}
+
+export interface PublishCapabilities {
+  youtube: { enabled: boolean };
+  tiktok: { enabled: boolean };
+}
+
+export interface LocalCharactersResponse {
+  configured: boolean;
+  characters: Character[];
+}
+
+export interface PublishVideoResult {
+  ok: boolean;
+  platform: 'youtube' | 'tiktok';
+  url?: string;
+  studioUrl?: string;
+  output: string;
+}
+
+export interface LocalMusicTrack {
+  id: string;
+  fileName: string;
+  label: string;
+  sizeBytes: number;
+}
+
+export interface LocalMusicListResponse {
+  configured?: boolean;
+  musicDir: string;
+  tracks: LocalMusicTrack[];
 }
 
 export interface RemotionExportJobStatus {
@@ -444,5 +475,71 @@ export const studioApi = {
       `/api/projects/${encodeURIComponent(projectId)}/export/remotion/${encodeURIComponent(jobId)}/cancel`,
       { method: 'POST' },
     ).catch(() => {});
+  },
+
+  async getPublishCapabilities(): Promise<PublishCapabilities> {
+    const res = await apiFetch('/api/publish/capabilities');
+    return parseJsonResponse<PublishCapabilities>(res);
+  },
+
+  async getLocalCharacters(): Promise<LocalCharactersResponse> {
+    const res = await apiFetch('/api/local-characters');
+    return parseJsonResponse<LocalCharactersResponse>(res);
+  },
+
+  async saveLocalCharacter(char: Character): Promise<LocalCharactersResponse> {
+    const res = await apiFetch('/api/local-characters', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(char),
+    });
+    return parseJsonResponse<LocalCharactersResponse>(res);
+  },
+
+  async deleteLocalCharacter(charId: string): Promise<LocalCharactersResponse> {
+    const res = await apiFetch(`/api/local-characters/${encodeURIComponent(charId)}`, {
+      method: 'DELETE',
+    });
+    return parseJsonResponse<LocalCharactersResponse>(res);
+  },
+
+  async getLocalMusic(): Promise<LocalMusicListResponse> {
+    const res = await apiFetch('/api/local-music');
+    return parseJsonResponse<LocalMusicListResponse>(res);
+  },
+
+  localMusicWavUrl(fileName: string): string {
+    return `/api/local-music/${encodeURIComponent(fileName)}/wav48k`;
+  },
+
+  async uploadLocalMusic(payload: {
+    fileName: string;
+    dataBase64: string;
+  }): Promise<LocalMusicListResponse & { track: LocalMusicTrack }> {
+    const res = await apiFetch('/api/local-music/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return parseJsonResponse<LocalMusicListResponse & { track: LocalMusicTrack }>(res);
+  },
+
+  async publishVideo(
+    projectId: string,
+    payload: {
+      platform: 'youtube' | 'tiktok';
+      videoFileName: string;
+      title?: string;
+      description?: string;
+      tags?: string[];
+      privacyStatus?: 'private' | 'unlisted' | 'public';
+    },
+  ): Promise<PublishVideoResult> {
+    const res = await apiFetch(`/api/projects/${encodeURIComponent(projectId)}/publish`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return parseJsonResponse<PublishVideoResult>(res);
   },
 };

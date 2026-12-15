@@ -185,6 +185,8 @@ export function mixProjectAudioPcm48k(params: {
   sfxEnabled: boolean;
   resolvedShots?: readonly MinimalResolvedShotForSfx[];
   sampleRate?: number;
+  /** Optional decoded 48kHz WAV bytes of a real local BGM track (loops smoothly with auto-ducking). */
+  customMusicWavBytes?: Uint8Array;
 }): MixedAudioResult {
   const sampleRate = params.sampleRate ?? SHARED_AUDIO_SAMPLE_RATE;
   const totalSamples = Math.max(sampleRate, Math.ceil((params.timeline.totalDurationMs / 1000) * sampleRate));
@@ -215,20 +217,36 @@ export function mixProjectAudioPcm48k(params: {
     sampleRate,
   });
 
-  // 3. Nhạc nền tổng hợp tất định áp auto-ducking
+  // 3. Nhạc nền (tệp nhạc cục bộ thực tế từ máy hoặc nhạc tổng hợp tất định) áp auto-ducking
+  const hasCustomMusic = Boolean(params.customMusicWavBytes && params.customMusicWavBytes.length > 44);
   const mood = normalizeMusicMoodId(params.musicPackId);
-  const hasMusic = mood !== 'none' && params.musicVolume > 0.005;
+  const hasMusic = (hasCustomMusic || mood !== 'none') && params.musicVolume > 0.005;
   if (hasMusic) {
-    const music = synthesizeDeterministicMusic({
-      musicPackId: mood,
-      durationMs: params.timeline.totalDurationMs,
-      seed: params.musicSeed,
-      sampleRate,
-    });
     const vol = Math.max(0, Math.min(1, params.musicVolume));
-    for (let i = 0; i < totalSamples; i += 1) {
-      const duckGain = hasVoice ? duckCurve[i]! : 1.0;
-      mix[i] = (mix[i] ?? 0) + (music[i] ?? 0) * vol * duckGain;
+    if (hasCustomMusic && params.customMusicWavBytes) {
+      const customPcm = decodeWavToMonoFloat32(params.customMusicWavBytes, sampleRate);
+      if (customPcm.length > 0) {
+        const fadeOutSamples = Math.min(sampleRate, Math.floor(totalSamples * 0.15));
+        for (let i = 0; i < totalSamples; i += 1) {
+          const duckGain = hasVoice ? duckCurve[i]! : 1.0;
+          const tailFade =
+            i >= totalSamples - fadeOutSamples
+              ? Math.max(0, (totalSamples - i) / Math.max(1, fadeOutSamples))
+              : 1.0;
+          mix[i] = (mix[i] ?? 0) + (customPcm[i % customPcm.length] ?? 0) * vol * duckGain * tailFade;
+        }
+      }
+    } else {
+      const music = synthesizeDeterministicMusic({
+        musicPackId: mood,
+        durationMs: params.timeline.totalDurationMs,
+        seed: params.musicSeed,
+        sampleRate,
+      });
+      for (let i = 0; i < totalSamples; i += 1) {
+        const duckGain = hasVoice ? duckCurve[i]! : 1.0;
+        mix[i] = (mix[i] ?? 0) + (music[i] ?? 0) * vol * duckGain;
+      }
     }
   }
 

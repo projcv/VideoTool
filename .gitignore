@@ -32,6 +32,15 @@ resources/tts/models/
 .aistudio/
 public/assets/aistudio/
 
+# Local private voices, local characters, local music & publish bridge
+local-voices/*
+!local-voices/voices.example.json
+local-characters/*
+!local-characters/characters.example.json
+local-music/*
+local-publish/
+.remotion-bundle/
+
 # Runtime generated media & cache
 projects/*/audio/
 projects/*/cache/

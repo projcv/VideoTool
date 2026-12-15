@@ -1,8 +1,9 @@
-import { BookmarkPlus, Copy, Dices, Download, Plus, Redo2, Sparkles, Trash2, Undo2, Users } from 'lucide-react';
+import { BookmarkPlus, Copy, Dices, Download, Lock, Plus, Redo2, Sparkles, Trash2, Undo2, Users } from 'lucide-react';
 import { Application } from 'pixi.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { generateCharacter } from '../../../character/poses';
 import { buildCharacterView, updateCharacterView } from '../../../character/rig';
+import { studioApi } from '../../services/apiClient';
 import {
   ACCESSORY_LABELS,
   AGE_GROUP_LABELS,
@@ -280,6 +281,19 @@ export function CharactersView({
   const [previewMouth, setPreviewMouth] = useState<MouthShape>('medium');
   const [mobilePickerOpen, setMobilePickerOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [localCast, setLocalCast] = useState<Character[]>([]);
+  const [localCastConfigured, setLocalCastConfigured] = useState(false);
+  const [savingLocal, setSavingLocal] = useState(false);
+
+  useEffect(() => {
+    studioApi
+      .getLocalCharacters()
+      .then((res) => {
+        setLocalCast(res.characters);
+        setLocalCastConfigured(res.configured);
+      })
+      .catch(() => {});
+  }, []);
 
   // Undo/Redo stack cục bộ cho danh sách nhân vật
   const [history, setHistory] = useState(() => createHistoryStack<Character[]>(project.characters, 40));
@@ -629,7 +643,7 @@ export function CharactersView({
     </ul>
   );
 
-  const importFromLibrary = (libChar: Character, onPicked?: () => void) => {
+  const importFromLibrary = (libChar: Character, onPicked?: () => void, sourceLabel = 'Kho dùng chung') => {
     const existingIds = new Set(project.characters.map((c) => c.id));
     let id = libChar.id;
     let i = 2;
@@ -645,20 +659,53 @@ export function CharactersView({
     commitCharacters([...project.characters, imported]);
     setSelectedId(imported.id);
     onPicked?.();
-    onNotify('success', `Đã nạp nhân vật "${imported.name}" từ Kho dùng chung vào dự án.`);
+    onNotify('success', `Đã nạp nhân vật "${imported.name}" từ ${sourceLabel} vào dự án.`);
   };
 
-  const renderLibraryCharactersSection = (onPicked?: () => void) => {
-    if (libraryCharacters.length === 0) return null;
+  const handleSaveToLocalCast = async (char: Character) => {
+    setSavingLocal(true);
+    try {
+      const res = await studioApi.saveLocalCharacter(char);
+      setLocalCast(res.characters);
+      setLocalCastConfigured(res.configured);
+      onNotify('success', `Đã lưu "${char.name}" vào Kho nhân vật riêng (không đưa lên Git).`);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Không thể lưu vào Kho nhân vật riêng.');
+    } finally {
+      setSavingLocal(false);
+    }
+  };
+
+  const handleDeleteFromLocalCast = async (charId: string) => {
+    try {
+      const res = await studioApi.deleteLocalCharacter(charId);
+      setLocalCast(res.characters);
+      setLocalCastConfigured(res.configured);
+      onNotify('info', 'Đã gỡ nhân vật khỏi Kho riêng.');
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Không thể xóa nhân vật khỏi Kho riêng.');
+    }
+  };
+
+  const renderSavedCastSection = (opts: {
+    title: string;
+    sourceLabel: string;
+    chars: readonly Character[];
+    isPrivate?: boolean;
+    onDelete?: (id: string) => Promise<void> | void;
+    onPicked?: () => void;
+  }) => {
+    if (opts.chars.length === 0) return null;
     return (
       <div className="pt-3 mt-3 border-t border-border space-y-2">
         <div className="flex items-center justify-between px-1">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-            Kho dùng chung ({libraryCharacters.length})
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted flex items-center gap-1">
+            {opts.isPrivate && <Lock className="w-3 h-3 text-amber-500" />}
+            {opts.title} ({opts.chars.length})
           </span>
         </div>
         <ul className="space-y-1">
-          {libraryCharacters.map((libChar) => (
+          {opts.chars.map((libChar) => (
             <li
               key={libChar.id}
               className="flex items-center gap-1.5 px-2 py-1.5 rounded-[var(--radius-md)] border border-border bg-surface-subtle/60"
@@ -675,15 +722,15 @@ export function CharactersView({
                 size="sm"
                 variant="ghost"
                 icon={<Plus className="w-3.5 h-3.5 text-primary" />}
-                onClick={() => importFromLibrary(libChar, onPicked)}
+                onClick={() => importFromLibrary(libChar, opts.onPicked, opts.sourceLabel)}
               />
-              {onDeleteCharacterFromLibrary && (
+              {opts.onDelete && (
                 <IconButton
-                  label={`Xóa "${libChar.name}" khỏi Kho`}
+                  label={`Xóa "${libChar.name}" khỏi ${opts.sourceLabel}`}
                   size="sm"
                   variant="ghost"
                   icon={<Trash2 className="w-3.5 h-3.5 text-danger" />}
-                  onClick={() => void onDeleteCharacterFromLibrary(libChar.id)}
+                  onClick={() => void opts.onDelete?.(libChar.id)}
                 />
               )}
             </li>
@@ -692,6 +739,26 @@ export function CharactersView({
       </div>
     );
   };
+
+  const renderLibraryCharactersSection = (onPicked?: () => void) => (
+    <>
+      {renderSavedCastSection({
+        title: 'Kho riêng (Local)',
+        sourceLabel: 'Kho nhân vật riêng',
+        chars: localCast,
+        isPrivate: true,
+        onDelete: handleDeleteFromLocalCast,
+        onPicked,
+      })}
+      {renderSavedCastSection({
+        title: 'Kho dùng chung',
+        sourceLabel: 'Kho dùng chung',
+        chars: libraryCharacters,
+        onDelete: onDeleteCharacterFromLibrary,
+        onPicked,
+      })}
+    </>
+  );
 
   const renderCharList = (onPicked?: () => void) => (
     <div className="space-y-2.5">
@@ -866,6 +933,18 @@ export function CharactersView({
               >
                 Xóa nhân vật
               </Button>
+              {selectedChar && (
+                <Button
+                  variant="soft"
+                  size="sm"
+                  className="col-span-2"
+                  loading={savingLocal}
+                  leftIcon={<Lock className="w-3.5 h-3.5" />}
+                  onClick={() => void handleSaveToLocalCast(selectedChar)}
+                >
+                  {localCastConfigured ? 'Lưu vào Kho riêng (Local)' : 'Tạo & Lưu vào Kho riêng'}
+                </Button>
+              )}
               {onSaveCharacterToLibrary && selectedChar && (
                 <Button
                   variant="secondary"

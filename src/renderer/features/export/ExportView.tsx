@@ -4,16 +4,19 @@ import {
   ClipboardList,
   Code2,
   Download,
+  ExternalLink,
   FileJson,
   FileText,
   Film,
   Gauge,
   Grid2x2,
   ShieldCheck,
+  Sparkles,
   Square,
+  Upload,
   XCircle,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CAPTION_STYLE_LABELS, MUSIC_MANIFEST } from '../../../shared/assets';
 import type { GoldenWebGlBaseline } from '../../../shared/goldenFixtures';
 import {
@@ -34,7 +37,13 @@ import { ContactSheetDialog } from './ContactSheetDialog';
 import { VI } from '../../i18n/vi';
 import type { ErrorTargetSection, ErrorTargetTab } from '../../lib/errorMapper';
 import { formatBytesVietnamese, formatDurationVietnamese } from '../../lib/formatters';
-import type { SystemCapabilities } from '../../services/apiClient';
+import {
+  studioApi,
+  type LocalMusicTrack,
+  type PublishCapabilities,
+  type PublishVideoResult,
+  type SystemCapabilities,
+} from '../../services/apiClient';
 import {
   runClassicGoldenFramesInBrowser,
   runLookPerformanceBenchmark,
@@ -110,6 +119,99 @@ export function ExportView({
   const [goldenReport, setGoldenReport] = useState<ClassicGoldenRunReport | null>(null);
   const [testingPerf, setTestingPerf] = useState(false);
   const [perfReport, setPerfReport] = useState<LookBenchmarkReport | null>(null);
+  const [publishCaps, setPublishCaps] = useState<PublishCapabilities | null>(null);
+  const [publishingPlatform, setPublishingPlatform] = useState<'youtube' | 'tiktok' | null>(null);
+  const [publishTitle, setPublishTitle] = useState(() => project.name || project.script.meta.topic);
+  const [publishDescription, setPublishDescription] = useState(() => project.script.meta.topic || '');
+  const [publishTagsText, setPublishTagsText] = useState('boongkechuyen, animation, vietnam');
+  const [publishPrivacy, setPublishPrivacy] = useState<'private' | 'unlisted' | 'public'>('private');
+  const [publishResult, setPublishResult] = useState<PublishVideoResult | null>(null);
+  const [publishError, setPublishError] = useState<string | null>(null);
+  const [suggestedPinComment, setSuggestedPinComment] = useState('');
+  const [localMusicTracks, setLocalMusicTracks] = useState<LocalMusicTrack[]>([]);
+  const [localMusicDir, setLocalMusicDir] = useState('');
+  const [uploadingMusic, setUploadingMusic] = useState(false);
+  const [musicUploadMsg, setMusicUploadMsg] = useState<string | null>(null);
+  const musicFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const applySuggestedMetadata = (target: 'youtube' | 'tiktok') => {
+    const rawTopic = (project.script.meta.topic || project.name).trim();
+    const isVert = project.settings.width < project.settings.height;
+    const firstHook = project.script.shots[0]?.lines[0]?.text?.trim() ?? '';
+    const shortBullets = project.script.shots
+      .slice(0, 5)
+      .map((s) => `• ${s.title || s.lines[0]?.text || s.id}`)
+      .join('\n');
+
+    if (target === 'youtube') {
+      const suffix = isVert ? ' #Shorts' : '';
+      const maxLen = Math.max(20, 96 - suffix.length);
+      const cleanTitle = rawTopic.length > maxLen ? `${rawTopic.slice(0, maxLen - 1)}…` : rawTopic;
+      setPublishTitle(`${cleanTitle}${suffix}`);
+      setPublishDescription(
+        `${rawTopic}\n\n${shortBullets}\n\nĐăng ký kênh để xem thêm các tập hoạt hình mới nhất!`,
+      );
+      setPublishTagsText(
+        isVert
+          ? 'boongkechuyen, shorts, hoathinhvietnam, kienthucthuvi, animation'
+          : 'boongkechuyen, hoathinhvietnam, kechuyen, animation, top5',
+      );
+      setSuggestedPinComment('Bạn ấn tượng nhất với tình huống nào? Bình luận bên dưới nhé!');
+    } else {
+      const hookPreview = firstHook ? `${firstHook.slice(0, 72)}\n\n` : '';
+      setPublishTitle(`${rawTopic.slice(0, 90)}`);
+      setPublishDescription(
+        `${hookPreview}${rawTopic}\n\n#boongkechuyen #hoathinhvietnam #chualanh #tamsu #kienthucthuvi #shorts`,
+      );
+      setPublishTagsText('boongkechuyen, chualanh, tamsu, hoathinhvietnam, animation');
+      setSuggestedPinComment('Đêm nay bạn có đang thức vì một chuyện tương tự không? Chia sẻ cùng Boong nhé!');
+    }
+  };
+
+  useEffect(() => {
+    studioApi
+      .getPublishCapabilities()
+      .then(setPublishCaps)
+      .catch(() => setPublishCaps({ youtube: { enabled: false }, tiktok: { enabled: false } }));
+    studioApi
+      .getLocalMusic()
+      .then((res) => {
+        setLocalMusicTracks(res.tracks);
+        setLocalMusicDir(res.musicDir);
+      })
+      .catch(() => setLocalMusicTracks([]));
+  }, []);
+
+  const handleUploadLocalMusicFile = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadingMusic(true);
+    setMusicUploadMsg(null);
+    try {
+      const dataBase64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = String(reader.result || '');
+          const comma = result.indexOf(',');
+          resolve(comma >= 0 ? result.slice(comma + 1) : result);
+        };
+        reader.onerror = () => reject(new Error('Không đọc được tệp âm thanh từ máy.'));
+        reader.readAsDataURL(file);
+      });
+      const res = await studioApi.uploadLocalMusic({ fileName: file.name, dataBase64 });
+      setLocalMusicTracks(res.tracks);
+      setLocalMusicDir(res.musicDir);
+      onUpdateProject((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, musicId: res.track.id },
+      }));
+      setMusicUploadMsg(`Đã thêm và chọn nhạc máy: ${res.track.label}`);
+    } catch (err) {
+      setMusicUploadMsg(err instanceof Error ? err.message : 'Không tải được nhạc nền.');
+    } finally {
+      setUploadingMusic(false);
+      if (musicFileInputRef.current) musicFileInputRef.current.value = '';
+    }
+  };
 
   const productionAudit = useMemo(
     () =>
@@ -533,32 +635,71 @@ export function ExportView({
                 subtitle={`FPS ${project.settings.fps} · CRF ${project.settings.crf} · ${project.settings.loudnessTargetLufs} LUFS`}
               >
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <FormField label="Nhạc nền trộn cùng giọng đọc">
+                  <FormField
+                    label="Nhạc nền trộn cùng giọng đọc"
+                    hint={
+                      localMusicTracks.length > 0
+                        ? `Đang nạp ${localMusicTracks.length} bản nhạc từ máy (${localMusicDir}).`
+                        : 'Có thể chọn nhạc sẵn hoặc tải tệp .mp3/.wav từ máy tính (chỉ lưu local).'
+                    }
+                  >
                     {({ id }) => (
-                      <Select
-                        id={id}
-                        value={project.settings.musicId}
-                        onChange={(e) => {
-                          const musicId = e.target.value;
-                          const packMap: Record<string, string> = {
-                            none: 'music-none',
-                            'lofi-daily': 'music-lofi-daily',
-                            'upbeat-story': 'music-upbeat-story',
-                            'calm-finance': 'music-warm-ambient',
-                            'minimal-pulse': 'music-minimal-pulse',
-                            'dramatic-tension': 'music-dramatic-tension',
-                          };
-                          onUpdateProject((prev) => ({
-                            ...prev,
-                            settings: { ...prev.settings, musicId },
-                            style: {
-                              ...prev.style,
-                              music: { ...prev.style.music, pack: packMap[musicId] ?? prev.style.music.pack },
-                            },
-                          }));
-                        }}
-                        options={MUSIC_MANIFEST.map((m) => ({ value: m.id, label: m.label }))}
-                      />
+                      <div className="space-y-2">
+                        <Select
+                          id={id}
+                          value={project.settings.musicId}
+                          onChange={(e) => {
+                            const musicId = e.target.value;
+                            const packMap: Record<string, string> = {
+                              none: 'music-none',
+                              'lofi-daily': 'music-lofi-daily',
+                              'upbeat-story': 'music-upbeat-story',
+                              'calm-finance': 'music-warm-ambient',
+                              'minimal-pulse': 'music-minimal-pulse',
+                              'dramatic-tension': 'music-dramatic-tension',
+                            };
+                            onUpdateProject((prev) => ({
+                              ...prev,
+                              settings: { ...prev.settings, musicId },
+                              style: {
+                                ...prev.style,
+                                music: {
+                                  ...prev.style.music,
+                                  pack: packMap[musicId] ?? prev.style.music.pack,
+                                },
+                              },
+                            }));
+                          }}
+                          options={[
+                            ...localMusicTracks.map((t) => ({
+                              value: t.id,
+                              label: `Nhạc máy: ${t.label}`,
+                            })),
+                            ...MUSIC_MANIFEST.map((m) => ({ value: m.id, label: m.label })),
+                          ]}
+                        />
+                        <div className="flex items-center gap-2">
+                          <input
+                            ref={musicFileInputRef}
+                            type="file"
+                            accept=".mp3,.wav,.m4a,.ogg,.flac,audio/*"
+                            className="hidden"
+                            onChange={(e) => void handleUploadLocalMusicFile(e.target.files?.[0])}
+                          />
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            loading={uploadingMusic}
+                            onClick={() => musicFileInputRef.current?.click()}
+                          >
+                            <Upload className="w-3.5 h-3.5" />
+                            Tải nhạc từ máy (.mp3/.wav)
+                          </Button>
+                        </div>
+                        {musicUploadMsg && (
+                          <p className="text-[11px] text-slate-600">{musicUploadMsg}</p>
+                        )}
+                      </div>
                     )}
                   </FormField>
 
@@ -753,6 +894,157 @@ export function ExportView({
                       Tải QA JSON
                     </Button>
                   </div>
+
+                  {exportResult.mode !== 'browser-webm' &&
+                    (publishCaps?.youtube.enabled || publishCaps?.tiktok.enabled) && (
+                      <div className="pt-3 border-t border-success/30 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-text">
+                            Đăng tự động qua công cụ cục bộ (.env riêng, không đưa lên Git)
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              leftIcon={<Sparkles className="w-3.5 h-3.5" />}
+                              onClick={() => applySuggestedMetadata('youtube')}
+                            >
+                              Gợi ý YouTube
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              leftIcon={<Sparkles className="w-3.5 h-3.5" />}
+                              onClick={() => applySuggestedMetadata('tiktok')}
+                            >
+                              Gợi ý TikTok
+                            </Button>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            value={publishTitle}
+                            onChange={(e) => setPublishTitle(e.target.value)}
+                            placeholder="Tiêu đề video (<100 ký tự)"
+                            className="h-9 px-2.5 rounded-[var(--radius-sm)] border border-border-strong bg-surface text-xs text-text"
+                          />
+                          <select
+                            value={publishPrivacy}
+                            onChange={(e) =>
+                              setPublishPrivacy(e.target.value as 'private' | 'unlisted' | 'public')
+                            }
+                            className="h-9 px-2.5 rounded-[var(--radius-sm)] border border-border-strong bg-surface text-xs text-text"
+                          >
+                            <option value="private">YouTube: Riêng tư (Private)</option>
+                            <option value="unlisted">YouTube: Không công khai (Unlisted)</option>
+                            <option value="public">YouTube: Công khai (Public)</option>
+                          </select>
+                        </div>
+                        <input
+                          type="text"
+                          value={publishTagsText}
+                          onChange={(e) => setPublishTagsText(e.target.value)}
+                          placeholder="Tags ngăn cách bằng dấu phẩy"
+                          className="w-full h-9 px-2.5 rounded-[var(--radius-sm)] border border-border-strong bg-surface text-xs text-text"
+                        />
+                        <textarea
+                          rows={2}
+                          value={publishDescription}
+                          onChange={(e) => setPublishDescription(e.target.value)}
+                          placeholder="Mô tả video YouTube / Caption TikTok..."
+                          className="w-full p-2.5 rounded-[var(--radius-sm)] border border-border-strong bg-surface text-xs text-text"
+                        />
+                        {suggestedPinComment && (
+                          <div className="p-2 rounded-[var(--radius-sm)] bg-surface border border-border text-[11px] text-text-muted">
+                            <strong>Gợi ý comment ghim:</strong> {suggestedPinComment}
+                          </div>
+                        )}
+                        <div className="flex flex-wrap gap-2">
+                          {publishCaps?.youtube.enabled && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              loading={publishingPlatform === 'youtube'}
+                              disabled={Boolean(publishingPlatform)}
+                              leftIcon={<Upload className="w-3.5 h-3.5" />}
+                              onClick={async () => {
+                                setPublishingPlatform('youtube');
+                                setPublishError(null);
+                                setPublishResult(null);
+                                try {
+                                  const res = await studioApi.publishVideo(project.id, {
+                                    platform: 'youtube',
+                                    videoFileName: exportResult.videoFileName,
+                                    title: publishTitle,
+                                    description: publishDescription,
+                                    tags: publishTagsText.split(',').map((s) => s.trim()).filter(Boolean),
+                                    privacyStatus: publishPrivacy,
+                                  });
+                                  setPublishResult(res);
+                                } catch (err) {
+                                  setPublishError(err instanceof Error ? err.message : 'Đẩy YouTube thất bại.');
+                                } finally {
+                                  setPublishingPlatform(null);
+                                }
+                              }}
+                            >
+                              Đẩy lên YouTube
+                            </Button>
+                          )}
+                          {publishCaps?.tiktok.enabled && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              loading={publishingPlatform === 'tiktok'}
+                              disabled={Boolean(publishingPlatform)}
+                              leftIcon={<Upload className="w-3.5 h-3.5" />}
+                              onClick={async () => {
+                                setPublishingPlatform('tiktok');
+                                setPublishError(null);
+                                setPublishResult(null);
+                                try {
+                                  const res = await studioApi.publishVideo(project.id, {
+                                    platform: 'tiktok',
+                                    videoFileName: exportResult.videoFileName,
+                                  });
+                                  setPublishResult(res);
+                                } catch (err) {
+                                  setPublishError(err instanceof Error ? err.message : 'Đẩy TikTok thất bại.');
+                                } finally {
+                                  setPublishingPlatform(null);
+                                }
+                              }}
+                            >
+                              Đẩy vào TikTok Nháp
+                            </Button>
+                          )}
+                        </div>
+                        {publishError && (
+                          <div className="p-2.5 rounded-[var(--radius-sm)] bg-danger-soft text-danger text-xs">
+                            {publishError}
+                          </div>
+                        )}
+                        {publishResult && (
+                          <div className="p-2.5 rounded-[var(--radius-sm)] bg-surface border border-success/40 text-xs space-y-1">
+                            <p className="font-semibold text-success">
+                              Đã đẩy xong lên {publishResult.platform === 'youtube' ? 'YouTube' : 'TikTok Inbox/Drafts'}!
+                            </p>
+                            {publishResult.studioUrl && (
+                              <a
+                                href={publishResult.studioUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-primary underline"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                                Mở YouTube Studio
+                              </a>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
                 </div>
               )}
             </div>

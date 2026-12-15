@@ -19,6 +19,7 @@ import { validateSceneLogic } from '../scene/sceneValidator';
 import { buildSrt } from '../shared/timeline';
 import { buildExtendedQaChecks, resolveProjectStyles } from '../styles';
 import { ensureProjectDirs, PROJECTS_ROOT, resolveInside, writeFileAtomic } from './projectStore';
+import { decodeLocalMusicToWav48k, extractLocalMusicFileName } from './localMusicService';
 import { acquireExportSlot, releaseExportSlot } from './renderJobManager';
 
 const execFileAsync = promisify(execFile);
@@ -799,10 +800,21 @@ export async function finalizeVideoWithAudioAndQa(params: {
 
     const projectStyle = params.project.style ?? DEFAULT_PROJECT_STYLE;
     const resolvedStyles = resolveProjectStyles(params.project.script, projectStyle);
+    const localMusicFile = extractLocalMusicFileName(params.project.settings.musicId);
+    let customMusicWavBytes: Uint8Array | undefined;
+    if (localMusicFile) {
+      try {
+        customMusicWavBytes = await decodeLocalMusicToWav48k(localMusicFile);
+      } catch {
+        customMusicWavBytes = undefined;
+      }
+    }
     const musicPackId =
       params.project.settings.musicId === 'none'
         ? 'none'
-        : (projectStyle.music?.pack ?? params.project.settings.musicId);
+        : localMusicFile
+          ? params.project.settings.musicId
+          : (projectStyle.music?.pack ?? params.project.settings.musicId);
 
     const mixed = mixProjectAudioPcm48k({
       script: params.project.script,
@@ -814,6 +826,7 @@ export async function finalizeVideoWithAudioAndQa(params: {
       sfxEnabled: Boolean(projectStyle.sfx),
       resolvedShots: resolvedStyles.shots,
       sampleRate: SHARED_AUDIO_SAMPLE_RATE,
+      customMusicWavBytes,
     });
 
     const totalSec = (params.timeline.totalDurationMs / 1000).toFixed(3);
