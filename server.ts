@@ -217,7 +217,7 @@ async function createApp() {
   app.post('/api/local-tts/synthesize', async (req, res) => {
     const { baseUrl } = getLocalTtsTarget();
     const controller = new AbortController();
-    res.on('close', () => {
+    req.on('close', () => {
       if (!res.writableEnded) controller.abort();
     });
     try {
@@ -398,7 +398,7 @@ async function createApp() {
   // 5. Gemini TTS dự phòng (server-side) có cache theo SHA-256
   app.post('/api/projects/:id/tts/gemini', async (req, res) => {
     const controller = new AbortController();
-    res.on('close', () => {
+    req.on('close', () => {
       if (!res.writableEnded) controller.abort();
     });
     try {
