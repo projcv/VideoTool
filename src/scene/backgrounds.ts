@@ -678,6 +678,125 @@ export function buildBackgroundLayer(backgroundId: string, customBg?: CustomBack
       g.rect(0, 1280, 1080, 38).fill({ color: 0x854d0e });
       break;
     }
+
+    case 'lake-shore': {
+      // Bờ hồ yên bình: trời xanh, núi xa, mặt hồ gợn sóng, cầu tàu gỗ & bãi đá cuội
+      g.rect(0, 0, 1080, 920).fill({ color: 0x7dd3fc });
+      g.circle(840, 260, 74).fill({ color: 0xfef08a });
+      g.poly([0, 920, 260, 620, 560, 920]).fill({ color: 0x3b82f6, alpha: 0.52 });
+      g.poly([420, 920, 780, 590, 1080, 920]).fill({ color: 0x2563eb, alpha: 0.48 });
+      // Mặt hồ xanh ngọc
+      g.rect(0, 920, 1080, 400).fill({ color: 0x0284c7 }).stroke({ width: 4, color: OUTLINE });
+      for (let wy = 970; wy < 1300; wy += 52) {
+        g.moveTo(80, wy).lineTo(1000, wy).stroke({ width: 3, color: 0xbae6fd, alpha: 0.45 });
+      }
+      // Cầu tàu gỗ bên trái
+      g.rect(0, 1140, 280, 32).fill({ color: 0x92400e }).stroke({ width: 4, color: OUTLINE });
+      g.rect(60, 1172, 22, 130).fill({ color: 0x78350f }).stroke({ width: 3, color: OUTLINE });
+      g.rect(220, 1172, 22, 130).fill({ color: 0x78350f }).stroke({ width: 3, color: OUTLINE });
+      // Bờ cỏ & đá cuội
+      g.rect(0, 1320, 1080, 600).fill({ color: 0x65a30d });
+      for (const [rx, ry, rw] of [[180, 1360, 34], [320, 1390, 24], [790, 1370, 30], [920, 1410, 22]]) {
+        g.ellipse(rx!, ry!, rw!, rw! * 0.5).fill({ color: 0x94a3b8 }).stroke({ width: 3, color: OUTLINE });
+      }
+      break;
+    }
+
+    case 'beach-coast': {
+      // Bãi biển nhiệt đới: trời xanh, mặt biển, sóng trắng & bãi cát vàng + cây dừa
+      g.rect(0, 0, 1080, 900).fill({ color: 0x38bdf8 });
+      g.circle(860, 250, 78).fill({ color: 0xfef08a });
+      g.rect(0, 900, 1080, 410).fill({ color: 0x0284c7 });
+      g.rect(0, 1230, 1080, 80).fill({ color: 0x22d3ee });
+      g.rect(0, 1310, 1080, 610).fill({ color: 0xf3d69c });
+      g.moveTo(0, 1310).lineTo(1080, 1310).stroke({ width: 10, color: 0xffffff, alpha: 0.8 });
+      // Thân dừa nghiêng bên trái
+      g.moveTo(90, 1340).quadraticCurveTo(150, 980, 210, 680).stroke({ width: 28, color: 0x78350f, cap: 'round' });
+      g.circle(210, 670, 110).fill({ color: 0x16a34a }).stroke({ width: 5, color: OUTLINE });
+      break;
+    }
+
+    case 'forest-camp': {
+      // Rừng thông & khu cắm trại: hoàng hôn, hàng thông, lều vải & lửa trại
+      g.rect(0, 0, 1080, 1320).fill({ color: 0x312e81 });
+      g.rect(0, 640, 1080, 680).fill({ color: 0xf97316, alpha: 0.45 });
+      for (const tx of [120, 290, 820, 960]) {
+        g.rect(tx - 16, 1060, 32, 260).fill({ color: 0x451a03 });
+        g.poly([tx, 580, tx + 110, 1090, tx - 110, 1090]).fill({ color: 0x14532d }).stroke({ width: 4, color: OUTLINE });
+      }
+      // Lều tam giác cam ấm
+      g.poly([310, 1320, 540, 920, 770, 1320]).fill({ color: 0xf59e0b }).stroke({ width: 5, color: OUTLINE });
+      g.poly([470, 1320, 540, 1070, 610, 1320]).fill({ color: 0x451a03 });
+      g.rect(0, 1320, 1080, 600).fill({ color: 0x365314 });
+      // Đống lửa trại
+      g.circle(540, 1390, 58).fill({ color: 0xf97316, alpha: 0.35 });
+      g.poly([505, 1410, 540, 1325, 575, 1410]).fill({ color: 0xfacc15 }).stroke({ width: 4, color: 0xea580c });
+      break;
+    }
+
+    case 'classroom': {
+      // Lớp học hiện đại: tường kem, bảng xanh lớn, cửa sổ & bàn ghế
+      g.rect(0, 0, 1080, 1320).fill({ color: 0xfef9c3 });
+      g.roundRect(140, 320, 800, 440, 12).fill({ color: 0x14532d }).stroke({ width: 14, color: 0x92400e });
+      g.moveTo(220, 430).lineTo(680, 430).stroke({ width: 5, color: 0xf8fafc, alpha: 0.55 });
+      g.moveTo(220, 500).lineTo(560, 500).stroke({ width: 5, color: 0xf8fafc, alpha: 0.45 });
+      g.circle(540, 210, 52).fill({ color: 0xffffff }).stroke({ width: 6, color: OUTLINE });
+      g.rect(0, 1320, 1080, 600).fill({ color: 0xb4845c });
+      break;
+    }
+
+    case 'hospital-clinic': {
+      // Phòng khám & Y tế: tường trắng xanh, chữ thập y tế, màn hình ECG & giường khám
+      g.rect(0, 0, 1080, 1320).fill({ color: 0xf0f9ff });
+      g.rect(0, 960, 1080, 360).fill({ color: 0xe0f2fe });
+      g.roundRect(470, 250, 140, 140, 20).fill({ color: 0xffffff }).stroke({ width: 5, color: 0x0ea5e9 });
+      g.rect(522, 278, 36, 84).fill({ color: 0x0284c7 });
+      g.rect(498, 302, 84, 36).fill({ color: 0x0284c7 });
+      g.roundRect(700, 500, 260, 190, 12).fill({ color: 0x0f172a }).stroke({ width: 6, color: 0x475569 });
+      g.moveTo(720, 595).lineTo(790, 595).lineTo(815, 540).lineTo(845, 645).lineTo(870, 595).lineTo(940, 595).stroke({ width: 5, color: 0x22c55e });
+      g.rect(0, 1320, 1080, 600).fill({ color: 0xcbd5e1 });
+      break;
+    }
+
+    case 'science-lab': {
+      // Phòng thí nghiệm công nghệ cao: tường tối kỹ thuật, trụ mẫu sinh học & bảng hologram
+      g.rect(0, 0, 1080, 1320).fill({ color: 0x0f172a });
+      g.roundRect(140, 360, 210, 620, 20).fill({ color: 0x083344 }).stroke({ width: 6, color: 0x06b6d4 });
+      g.roundRect(730, 360, 210, 620, 20).fill({ color: 0x2e1065 }).stroke({ width: 6, color: 0xa855f7 });
+      g.circle(540, 560, 140).stroke({ width: 5, color: 0x22d3ee, alpha: 0.7 });
+      g.rect(0, 1320, 1080, 600).fill({ color: 0x1e293b });
+      break;
+    }
+
+    case 'space-station': {
+      // Trạm vũ trụ ngoài không gian: cửa kính cong nhìn ra Trái Đất & sao
+      g.rect(0, 0, 1080, 1320).fill({ color: 0x020617 });
+      g.circle(540, 1080, 520).fill({ color: 0x1d4ed8 }).stroke({ width: 12, color: 0x38bdf8, alpha: 0.65 });
+      g.ellipse(420, 900, 140, 80).fill({ color: 0x22c55e, alpha: 0.75 });
+      g.ellipse(690, 960, 110, 65).fill({ color: 0x22c55e, alpha: 0.7 });
+      // Khung khoang tàu vũ trụ
+      g.rect(0, 0, 110, 1320).fill({ color: 0x1e293b }).stroke({ width: 5, color: 0x475569 });
+      g.rect(970, 0, 110, 1320).fill({ color: 0x1e293b }).stroke({ width: 5, color: 0x475569 });
+      g.rect(0, 1320, 1080, 600).fill({ color: 0x0f172a });
+      break;
+    }
+
+    case 'ancient-library': {
+      // Thư viện cổ điển: kệ sách gỗ nhiều tầng, đèn chụp xanh & sàn gỗ ấm
+      g.rect(0, 0, 1080, 1320).fill({ color: 0x451a03 });
+      for (let sy = 260; sy <= 1080; sy += 160) {
+        g.rect(80, sy, 920, 18).fill({ color: 0x78350f }).stroke({ width: 3, color: OUTLINE });
+        for (let bx = 100; bx < 950; bx += 42) {
+          const bh = 95 + ((bx * 17 + sy) % 36);
+          const col = (bx + sy) % 3 === 0 ? 0x991b1b : (bx + sy) % 3 === 1 ? 0x1e3a8a : 0x166534;
+          g.rect(bx, sy - bh, 32, bh).fill({ color: col }).stroke({ width: 2, color: OUTLINE });
+        }
+      }
+      g.circle(540, 1210, 90).fill({ color: 0xfde047, alpha: 0.25 });
+      g.poly([490, 1220, 540, 1170, 590, 1220]).fill({ color: 0x10b981 }).stroke({ width: 4, color: OUTLINE });
+      g.rect(0, 1320, 1080, 600).fill({ color: 0x5c3a21 });
+      break;
+    }
   }
 
   container.addChild(g);

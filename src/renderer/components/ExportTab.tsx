@@ -145,7 +145,7 @@ export function ExportTab({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-semibold text-[#F1F5F9]">Cấu hình xuất video</h2>
             <span className="text-xs font-mono text-[#94A3B8]">
-              {capabilities?.ffmpegAvailable ? 'FFmpeg sẵn sàng' : 'Chế độ trình duyệt'}
+              {capabilities?.ffmpegAvailable ? 'Sẵn sàng xuất MP4' : 'Chế độ trình duyệt'}
             </span>
           </div>
 

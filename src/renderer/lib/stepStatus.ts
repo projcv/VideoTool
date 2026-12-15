@@ -94,7 +94,7 @@ export function computeAllStepStatuses(input: StepStatusInput): Record<TabId, St
       studioState = 'attention';
       studioReason =
         ttsProblem > 0
-          ? 'Chưa kết nối giọng đọc cục bộ hoặc khóa Gemini dự phòng.'
+          ? 'Chưa kết nối giọng đọc cục bộ hoặc dịch vụ giọng đọc dự phòng.'
           : `Có ${styleWarnings.length} cảnh báo cần lưu ý trong cấu hình Phong cách.`;
     } else {
       studioState = 'done';
@@ -176,7 +176,7 @@ export function computeAllStepStatuses(input: StepStatusInput): Record<TabId, St
       exportState = 'attention';
       if (missingWav > 0) exportReason = `Còn thiếu ${missingWav} câu giọng đọc WAV trước khi xuất.`;
       else if (shortDuration > 0) exportReason = 'Thời lượng video hiện dưới 60 giây.';
-      else if (missingFfmpeg > 0) exportReason = 'Chưa có FFmpeg — có thể xuất tạm định dạng WebM.';
+      else if (missingFfmpeg > 0) exportReason = 'Chưa có trình đóng gói MP4 cục bộ — có thể xuất tạm định dạng WebM.';
       else exportReason = `Còn ${unverifiedClaims} thông tin số liệu chưa xác minh.`;
     }
   }

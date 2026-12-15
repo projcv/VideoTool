@@ -199,7 +199,7 @@ export function ProjectTab({
           </div>
 
           <div>
-            <label className="block text-xs text-[#94A3B8] mb-1.5">URL dịch vụ VieNeu-TTS FastAPI</label>
+            <label className="block text-xs text-[#94A3B8] mb-1.5">URL dịch vụ giọng đọc cục bộ</label>
             <input
               value={project.settings.ttsBaseUrl}
               onChange={(e) =>
@@ -226,7 +226,7 @@ export function ProjectTab({
                 }
                 className="w-full h-9 px-2.5 bg-[#0F131C] border border-[#2B354B] rounded text-[#F1F5F9]"
               >
-                <option value="auto">Tự động nhận diện giọng Nam (VieNeu / Puck)</option>
+                <option value="auto">Tự động nhận diện giọng Nam (Cục bộ / Dự phòng)</option>
                 {allVoices.map((v) => (
                   <option key={`m-${v.source}-${v.id}`} value={v.id}>
                     {v.label}
@@ -246,7 +246,7 @@ export function ProjectTab({
                 }
                 className="w-full h-9 px-2.5 bg-[#0F131C] border border-[#2B354B] rounded text-[#F1F5F9]"
               >
-                <option value="auto">Tự động nhận diện giọng Nữ (VieNeu / Kore)</option>
+                <option value="auto">Tự động nhận diện giọng Nữ (Cục bộ / Dự phòng)</option>
                 {allVoices.map((v) => (
                   <option key={`f-${v.source}-${v.id}`} value={v.id}>
                     {v.label}
@@ -258,7 +258,7 @@ export function ProjectTab({
 
           <div className="space-y-2.5 text-xs pt-1">
             <label className="flex items-center justify-between gap-3 cursor-pointer">
-              <span className="text-[#CBD5E1] leading-snug">Ưu tiên gọi VieNeu-TTS local</span>
+              <span className="text-[#CBD5E1] leading-snug">Ưu tiên gọi giọng đọc cục bộ</span>
               <input
                 type="checkbox"
                 checked={project.settings.ttsPreferLocal}
@@ -272,7 +272,7 @@ export function ProjectTab({
               />
             </label>
             <label className="flex items-center justify-between gap-3 cursor-pointer">
-              <span className="text-[#CBD5E1] leading-snug">Tự động dự phòng Gemini TTS khi local tắt</span>
+              <span className="text-[#CBD5E1] leading-snug">Tự động dùng giọng đọc dự phòng khi cục bộ tắt</span>
               <input
                 type="checkbox"
                 checked={project.settings.ttsFallbackGemini}
@@ -308,7 +308,7 @@ export function ProjectTab({
             <div className="flex items-center justify-between gap-3">
               <span className="text-[#94A3B8] shrink-0">Bộ mã hóa video</span>
               <span className="text-[#CBD5E1] font-mono text-[11px] text-right">
-                {capabilities?.ffmpegAvailable ? 'FFmpeg Pipe (MP4)' : 'Trình duyệt (WebM)'}
+                {capabilities?.ffmpegAvailable ? 'Đóng gói trực tiếp (MP4)' : 'Trình duyệt (WebM)'}
               </span>
             </div>
           </div>

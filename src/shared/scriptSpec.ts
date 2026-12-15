@@ -7,6 +7,7 @@ import {
   BOTTOM_STYLE_LABELS,
   CAMERA_ANGLE_LABELS,
   CAMERA_LABELS,
+  CHARACTER_INTERACTION_LABELS,
   CHARACTER_MOTION_LABELS,
   CHARACTER_STYLE_LABELS,
   CUSTOM_BG_STYLE_LABELS,
@@ -558,11 +559,11 @@ Mỗi nhân vật chỉ cần viết gọn các trường quan trọng ngay ở 
 | :--- | :---: | :--- |
 | \`id\` | Có | Chữ thường \`kebab-case\` (vd: \`chu-bay\`, \`ong-noi\`, \`be-bo\`, \`chi-linh\`). |
 | \`name\` | Có | Tên hiển thị tiếng Việt (1–60 ký tự). |
-| \`gender\` | Khuyến nghị | \`"male"\` (Nam) hoặc \`"female"\` (Nữ) — **dùng để tự gắn giọng VieNeu-TTS / Gemini TTS đúng giới tính**. |
+| \`gender\` | Khuyến nghị | \`"male"\` (Nam) hoặc \`"female"\` (Nữ) — **dùng để tự gắn giọng đọc đúng giới tính**. |
 | \`ageGroup\` | Tùy chọn | 1 trong **5 lứa tuổi** bên dưới (tự đổi vóc dáng, tỷ lệ đầu trẻ em, nếp nhăn trung niên/cao tuổi & màu tóc bạc). |
 | \`rigStyle\` | Tùy chọn | 1 trong **${Object.keys(CHARACTER_STYLE_LABELS).length} phong cách hoạt hình** bên dưới (\`"classic"\`, \`"stick-sticker"\`, \`"chibi"\`, \`"flat-minimal"\`) để đổi diện mạo nhân vật theo từng chủ đề video. |
 | \`stickerOutline\` | Tùy chọn | \`true\` / \`false\` — bật viền trắng cắt Sticker dày quanh nhân vật (tự bật mặc định với \`"stick-sticker"\`). |
-| \`voiceId\` | Tùy chọn | Để \`"auto"\` (mặc định) để tự động khớp giọng Nam/Nữ, hoặc điền đúng tên giọng cụ thể của VieNeu-TTS local. |
+| \`voiceId\` | Tùy chọn | Để \`"auto"\` (mặc định) để tự động khớp giọng Nam/Nữ, hoặc điền đúng mã giọng đọc cục bộ mong muốn. |
 | \`hairStyle\` | Tùy chọn | 1 trong **${Object.keys(HAIR_STYLE_LABELS).length} kiểu tóc** bên dưới (cũng nhận trong \`parts.hairStyle\`). |
 | \`facialHair\` | Tùy chọn | 1 trong **${Object.keys(FACIAL_HAIR_LABELS).length} kiểu râu ria** bên dưới (cũng nhận trong \`parts.facialHair\`). |
 | \`accessory\` | Tùy chọn | 1 trong **${Object.keys(ACCESSORY_LABELS).length} phụ kiện** bên dưới — gồm **nón lá, khăn quàng đỏ, mũ lông lính gác, vương miện, kính bảo hộ...** (cũng nhận trong \`parts.accessory\`). |
@@ -668,6 +669,13 @@ ${formatEnumTable(CUSTOM_PART_MOTION_LABELS)}
 | :--- | :--- |
 ${formatEnumTable(CHARACTER_MOTION_LABELS)}
 - Khi dùng \`"move-to"\` hoặc \`"run-to"\`: truyền thêm \`toSlot\` hoặc \`toX\`, \`toY\`, kèm \`startAtMs\`, \`durationMs\`. Nhân vật tự chạy/bước chân và quay mặt theo hướng di chuyển.
+- **Tương tác trực tiếp với bối cảnh & vật thể (\`interaction\`, \`heldPropId\`, \`heldHand\`)**:
+  - \`interaction\`: chọn 1 trong **${Object.keys(CHARACTER_INTERACTION_LABELS).length} kịch bản tương tác** (vd \`"skip-stone"\` tự động cầm đá, lấy đà, ném lia xuống mặt hồ tạo nhiều lần nảy + sóng gợn nước; \`"fish-cast"\` vung cần câu + phao nổi; \`"pick-up-prop"\` cúi nhặt vật thể; \`"drink-sip"\` nhấp trà/cà phê; \`"read-book"\` mở sách đọc):
+| Mã \`interaction\` | Hiệu ứng tương tác |
+| :--- | :--- |
+${formatEnumTable(CHARACTER_INTERACTION_LABELS)}
+  - \`heldPropId\` *(tùy chọn)*: mã vật thể cầm trên tay (mặc định tự chọn phù hợp theo \`interaction\`, vd \`"skipping-stone"\`, \`"fishing-rod"\`, \`"open-book"\`, \`"coffee-cup"\`).
+  - \`heldHand\` (\`"right"\` | \`"left"\`), \`interactionAtMs\` (ms bắt đầu), \`interactionTargetX\`, \`interactionTargetY\` (tọa độ đích tùy chọn).
 
 ### 5.2. Tư thế (\`pose\`), Cảm xúc (\`emotion\`), Máy quay (\`camera\`), Chuyển cảnh (\`transition\`)
 - **\`pose\`**: ${formatEnumInline(POSE_LABELS)}
@@ -686,7 +694,7 @@ Mỗi phần tử trong \`props[]\` hỗ trợ đầy đủ:
 - \`glow\` *(tùy chọn)*: \`true\` để tạo hào quang năng lượng phát sáng nhịp nhàng quanh đạo cụ (rất hợp bình Leyden, tia sét, máy phát điện, bóng đèn); kết hợp \`glowColor\` (\`#RRGGBB\`).
 - \`stickerOutline\` *(tùy chọn)*: \`true\` để bọc viền trắng cắt Sticker sắc nét quanh đạo cụ (đồng bộ phong cách nhân vật Stick-Sticker).
 - **Tùy chỉnh chuyển động nâng cao**:
-  - \`motion\`: chọn 1 trong **13 chế độ chuyển động**:
+  - \`motion\`: chọn 1 trong **${Object.keys(PROP_MOTION_LABELS).length} chế độ chuyển động**:
 | Mã \`motion\` | Hiệu ứng chuyển động |
 | :--- | :--- |
 ${formatEnumTable(PROP_MOTION_LABELS)}
@@ -694,7 +702,8 @@ ${formatEnumTable(PROP_MOTION_LABELS)}
   - \`selfSpin\` (\`true/false\`): vừa bay/quay quỹ đạo vừa **tự xoay quanh trục**!
   - \`loop\` (\`true/false\`): lặp lại liên tục hành trình \`run\`, \`fly\`, \`move-to\`, \`arc-jump\` suốt cảnh.
   - Khi dùng \`"orbit"\` (quay quỹ đạo): truyền \`orbitCenterX\`, \`orbitCenterY\`, \`orbitRadiusX\`, \`orbitRadiusY\`, \`orbitStartDeg\`.
-  - Khi dùng \`"run"\`, \`"fly"\`, \`"move-to"\`, \`"arc-jump"\`: truyền \`toX\`, \`toY\`, \`startAtMs\`, \`durationMs\`, và \`arcHeight\` (độ cao vòng cung nhảy).
+  - Khi dùng \`"run"\`, \`"fly"\`, \`"move-to"\`, \`"arc-jump"\`, \`"skip-water"\`, \`"throw-arc"\`: truyền \`toX\`, \`toY\`, \`startAtMs\`, \`durationMs\`, \`arcHeight\` (độ cao vòng cung) và \`bounceCount\` (\`1..8\`, số lần nảy mặt nước với \`"skip-water"\`).
+  - **Gắn đạo cụ trực tiếp vào tay nhân vật**: truyền \`attachedCharacterId\` (mã nhân vật trong cảnh), \`attachedHand\` (\`"right"\` | \`"left"\`) và tùy chọn \`releaseAtMs\` (thời điểm thả vật thể bay tiếp theo \`motion\`).
 
 ### 5.4. Danh sách ${PROP_MANIFEST.length} Vật thể, Động vật, Hành tinh & Phương tiện dựng sẵn (\`propId\`)
 | Mã \`propId\` | Mô tả |
@@ -873,9 +882,11 @@ ${existingCharacters}
 
 [5. CHUYỂN ĐỘNG NÂNG CAO & ĐỒ HỌA]
 - Chuyển động vật thể/động vật/hành tinh (props[].motion): ${formatEnumInline(PROP_MOTION_LABELS)}
-  (Tham số nâng cao: speed, selfSpin, loop, facing, rotationDeg, glow, glowColor, stickerOutline, toX, toY, orbitCenterX, orbitCenterY, orbitRadiusX, orbitRadiusY, orbitStartDeg, arcHeight, startAtMs, durationMs)
+  (Tham số nâng cao: speed, selfSpin, loop, facing, rotationDeg, glow, glowColor, stickerOutline, toX, toY, orbitCenterX, orbitCenterY, orbitRadiusX, orbitRadiusY, orbitStartDeg, arcHeight, bounceCount, attachedCharacterId, attachedHand, releaseAtMs, startAtMs, durationMs)
 - Chuyển động nhân vật (characters[].motion): ${formatEnumInline(CHARACTER_MOTION_LABELS)}
   (Tham số: x, y, scale, speed, toSlot, toX, toY, startAtMs, durationMs)
+- Tương tác nhân vật với bối cảnh & vật thể (characters[].interaction): ${formatEnumInline(CHARACTER_INTERACTION_LABELS)}
+  (Tham số: heldPropId, heldHand, interactionAtMs, interactionTargetX, interactionTargetY)
 - Tư thế (pose): ${formatEnumInline(POSE_LABELS)}
 - Cảm xúc (emotion): ${formatEnumInline(EMOTION_LABELS)}
 - Máy quay (camera): ${formatEnumInline(CAMERA_LABELS)}

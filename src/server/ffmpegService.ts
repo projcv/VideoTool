@@ -355,12 +355,12 @@ function getMaxLifetimeMs(override?: number): number {
 function formatChildError(err: Error): string {
   const code = (err as NodeJS.ErrnoException).code;
   if (code === 'ENOENT') {
-    return 'Không tìm thấy chương trình FFmpeg trên hệ thống. Hãy cài đặt FFmpeg hoặc cấu hình biến FFMPEG_PATH.';
+    return 'Không tìm thấy bộ mã hóa MP4 trên hệ thống. Hãy kiểm tra cài đặt hoặc đường dẫn môi trường.';
   }
   if (code === 'EPIPE') {
-    return 'FFmpeg đã đóng đường ống nhập dữ liệu đột ngột (EPIPE).';
+    return 'Bộ mã hóa MP4 đã đóng đường ống nhập dữ liệu đột ngột (EPIPE).';
   }
-  return `Lỗi tiến trình FFmpeg: ${err.message}`;
+  return `Lỗi tiến trình mã hóa MP4: ${err.message}`;
 }
 
 function clearSessionTimers(session: ActiveExportSession): void {
@@ -380,7 +380,7 @@ function resetSessionIdleTimer(session: ActiveExportSession): void {
   }
   session.idleTimer = setTimeout(() => {
     if (session.state === 'running' || session.state === 'starting') {
-      session.errorMessage = 'Phiên xuất FFmpeg quá thời gian chờ khung hình mới (idle timeout).';
+      session.errorMessage = 'Phiên xuất MP4 quá thời gian chờ khung hình mới (idle timeout).';
       cleanupExportSession(session, 'canceled', { removeTempFile: true, killProcess: true });
     }
   }, session.idleTimeoutMs);
@@ -569,7 +569,7 @@ export async function initFfmpegExportSession(params: {
       if (session.state === 'starting' || session.state === 'running') {
         if (!session.errorMessage) {
           const tail = session.stderrLines.slice(-4).join(' ');
-          session.errorMessage = `FFmpeg đã dừng sớm (mã ${code ?? signal ?? 'không rõ'})${tail ? `: ${tail}` : ''}`;
+          session.errorMessage = `Bộ mã hóa MP4 đã dừng sớm (mã ${code ?? signal ?? 'không rõ'})${tail ? `: ${tail}` : ''}`;
         }
         cleanupExportSession(session, 'failed', { removeTempFile: true, killProcess: false });
       }
@@ -581,16 +581,16 @@ export async function initFfmpegExportSession(params: {
     resetSessionIdleTimer(session);
     session.lifetimeTimer = setTimeout(() => {
       if (session.state === 'running' || session.state === 'starting') {
-        session.errorMessage = 'Phiên xuất FFmpeg vượt quá thời gian tối đa cho phép.';
+        session.errorMessage = 'Phiên xuất MP4 vượt quá thời gian tối đa cho phép.';
         cleanupExportSession(session, 'canceled', { removeTempFile: true, killProcess: true });
       }
     }, maxLifetimeMs);
     session.lifetimeTimer.unref?.();
 
-    // Đợi một tick để phát hiện sớm lỗi spawn đồng bộ như ENOENT (thiếu FFmpeg)
+    // Đợi một tick để phát hiện sớm lỗi spawn đồng bộ như ENOENT
     await new Promise<void>((resolve) => setImmediate(resolve));
     if ((session.state as SessionState) === 'failed') {
-      throw new Error(session.errorMessage ?? 'Không thể khởi chạy tiến trình FFmpeg.');
+      throw new Error(session.errorMessage ?? 'Không thể khởi chạy tiến trình mã hóa MP4.');
     }
 
     return { jobId, fileName: `${baseName}.mp4`, encoderUsed: codec };
@@ -610,7 +610,7 @@ async function waitForStdinDrainOrAbort(session: ActiveExportSession): Promise<v
     throw new Error(session.errorMessage ?? 'Phiên xuất video đã dừng hoặc bị hủy.');
   }
   if (session.closed || session.process.stdin.destroyed || session.process.stdin.writableEnded) {
-    throw new Error(session.errorMessage ?? 'Đường ống FFmpeg đã đóng trước khi hoàn tất.');
+    throw new Error(session.errorMessage ?? 'Đường ống mã hóa MP4 đã đóng trước khi hoàn tất.');
   }
 
   await new Promise<void>((resolve, reject) => {
@@ -642,7 +642,7 @@ async function waitForStdinDrainOrAbort(session: ActiveExportSession): Promise<v
       reject(
         new Error(
           session.errorMessage ??
-            `FFmpeg đã thoát đột ngột (mã ${code ?? 'không rõ'})${tail ? `: ${tail}` : ''}`,
+            `Bộ mã hóa MP4 đã thoát đột ngột (mã ${code ?? 'không rõ'})${tail ? `: ${tail}` : ''}`,
         ),
       );
     };
@@ -670,7 +670,7 @@ async function writeRgbaChunkToSession(session: ActiveExportSession, chunk: Buff
     throw new Error(session.errorMessage ?? 'Phiên xuất video không còn hoạt động.');
   }
   if (session.closed || session.process.stdin.destroyed || session.process.stdin.writableEnded) {
-    throw new Error(session.errorMessage ?? 'Đường ống FFmpeg đã đóng.');
+    throw new Error(session.errorMessage ?? 'Đường ống mã hóa MP4 đã đóng.');
   }
 
   const canContinue = session.process.stdin.write(chunk);
@@ -922,7 +922,7 @@ export async function finishFfmpegExportSession(params: {
 }> {
   const session = assertSessionOwnership(sessions.get(params.jobId), params.project.id);
   if (session.state !== 'running') {
-    throw new Error(session.errorMessage ?? 'Phiên xuất FFmpeg không còn ở trạng thái nhận khung hình.');
+    throw new Error(session.errorMessage ?? 'Phiên xuất MP4 không còn ở trạng thái nhận khung hình.');
   }
 
   session.state = 'finalizing';
@@ -940,7 +940,7 @@ export async function finishFfmpegExportSession(params: {
     if (exitCode !== 0) {
       const tail = session.stderrLines.slice(-4).join(' ');
       throw new Error(
-        `FFmpeg mã hóa khung hình thất bại (mã ${exitCode ?? exitSignal ?? 'không rõ'})${tail ? `: ${tail}` : ''}`,
+        `Mã hóa khung hình MP4 thất bại (mã ${exitCode ?? exitSignal ?? 'không rõ'})${tail ? `: ${tail}` : ''}`,
       );
     }
 

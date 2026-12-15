@@ -30,6 +30,12 @@ export const PoseSchema = z.enum([
   'walk-2',
   'sit',
   'think',
+  'hold',
+  'throw-windup',
+  'throw',
+  'crouch-pickup',
+  'wave',
+  'cheer',
 ]);
 
 export const MouthShapeSchema = z.enum(['closed', 'small', 'medium', 'wide', 'round']);
@@ -350,6 +356,19 @@ export const LineSchema = z.object({
   pose: PoseSchema.optional(),
 });
 
+export const CharacterInteractionSchema = z.enum([
+  'none',
+  'skip-stone',
+  'throw-prop',
+  'pick-up-prop',
+  'drink-sip',
+  'read-book',
+  'wave-greet',
+  'fish-cast',
+]);
+
+export type CharacterInteraction = z.infer<typeof CharacterInteractionSchema>;
+
 export const ShotCharacterPlacementSchema = z.object({
   characterId: KebabIdSchema,
   slot: CharacterSlotSchema.default('center'),
@@ -367,6 +386,12 @@ export const ShotCharacterPlacementSchema = z.object({
   startAtMs: z.number().int().min(0).max(60000).default(0),
   durationMs: z.number().int().min(200).max(30000).optional(),
   standAt: StandAtSchema.optional(),
+  heldPropId: KebabIdSchema.optional(),
+  heldHand: z.enum(['right', 'left']).optional(),
+  interaction: CharacterInteractionSchema.optional(),
+  interactionAtMs: z.number().int().min(0).max(60000).optional(),
+  interactionTargetX: z.number().min(40).max(1040).optional(),
+  interactionTargetY: z.number().min(400).max(1850).optional(),
 });
 
 export const PropMotionSchema = z.enum([
@@ -378,6 +403,8 @@ export const PropMotionSchema = z.enum([
   'run',
   'fly',
   'arc-jump',
+  'skip-water',
+  'throw-arc',
   'swing',
   'shake',
   'bounce',
@@ -496,6 +523,10 @@ export const ShotPropPlacementSchema = z.object({
   glow: z.boolean().optional(),
   glowColor: z.string().regex(HEX_COLOR_REGEX).optional(),
   stickerOutline: z.boolean().optional(),
+  attachedCharacterId: KebabIdSchema.optional(),
+  attachedHand: z.enum(['right', 'left']).optional(),
+  releaseAtMs: z.number().int().min(0).max(60000).optional(),
+  bounceCount: z.number().int().min(1).max(8).optional(),
 });
 
 export const ExplainerTypeSchema = z.enum(['counter', 'bar-chart', 'flow-steps', 'compare']);

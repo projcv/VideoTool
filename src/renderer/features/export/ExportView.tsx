@@ -269,8 +269,8 @@ export function ExportView({
         id: 'ffmpeg',
         label:
           project.settings.exportEngine === 'remotion-renderer'
-            ? 'Động cơ Remotion Renderer (React/SVG + 3D)'
-            : 'Trình mã hóa FFmpeg cục bộ',
+            ? 'Trình kết xuất chất lượng cao (Đồ họa + 3D)'
+            : 'Trình mã hóa MP4 cục bộ',
         status:
           project.settings.exportEngine === 'remotion-renderer'
             ? capabilities?.remotionAvailable
@@ -282,21 +282,21 @@ export function ExportView({
         actual:
           project.settings.exportEngine === 'remotion-renderer'
             ? capabilities?.remotionBrowserPath
-              ? 'Sẵn sàng (Chrome/Edge cục bộ)'
-              : 'Sẵn sàng (tự tải Headless Shell)'
+              ? 'Sẵn sàng (trình duyệt cục bộ)'
+              : 'Sẵn sàng (chế độ tự động)'
             : ffmpegOk
-              ? `Sẵn sàng (${capabilities?.ffmpegVersion ?? 'ok'})`
+              ? 'Sẵn sàng'
               : 'Chưa phát hiện',
         expected:
           project.settings.exportEngine === 'remotion-renderer'
-            ? 'MP4 H.264 · React/SVG + 3D · 48kHz'
+            ? 'MP4 H.264 · Chất lượng cao · 48kHz'
             : 'MP4 H.264 + AAC 48kHz',
         explanation:
           project.settings.exportEngine === 'remotion-renderer'
-            ? 'Kết xuất chuẩn Remotion (concurrency=1 an toàn cho GTX 1650 4GB VRAM) rồi trộn âm 48kHz -14 LUFS.'
+            ? 'Kết xuất chất lượng cao (tối ưu cho GPU 4GB VRAM) rồi trộn âm thanh 48kHz chuẩn -14 LUFS.'
             : ffmpegOk
               ? 'Video sẽ được đóng gói chuẩn MP4 H.264 với âm lượng -14 LUFS.'
-              : 'Không có FFmpeg; hệ thống sẽ tự động xuất định dạng WebM ngay trên trình duyệt.',
+              : 'Chưa có trình đóng gói MP4 cục bộ; hệ thống sẽ tự động xuất định dạng WebM ngay trên trình duyệt.',
       },
       {
         id: 'overflow',
@@ -517,20 +517,20 @@ export function ExportView({
                 }
               >
                 {project.settings.exportEngine === 'remotion-renderer'
-                  ? 'MP4 (Remotion)'
+                  ? 'MP4 (Chất lượng cao)'
                   : capabilities?.ffmpegAvailable
-                    ? 'MP4 (FFmpeg)'
+                    ? 'MP4 (Trực tiếp)'
                     : 'WebM (Trình duyệt)'}
               </StatusPill>
             }
           >
             <div className="space-y-4">
               <FormField
-                label="Động cơ xuất video"
+                label="Chế độ kết xuất video"
                 hint={
                   project.settings.exportEngine === 'remotion-renderer'
-                    ? 'Remotion xuất sắc nét lớp phụ đề, thẻ giải thích SVG & chuyển cảnh lò xo (chạy 1 luồng an toàn cho GPU 4GB VRAM). Có thể mở giao diện timeline bằng lệnh npm run remotion:studio.'
-                    : 'FFmpeg Trực tiếp xuất nhanh nhất và nhẹ VRAM trên GTX 1650 (4GB).'
+                    ? 'Chế độ chất lượng cao giúp lớp phụ đề, thẻ giải thích và chuyển cảnh sắc nét (tối ưu an toàn cho GPU 4GB VRAM).'
+                    : 'Chế độ xuất MP4 trực tiếp nhanh nhất và tiết kiệm bộ nhớ đồ họa.'
                 }
               >
                 {({ id, describedBy }) => (
@@ -548,8 +548,8 @@ export function ExportView({
                       }))
                     }
                     options={[
-                      { value: 'ffmpeg-direct', label: 'FFmpeg Trực tiếp (Nhanh · Nhẹ VRAM 4GB)' },
-                      { value: 'remotion-renderer', label: 'Remotion Renderer (MP4 · React/SVG + 3D)' },
+                      { value: 'ffmpeg-direct', label: 'Xuất MP4 trực tiếp (Nhanh · Nhẹ VRAM)' },
+                      { value: 'remotion-renderer', label: 'Kết xuất chất lượng cao (MP4 · 2.5D/3D)' },
                     ]}
                   />
                 )}
@@ -866,7 +866,7 @@ export function ExportView({
                     </span>
                     <StatusPill tone="success">
                       {exportResult.mode === 'remotion-mp4'
-                        ? 'MP4 Remotion'
+                        ? 'MP4 Chất lượng cao'
                         : exportResult.mode === 'ffmpeg-mp4'
                           ? 'MP4 H.264'
                           : 'WebM'}
@@ -1093,7 +1093,7 @@ export function ExportView({
 
       {/* Hàng 3: Kiểm chứng kỹ thuật chuyên sâu (thu gọn mặc định) */}
       <Accordion
-        title="Kiểm chứng kỹ thuật (RGBA Tất định · Golden Frames WebGL · Benchmark 6 Look)"
+        title="Kiểm chứng kỹ thuật (RGBA Tất định · Khung hình chuẩn · Benchmark 6 Look)"
         subtitle="Công cụ chuyên sâu để kiểm tra độ ổn định pixel và ngân sách hiệu năng GPU 4GB VRAM"
       >
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1118,11 +1118,11 @@ export function ExportView({
             )}
           </div>
 
-          {/* 2. Golden Frames WebGL */}
+          {/* 2. Khung hình chuẩn */}
           <div className="p-3.5 rounded-[var(--radius-md)] bg-surface-subtle border border-border space-y-3">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-text">
               <ShieldCheck className="w-4 h-4 text-primary" />
-              <span>Golden Frames WebGL (Classic)</span>
+              <span>Khung hình chuẩn (Classic)</span>
             </div>
             <p className="text-xs text-text-muted leading-relaxed">
               So sánh sai số pixel Look classic với mốc chuẩn lưu trong trình duyệt để chống hồi quy đồ họa.

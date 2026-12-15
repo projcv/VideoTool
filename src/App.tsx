@@ -62,9 +62,9 @@ const LAST_TAB_KEY = 'cartoon_studio_last_tab_v1';
 function createInitialStages(): StepperItem[] {
   return [
     { id: 'validate', label: 'Kiểm tra', detail: 'Kịch bản & nhân vật', status: 'pending' },
-    { id: 'tts', label: 'Giọng đọc', detail: 'VieNeu / Dự phòng', status: 'pending' },
+    { id: 'tts', label: 'Giọng đọc', detail: 'Cục bộ / Dự phòng', status: 'pending' },
     { id: 'timeline', label: 'Timeline', detail: 'Khớp khẩu hình WAV', status: 'pending' },
-    { id: 'render', label: 'Kết xuất', detail: 'PixiJS v8 + 48kHz', status: 'pending' },
+    { id: 'render', label: 'Kết xuất', detail: 'Đồ họa 2D/3D + 48kHz', status: 'pending' },
     { id: 'qa', label: 'Kiểm thử QA', detail: 'Chuẩn dọc 9:16', status: 'pending' },
   ];
 }
@@ -455,7 +455,7 @@ export default function App() {
       await saveProjectNow({ ...savedFirst, audioMap: res.audioMap }, true);
       notify(
         'success',
-        `Hoàn tất tạo giọng đọc (${res.cacheHits} câu dùng cache${res.fallbackCount > 0 ? `, ${res.fallbackCount} câu dùng Gemini dự phòng` : ''}).`,
+        `Hoàn tất tạo giọng đọc (${res.cacheHits} câu dùng cache${res.fallbackCount > 0 ? `, ${res.fallbackCount} câu dùng giọng dự phòng trực tuyến` : ''}).`,
       );
     } catch (err) {
       notify('error', mapRuntimeErrorToFriendly(err, 'tạo giọng đọc hàng loạt').message);

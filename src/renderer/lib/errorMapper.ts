@@ -214,7 +214,7 @@ export function mapRuntimeErrorToFriendly(error: unknown, contextAction = 'thự
       severity: 'error',
       locationLabel: 'Giọng đọc cục bộ',
       message:
-        'Không thể tạo giọng đọc vì máy chủ VieNeu-TTS cục bộ chưa chạy hoặc sai địa chỉ. Hãy chạy start-tts.bat hoặc bật chế độ dự phòng Gemini trong mục Giọng đọc.',
+        'Không thể tạo giọng đọc vì máy chủ giọng đọc cục bộ chưa chạy hoặc sai địa chỉ. Hãy chạy start-tts.bat hoặc bật chế độ giọng đọc dự phòng trong mục Giọng đọc.',
       raw,
       jumpTo: { tab: 'studio', section: 'tts', actionLabel: 'Mở Giọng đọc' },
     };
@@ -224,9 +224,9 @@ export function mapRuntimeErrorToFriendly(error: unknown, contextAction = 'thự
     return {
       id: 'runtime-ffmpeg',
       severity: 'error',
-      locationLabel: 'Xuất video FFmpeg',
+      locationLabel: 'Trình xuất video MP4',
       message:
-        'Không thể đóng gói file MP4 vì máy chưa có FFmpeg hoặc đường dẫn FFMPEG_PATH chưa đúng. Hãy cài FFmpeg hoặc chuyển sang xuất WebM trên trình duyệt.',
+        'Không thể đóng gói file MP4 vì máy chưa cấu hình bộ mã hóa MP4 cục bộ. Hãy kiểm tra cài đặt hệ thống hoặc chuyển sang xuất WebM trên trình duyệt.',
       raw,
       jumpTo: { tab: 'export', section: 'ffmpeg', actionLabel: 'Mở Xuất video' },
     };

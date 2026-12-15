@@ -591,16 +591,16 @@ export function PreviewView({
       <div className="p-3.5 rounded-[var(--radius-md)] bg-surface border border-border space-y-3">
         <div className="text-xs font-semibold text-text">Hiển thị & Gỡ lỗi</div>
 
-        <FormField label="Động cơ xem trước">
+        <FormField label="Chế độ xem trước">
           <SegmentedControl<'remotion' | 'pixi'>
-            ariaLabel="Chọn động cơ xem trước"
+            ariaLabel="Chọn chế độ xem trước"
             size="sm"
             fullWidth
             value={previewEngine}
             onChange={setPreviewEngine}
             options={[
-              { value: 'remotion', label: 'Remotion (React/SVG)' },
-              { value: 'pixi', label: 'Pixi trực tiếp' },
+              { value: 'remotion', label: 'Đầy đủ (Chất lượng cao)' },
+              { value: 'pixi', label: 'Nhanh (Trực tiếp)' },
             ]}
           />
         </FormField>

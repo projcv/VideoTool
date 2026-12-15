@@ -119,7 +119,7 @@ export function SceneGalleryDialog({
       })
       .catch((err) => {
         if (!alive) return;
-        setRenderError(err instanceof Error ? err.message : 'Không thể khởi tạo bộ kết xuất WebGL.');
+        setRenderError(err instanceof Error ? err.message : 'Không thể khởi tạo bộ kết xuất đồ họa sân khấu.');
       });
     return () => {
       alive = false;

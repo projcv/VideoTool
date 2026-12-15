@@ -236,7 +236,7 @@ export function startRemotionExportJob(params: {
     jobId,
     projectId: params.project.id,
     status: 'bundling',
-    stageLabel: 'Đang đóng gói dự án Remotion (React/SVG + PixiJS + 3D)...',
+    stageLabel: 'Đang chuẩn bị gói kết xuất chất lượng cao (2.5D/3D)...',
     renderedFrames: 0,
     totalFrames,
     percent: 2,
@@ -281,7 +281,7 @@ export function cancelRemotionExportJob(jobId: string, projectId?: string): bool
   }
   job.canceled = true;
   job.status = 'canceled';
-  job.stageLabel = 'Người dùng đã hủy xuất video Remotion.';
+  job.stageLabel = 'Người dùng đã hủy xuất video.';
   try {
     job.cancelFn?.();
   } catch {
@@ -317,7 +317,7 @@ async function runRemotionJobInBackground(
     const serveUrl = await getOrCreateRemotionBundle((bundlePct) => {
       if (job.canceled) return;
       job.percent = Math.min(12, Math.max(2, Math.round(2 + bundlePct * 0.1)));
-      job.stageLabel = `Đang đóng gói Remotion bundle (${bundlePct}%)...`;
+      job.stageLabel = `Đang chuẩn bị gói kết xuất (${bundlePct}%)...`;
     });
 
     if (job.canceled) return;
@@ -402,7 +402,7 @@ async function runRemotionJobInBackground(
       gl: 'angle' as const,
     };
 
-    job.stageLabel = 'Đang khởi chạy trình duyệt headless Remotion...';
+    job.stageLabel = 'Đang khởi chạy bộ kết xuất chất lượng cao...';
     job.percent = 14;
 
     const composition = await selectComposition({
@@ -417,7 +417,7 @@ async function runRemotionJobInBackground(
 
     const renderStartedAt = Date.now();
     job.status = 'rendering';
-    job.stageLabel = `Remotion đang kết xuất ${params.width}×${params.height} @ ${params.fps}fps...`;
+    job.stageLabel = `Đang kết xuất chất lượng cao ${params.width}×${params.height} @ ${params.fps}fps...`;
 
     await renderMedia({
       composition: {
@@ -446,7 +446,7 @@ async function runRemotionJobInBackground(
         job.fpsSpeed = Number(fpsSpeed.toFixed(1));
         job.etaSec = fpsSpeed > 0.05 ? Math.ceil(remainFrames / fpsSpeed) : 0;
         job.percent = Math.min(86, Math.round(14 + progress * 72));
-        job.stageLabel = `Remotion đang kết xuất khung hình (${renderedFrames}/${job.totalFrames})`;
+        job.stageLabel = `Đang kết xuất khung hình chất lượng cao (${renderedFrames}/${job.totalFrames})`;
       },
     });
 
@@ -476,18 +476,18 @@ async function runRemotionJobInBackground(
     job.renderedFrames = job.totalFrames;
     job.percent = 100;
     job.etaSec = 0;
-    job.stageLabel = 'Hoàn tất xuất MP4 bằng Remotion Renderer và kiểm tra QA.';
+    job.stageLabel = 'Hoàn tất xuất MP4 chất lượng cao và kiểm tra QA.';
     job.result = finalized;
   } catch (err) {
     if (job.canceled) return;
     const rawMsg = err instanceof Error ? err.message : String(err);
     const friendlyHint =
       /browser|chrome|chromium|executable|ENOENT/i.test(rawMsg)
-        ? ' Không tìm thấy trình duyệt Chrome/Edge để chạy Remotion headless. Bạn có thể cài Google Chrome/Edge, cấu hình biến REMOTION_BROWSER_EXECUTABLE hoặc chuyển động cơ xuất sang "FFmpeg Trực tiếp".'
+        ? ' Không tìm thấy trình duyệt cục bộ để chạy chế độ kết xuất chất lượng cao. Bạn có thể chuyển chế độ sang "Xuất MP4 trực tiếp".'
         : '';
     job.status = 'error';
     job.error = `${rawMsg}${friendlyHint}`;
-    job.stageLabel = 'Xuất video bằng Remotion thất bại.';
+    job.stageLabel = 'Xuất video chất lượng cao thất bại.';
   } finally {
     if (fs.existsSync(tempEmbeddedWavPath)) {
       fs.rmSync(tempEmbeddedWavPath, { force: true });

@@ -3292,7 +3292,682 @@ export function buildThreeScene(opts: BuildThreeSceneOptions): BuiltThreeScene {
     }
 
     // -----------------------------------------------------------------------
-    // 8. SÂN KHẤU BẢNG GIẢI THÍCH 3D (STUDIO-BOARD)
+    // 8. BỜ HỒ YÊN BÌNH 3D (LAKE-SHORE — LÝ TƯỞNG LIA ĐÁ MẶT HỒ & CÂU CÁ)
+    // -----------------------------------------------------------------------
+    case 'lake-shore': {
+      isIndoor = false;
+      backgroundHex = isNight ? 0x061024 : isSunset ? 0xc2592c : 0x38bdf8;
+      fogHex = isNight ? 0x0c1a36 : isSunset ? 0xeb9860 : 0xbbe6ff;
+      fogNear = 24;
+      fogFar = 82;
+
+      addSkyDome(t, bgGroup, timeOfDay, seed + 19, maxAnisotropy);
+      addSkyCelestials(t, bgGroup, timeOfDay);
+      addStandardLightRig(bgGroup, {
+        skyHex: isNight ? 0x1e3a8a : isSunset ? 0xfdba74 : 0xe0f2fe,
+        groundHex: 0x3f6212,
+        hemiIntensity: isNight ? 0.38 : 0.72,
+        keyHex: isSunset ? 0xffa654 : 0xfff8dc,
+        keyIntensity: isNight ? 0.58 : 1.85,
+        keyPos: [8, 12, 6],
+        enableShadows,
+      });
+
+      // Bờ cỏ & bãi đá cuội phía gần (z > -2.5)
+      const bankMat = t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x182b18 : isSunset ? 0x4c621d : 0x4d8b31, roughness: 0.92 }));
+      const bank = t.makeBox(44, 0.36, 12, bankMat, false, true);
+      bank.position.set(0, -0.18, 3.2);
+      bgGroup.add(bank);
+
+      // Dải đá cuội tự nhiên dọc mép nước (composite pebbles)
+      const stoneMats = [
+        t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x334155 : 0x94a3b8, roughness: 0.78 })),
+        t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x1e293b : 0x64748b, roughness: 0.84 })),
+      ];
+      for (let i = 0; i < 18; i += 1) {
+        const sx = -5.6 + i * 0.66 + rng.range(-0.18, 0.18);
+        const sz = -2.35 + rng.range(-0.35, 0.55);
+        const sr = rng.range(0.14, 0.32);
+        const stone = t.makeSphere(sr, 10, 8, stoneMats[i % 2]!, true, true);
+        stone.scale.set(1.35, 0.42, 0.95);
+        stone.position.set(sx, sr * 0.28, sz);
+        bgGroup.add(stone);
+      }
+
+      // Mặt hồ nước 3D phản chiếu dịu + các dải gợn sóng động
+      const lakeMat = t.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: isNight ? 0x0c2d48 : isSunset ? 0x1d4e6f : 0x0284c7,
+          roughness: 0.14,
+          metalness: 0.38,
+        }),
+      );
+      const lakeSurface = t.makeBox(140, 0.12, 85, lakeMat, false, true);
+      lakeSurface.position.set(0, -0.1, -45);
+      bgGroup.add(lakeSurface);
+
+      const rippleRingMat = t.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: isNight ? 0x7dd3fc : 0xe0f2fe,
+          emissive: isNight ? 0x38bdf8 : 0xbae6fd,
+          emissiveIntensity: 0.35,
+          transparent: true,
+          opacity: 0.38,
+          roughness: 0.2,
+        }),
+      );
+      const lakeRipples: Array<{ mesh: THREE.Mesh; phase: number; baseZ: number }> = [];
+      for (let r = 0; r < 6; r += 1) {
+        const strip = t.makeBox(rng.range(2.2, 5.4), 0.025, 0.12, rippleRingMat);
+        const baseZ = -4.2 - r * 3.1;
+        strip.position.set(rng.range(-4.5, 4.5), -0.02, baseZ);
+        bgGroup.add(strip);
+        lakeRipples.push({ mesh: strip, phase: r * 1.15, baseZ });
+      }
+
+      // Cầu tàu gỗ composite bên trái (ván sàn + 6 cọc gỗ + dây thừng + đèn lồng đầu cầu)
+      const pierGroup = new THREE.Group();
+      const pierWood = t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x3b1f0f : 0x854d0e, roughness: 0.82 }));
+      const pierPostMat = t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x261308 : 0x5c2d14, roughness: 0.88 }));
+      for (let p = 0; p < 7; p += 1) {
+        const plank = t.makeBox(1.85, 0.08, 0.44, pierWood, true, true);
+        plank.position.set(-3.15, 0.34, -2.1 - p * 0.52);
+        pierGroup.add(plank);
+      }
+      for (const pz of [-2.3, -3.9, -5.2]) {
+        for (const px of [-3.95, -2.35]) {
+          const post = t.makeCyl(0.08, 0.09, 1.35, 8, pierPostMat, true, true);
+          post.position.set(px, 0.45, pz);
+          pierGroup.add(post);
+        }
+      }
+      const pierLantern = t.makeSphere(0.14, 10, 8, t.trackMat(new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: isNight ? 2.2 : 0.7, roughness: 0.25 })));
+      pierLantern.position.set(-2.35, 1.24, -5.2);
+      pierGroup.add(pierLantern);
+      if (isNight || isSunset) {
+        const pLight = new THREE.PointLight(0xffb84d, 4.5, 11, 1.5);
+        pLight.position.set(-2.35, 1.24, -5.2);
+        pierGroup.add(pLight);
+      }
+      bgGroup.add(pierGroup);
+
+      // Rặng núi đồi bờ bên kia + cây xanh ven bờ đung đưa
+      buildRollingHills3D(t, bgGroup, timeOfDay);
+      for (const [tx, tz, th, wp] of [
+        [3.9, -2.8, 4.8, 0.5],
+        [-5.2, -3.2, 5.1, 1.9],
+        [6.2, -16.0, 5.5, 3.2],
+      ] as const) {
+        const tr = buildTree3D(t, th, 0x15803d, isNight, false, false, animables, wp, maxAnisotropy);
+        tr.position.set(tx, 0, tz);
+        bgGroup.add(tr);
+      }
+
+      // Khóm lau sậy composite đung đưa bên bờ hồ
+      const reedStemMat = t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x14532d : 0x3f6212, roughness: 0.85 }));
+      const reedTopMat = t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x451a03 : 0x92400e, roughness: 0.9 }));
+      const reeds: Array<{ grp: THREE.Group; phase: number }> = [];
+      for (const [rx, rz, ph] of [
+        [-4.2, -1.9, 0.2],
+        [-3.7, -2.0, 1.1],
+        [2.9, -2.1, 2.0],
+        [3.3, -1.8, 2.9],
+      ] as const) {
+        const rGrp = new THREE.Group();
+        rGrp.position.set(rx, 0, rz);
+        const stem = t.makeCyl(0.02, 0.03, 1.15, 6, reedStemMat);
+        stem.position.y = 0.57;
+        rGrp.add(stem);
+        const head = t.makeCyl(0.05, 0.05, 0.22, 8, reedTopMat);
+        head.position.y = 1.12;
+        rGrp.add(head);
+        bgGroup.add(rGrp);
+        reeds.push({ grp: rGrp, phase: ph });
+      }
+      animables.push({
+        update: (timeSec) => {
+          for (const rip of lakeRipples) {
+            rip.mesh.position.z = rip.baseZ + Math.sin(timeSec * 1.4 + rip.phase) * 0.25;
+            rip.mesh.scale.x = 0.88 + Math.sin(timeSec * 2.1 + rip.phase) * 0.18;
+          }
+          for (const rd of reeds) {
+            rd.grp.rotation.z = Math.sin(timeSec * 2.2 + rd.phase) * 0.14;
+          }
+        },
+      });
+      addWindRibbons3D(t, bgGroup, animables, timeOfDay, seed + 61, 4);
+      break;
+    }
+
+    // -----------------------------------------------------------------------
+    // 9. BÃI BIỂN NHIỆT ĐỚI 3D (BEACH-COAST)
+    // -----------------------------------------------------------------------
+    case 'beach-coast': {
+      isIndoor = false;
+      backgroundHex = isNight ? 0x061024 : isSunset ? 0xd96e32 : 0x38bdf8;
+      fogHex = isNight ? 0x0c1a36 : isSunset ? 0xef9c66 : 0xbbe6ff;
+      fogNear = 26;
+      fogFar = 84;
+      buildOceanBeach3D(t, bgGroup, animables, timeOfDay, seed + 23, maxAnisotropy, enableShadows);
+      break;
+    }
+
+    // -----------------------------------------------------------------------
+    // 10. RỪNG THÔNG & KHU CẮM TRẠI 3D (FOREST-CAMP)
+    // -----------------------------------------------------------------------
+    case 'forest-camp': {
+      isIndoor = false;
+      backgroundHex = isNight ? 0x040b18 : isSunset ? 0x8f3a1e : 0x3b82f6;
+      fogHex = isNight ? 0x0a1628 : isSunset ? 0xc26d42 : 0x93c5fd;
+      fogNear = 20;
+      fogFar = 68;
+
+      addSkyDome(t, bgGroup, timeOfDay, seed + 29, maxAnisotropy);
+      addSkyCelestials(t, bgGroup, timeOfDay);
+      addStandardLightRig(bgGroup, {
+        skyHex: isNight ? 0x1e3a8a : isSunset ? 0xfdba74 : 0xbae6fd,
+        groundHex: 0x1a2e05,
+        hemiIntensity: isNight ? 0.34 : 0.65,
+        keyHex: isSunset ? 0xff9e44 : 0xfff5d6,
+        keyIntensity: isNight ? 0.45 : 1.65,
+        keyPos: [-7, 11, 6],
+        enableShadows,
+      });
+
+      const campGround = t.makeBox(120, 0.2, 120, t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x122111 : 0x365314, roughness: 0.94 })), false, true);
+      campGround.position.set(0, -0.1, -20);
+      bgGroup.add(campGround);
+      buildRollingHills3D(t, bgGroup, timeOfDay);
+
+      // Lều cắm trại composite (thân chóp lều + khung cửa + đèn phát sáng ấm bên trong)
+      const tentGroup = new THREE.Group();
+      tentGroup.position.set(2.35, 0, -5.2);
+      tentGroup.rotation.y = -0.35;
+      const tentBodyMat = t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0xb45309 : 0xf59e0b, roughness: 0.82 }));
+      const tentBody = new THREE.Mesh(t.trackGeo(new THREE.ConeGeometry(1.75, 2.05, 4)), tentBodyMat);
+      tentBody.position.y = 1.02;
+      tentBody.rotation.y = Math.PI / 4;
+      tentBody.castShadow = enableShadows;
+      tentGroup.add(tentBody);
+      const tentDoor = t.makeBox(0.75, 1.15, 0.08, t.trackMat(new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: isNight || isSunset ? 1.5 : 0.3, roughness: 0.5 })));
+      tentDoor.position.set(0, 0.6, 1.05);
+      tentGroup.add(tentDoor);
+      bgGroup.add(tentGroup);
+
+      // Đống lửa trại composite (vòng đá + củi chéo + ngọn lửa động + PointLight ấm)
+      const fireGroup = new THREE.Group();
+      fireGroup.position.set(-1.75, 0, -4.1);
+      const rockMat = t.trackMat(new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 }));
+      for (let i = 0; i < 8; i += 1) {
+        const a = (i / 8) * Math.PI * 2;
+        const rMesh = t.makeSphere(0.18, 8, 6, rockMat);
+        rMesh.scale.set(1.2, 0.65, 1);
+        rMesh.position.set(Math.cos(a) * 0.56, 0.1, Math.sin(a) * 0.56);
+        fireGroup.add(rMesh);
+      }
+      const logMat = t.trackMat(new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.92 }));
+      for (const rotY of [0.4, -0.5, 1.4]) {
+        const log = t.makeCyl(0.08, 0.09, 0.95, 7, logMat);
+        log.position.set(0, 0.14, 0);
+        log.rotation.set(Math.PI / 2 - 0.18, rotY, 0);
+        fireGroup.add(log);
+      }
+      const flameOuter = new THREE.Mesh(
+        t.trackGeo(new THREE.ConeGeometry(0.32, 0.92, 7)),
+        t.trackMat(new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 2.2, roughness: 0.25 })),
+      );
+      flameOuter.position.y = 0.52;
+      fireGroup.add(flameOuter);
+      const flameCore = new THREE.Mesh(
+        t.trackGeo(new THREE.ConeGeometry(0.16, 0.54, 6)),
+        t.trackMat(new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 2.8, roughness: 0.2 })),
+      );
+      flameCore.position.y = 0.38;
+      fireGroup.add(flameCore);
+      const fireLight = new THREE.PointLight(0xff8c2b, isNight ? 10.5 : 6.2, 14, 1.4);
+      fireLight.position.set(0, 1.15, 0);
+      fireGroup.add(fireLight);
+      bgGroup.add(fireGroup);
+
+      // Rừng thông nhiều tầng composite
+      const pineMat = t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x0b3b24 : 0x166534, roughness: 0.88 }));
+      const trunkMat = t.trackMat(new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.92 }));
+      const pines: Array<{ grp: THREE.Group; phase: number }> = [];
+      for (const [px, pz, sc, ph] of [
+        [-4.2, -5.8, 1.1, 0.3],
+        [-2.8, -9.2, 1.25, 1.4],
+        [4.1, -6.5, 1.15, 2.5],
+        [0.4, -10.5, 1.35, 3.7],
+        [-5.4, -12.5, 1.4, 4.8],
+        [5.2, -13.2, 1.3, 5.6],
+      ] as const) {
+        const pGrp = new THREE.Group();
+        pGrp.position.set(px, 0, pz);
+        const trunk = t.makeCyl(0.14 * sc, 0.2 * sc, 1.8 * sc, 7, trunkMat, true, true);
+        trunk.position.y = 0.9 * sc;
+        pGrp.add(trunk);
+        for (let tier = 0; tier < 3; tier += 1) {
+          const cone = new THREE.Mesh(t.trackGeo(new THREE.ConeGeometry((1.25 - tier * 0.28) * sc, 1.65 * sc, 8)), pineMat);
+          cone.position.y = (1.75 + tier * 1.05) * sc;
+          cone.castShadow = enableShadows;
+          pGrp.add(cone);
+        }
+        bgGroup.add(pGrp);
+        pines.push({ grp: pGrp, phase: ph });
+      }
+      animables.push({
+        update: (timeSec) => {
+          const pulse = 1 + Math.sin(timeSec * 11) * 0.12 + Math.cos(timeSec * 17) * 0.06;
+          flameOuter.scale.set(1, pulse, 1);
+          flameCore.scale.set(1, 0.9 + Math.cos(timeSec * 13) * 0.16, 1);
+          fireLight.intensity = (isNight ? 10.5 : 6.2) * (0.9 + Math.sin(timeSec * 9.5) * 0.14);
+          for (const p of pines) {
+            p.grp.rotation.z = Math.sin(timeSec * 1.5 + p.phase) * 0.035;
+          }
+        },
+      });
+      break;
+    }
+
+    // -----------------------------------------------------------------------
+    // 11. LỚP HỌC HIỆN ĐẠI 3D (CLASSROOM)
+    // -----------------------------------------------------------------------
+    case 'classroom': {
+      isIndoor = true;
+      backgroundHex = isNight ? 0x111827 : 0xeff6ff;
+      fogHex = backgroundHex;
+      fogNear = 14;
+      fogFar = 34;
+
+      addStandardLightRig(bgGroup, {
+        skyHex: isNight ? 0x334155 : 0xfef9c3,
+        groundHex: 0x78553a,
+        hemiIntensity: isNight ? 0.45 : 0.82,
+        keyHex: isSunset ? 0xfdba74 : 0xfffbeb,
+        keyIntensity: isNight ? 0.85 : 1.65,
+        keyPos: [-4, 6, 5],
+        enableShadows,
+      });
+
+      const woodTex = getWoodPlankTexture('#B4845C', '#8C5E3C', maxAnisotropy);
+      const floor = t.makeBox(14, 0.12, 14, t.trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, map: woodTex ?? null, roughness: 0.58 })), false, true);
+      floor.position.set(0, -0.06, -3);
+      bgGroup.add(floor);
+
+      const wallMat = t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x1e293b : 0xfef9c3, roughness: 0.88 }));
+      const backWall = t.makeBox(14, 6.2, 0.2, wallMat, false, true);
+      backWall.position.set(0, 3.1, -6.2);
+      bgGroup.add(backWall);
+
+      // Bảng xanh composite (khung gỗ + mặt bảng xanh + khay phấn + phấn trắng)
+      const boardGroup = new THREE.Group();
+      boardGroup.position.set(0, 2.35, -6.02);
+      const frameMat = t.trackMat(new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.65 }));
+      boardGroup.add(t.makeBox(4.75, 2.15, 0.1, frameMat, true, true));
+      const slate = t.makeBox(4.45, 1.88, 0.12, t.trackMat(new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.78 })));
+      slate.position.z = 0.02;
+      boardGroup.add(slate);
+      const tray = t.makeBox(4.55, 0.08, 0.22, frameMat);
+      tray.position.set(0, -1.04, 0.12);
+      boardGroup.add(tray);
+      bgGroup.add(boardGroup);
+
+      // Đồng hồ lớp học phía trên bảng
+      const clockFace = t.makeCyl(0.32, 0.32, 0.08, 20, t.trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 })));
+      clockFace.rotation.x = Math.PI / 2;
+      clockFace.position.set(0, 3.95, -6.02);
+      bgGroup.add(clockFace);
+
+      // Bục giảng & dãy bàn ghế gỗ hai bên
+      const deskWood = t.trackMat(new THREE.MeshStandardMaterial({ color: 0xc28e5c, roughness: 0.62 }));
+      const steelLeg = t.trackMat(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.6 }));
+      for (const [dx, dz] of [
+        [-2.55, -3.6],
+        [2.55, -3.6],
+        [-2.65, -1.4],
+        [2.65, -1.4],
+      ] as const) {
+        const desk = new THREE.Group();
+        desk.position.set(dx, 0, dz);
+        const top = t.makeBox(1.35, 0.08, 0.72, deskWood, true, true);
+        top.position.y = 0.74;
+        desk.add(top);
+        for (const [lx, lz] of [[-0.58, -0.28], [0.58, -0.28], [-0.58, 0.28], [0.58, 0.28]] as const) {
+          const leg = t.makeCyl(0.03, 0.03, 0.74, 6, steelLeg);
+          leg.position.set(lx, 0.37, lz);
+          desk.add(leg);
+        }
+        bgGroup.add(desk);
+      }
+      break;
+    }
+
+    // -----------------------------------------------------------------------
+    // 12. PHÒNG KHÁM & Y TẾ 3D (HOSPITAL-CLINIC)
+    // -----------------------------------------------------------------------
+    case 'hospital-clinic': {
+      isIndoor = true;
+      backgroundHex = isNight ? 0x0f172a : 0xf0f9ff;
+      fogHex = backgroundHex;
+      fogNear = 14;
+      fogFar = 34;
+
+      addStandardLightRig(bgGroup, {
+        skyHex: 0xe0f2fe,
+        groundHex: 0x94a3b8,
+        hemiIntensity: isNight ? 0.52 : 0.88,
+        keyHex: 0xffffff,
+        keyIntensity: isNight ? 1.0 : 1.55,
+        keyPos: [2, 6, 5],
+        enableShadows,
+      });
+
+      const tileTex = getTileFloorTexture('#E2E8F0', '#CBD5E1', maxAnisotropy);
+      const floor = t.makeBox(14, 0.12, 14, t.trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, map: tileTex ?? null, roughness: 0.32, metalness: 0.08 })), false, true);
+      floor.position.set(0, -0.06, -3);
+      bgGroup.add(floor);
+
+      const wall = t.makeBox(14, 6.2, 0.2, t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x1e293b : 0xf8fafc, roughness: 0.75 })), false, true);
+      wall.position.set(0, 3.1, -6.2);
+      bgGroup.add(wall);
+
+      // Biểu tượng chữ thập y tế phát sáng dịu trên tường
+      const crossMat = t.trackMat(new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0ea5e9, emissiveIntensity: 0.55, roughness: 0.3 }));
+      const crossV = t.makeBox(0.28, 0.95, 0.08, crossMat);
+      crossV.position.set(0, 3.45, -6.04);
+      const crossH = t.makeBox(0.95, 0.28, 0.08, crossMat);
+      crossH.position.set(0, 3.45, -6.04);
+      bgGroup.add(crossV, crossH);
+
+      // Giường khám y tế composite bên phải
+      const bedGroup = new THREE.Group();
+      bedGroup.position.set(2.35, 0, -4.4);
+      const steel = t.trackMat(new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.28, metalness: 0.75 }));
+      const mattress = t.makeBox(2.2, 0.22, 1.05, t.trackMat(new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.65 })), true, true);
+      mattress.position.y = 0.78;
+      bedGroup.add(mattress);
+      const pillow = t.makeBox(0.45, 0.14, 0.8, t.trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 })));
+      pillow.position.set(0.75, 0.94, 0);
+      bedGroup.add(pillow);
+      for (const [lx, lz] of [[-0.95, -0.42], [0.95, -0.42], [-0.95, 0.42], [0.95, 0.42]] as const) {
+        const leg = t.makeCyl(0.04, 0.04, 0.7, 8, steel);
+        leg.position.set(lx, 0.35, lz);
+        bedGroup.add(leg);
+      }
+      bgGroup.add(bedGroup);
+
+      // Tủ thuốc y tế & trụ màn hình theo dõi nhịp tim động bên trái
+      const cab = t.makeBox(1.45, 2.35, 0.62, t.trackMat(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.2 })), true, true);
+      cab.position.set(-2.5, 1.175, -5.4);
+      bgGroup.add(cab);
+
+      const monitorStand = t.makeCyl(0.05, 0.06, 1.55, 8, steel);
+      monitorStand.position.set(-1.35, 0.775, -4.6);
+      bgGroup.add(monitorStand);
+      const monitorScreen = t.makeBox(0.92, 0.62, 0.08, t.trackMat(new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x064e3b, emissiveIntensity: 0.75, roughness: 0.2 })));
+      monitorScreen.position.set(-1.35, 1.65, -4.55);
+      bgGroup.add(monitorScreen);
+      const pulseBar = t.makeBox(0.72, 0.05, 0.02, t.trackMat(new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 2.0 })));
+      pulseBar.position.set(-1.35, 1.65, -4.49);
+      bgGroup.add(pulseBar);
+      animables.push({
+        update: (timeSec) => {
+          pulseBar.scale.y = 0.8 + Math.abs(Math.sin(timeSec * 4.2)) * 2.4;
+        },
+      });
+      break;
+    }
+
+    // -----------------------------------------------------------------------
+    // 13. PHÒNG THÍ NGHIỆM CÔNG NGHỆ CAO 3D (SCIENCE-LAB)
+    // -----------------------------------------------------------------------
+    case 'science-lab': {
+      isIndoor = true;
+      backgroundHex = 0x060b18;
+      fogHex = 0x081024;
+      fogNear = 14;
+      fogFar = 36;
+
+      addStandardLightRig(bgGroup, {
+        skyHex: 0x38bdf8,
+        groundHex: 0x0f172a,
+        hemiIntensity: 0.55,
+        keyHex: 0xe0f2fe,
+        keyIntensity: 1.4,
+        keyPos: [3, 7, 5],
+        enableShadows,
+        fillHex: 0xa855f7,
+        fillIntensity: 0.65,
+      });
+
+      const gridTex = getTechGridTexture(maxAnisotropy);
+      const floor = t.makeBox(16, 0.1, 16, t.trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, map: gridTex ?? null, roughness: 0.25, metalness: 0.35 })), false, true);
+      floor.position.set(0, -0.05, -2.5);
+      bgGroup.add(floor);
+
+      const wallMat = t.trackMat(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.55, metalness: 0.4 }));
+      const backWall = t.makeBox(16, 6.4, 0.2, wallMat);
+      backWall.position.set(0, 3.2, -6.5);
+      bgGroup.add(backWall);
+
+      // Hai trụ kính mẫu sinh học composite phát sáng hai bên
+      const metalCap = t.trackMat(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.3, metalness: 0.8 }));
+      for (const [cx, hex] of [[-2.6, 0x06b6d4], [2.6, 0xa855f7]] as const) {
+        const pod = new THREE.Group();
+        pod.position.set(cx, 0, -5.2);
+        const base = t.makeCyl(0.62, 0.68, 0.35, 16, metalCap, true, true);
+        base.position.y = 0.175;
+        pod.add(base);
+        const tube = t.makeCyl(0.52, 0.52, 2.8, 16, t.trackMat(new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.9, transparent: true, opacity: 0.42, roughness: 0.15 })));
+        tube.position.y = 1.75;
+        pod.add(tube);
+        const cap = t.makeCyl(0.65, 0.62, 0.28, 16, metalCap);
+        cap.position.y = 3.25;
+        pod.add(cap);
+        const podLight = new THREE.PointLight(hex, 4.2, 8, 1.5);
+        podLight.position.set(0, 1.8, 0.4);
+        pod.add(podLight);
+        bgGroup.add(pod);
+      }
+
+      // Mô hình nguyên tử holographic xoay 3D ở giữa phòng thí nghiệm
+      const holoCore = t.makeSphere(0.32, 16, 14, t.trackMat(new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x06b6d4, emissiveIntensity: 2.2, roughness: 0.15 })));
+      holoCore.position.set(0, 2.55, -4.8);
+      bgGroup.add(holoCore);
+      const ringMatA = t.trackMat(new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 1.8, roughness: 0.2 }));
+      const ringMatB = t.trackMat(new THREE.MeshStandardMaterial({ color: 0xc084fc, emissive: 0xa855f7, emissiveIntensity: 1.7, roughness: 0.2 }));
+      const holoRingA = new THREE.Mesh(t.trackGeo(new THREE.TorusGeometry(1.15, 0.035, 10, 48)), ringMatA);
+      holoRingA.position.copy(holoCore.position);
+      const holoRingB = new THREE.Mesh(t.trackGeo(new THREE.TorusGeometry(0.88, 0.03, 10, 48)), ringMatB);
+      holoRingB.position.copy(holoCore.position);
+      bgGroup.add(holoRingA, holoRingB);
+      animables.push({
+        update: (timeSec) => {
+          holoRingA.rotation.x = timeSec * 0.65;
+          holoRingA.rotation.y = timeSec * 0.45;
+          holoRingB.rotation.y = -timeSec * 0.8;
+          holoRingB.rotation.z = timeSec * 0.55;
+          holoCore.position.y = 2.55 + Math.sin(timeSec * 2.2) * 0.1;
+        },
+      });
+      break;
+    }
+
+    // -----------------------------------------------------------------------
+    // 14. TRẠM VŨ TRỤ NGOÀI KHÔNG GIAN 3D (SPACE-STATION)
+    // -----------------------------------------------------------------------
+    case 'space-station': {
+      isIndoor = true;
+      backgroundHex = 0x020617;
+      fogHex = 0x020617;
+      fogNear = 24;
+      fogFar = 78;
+
+      addStandardLightRig(bgGroup, {
+        skyHex: 0x38bdf8,
+        groundHex: 0x0f172a,
+        hemiIntensity: 0.52,
+        keyHex: 0xe0f2fe,
+        keyIntensity: 1.5,
+        keyPos: [4, 7, 6],
+        enableShadows,
+        fillHex: 0x1d4ed8,
+        fillIntensity: 0.75,
+      });
+
+      // Trường sao sâu thẳm ngoài kính quan sát
+      const starPositions = new Float32Array(320 * 3);
+      for (let i = 0; i < 320; i += 1) {
+        starPositions[i * 3] = rng.range(-26, 26);
+        starPositions[i * 3 + 1] = rng.range(-2, 18);
+        starPositions[i * 3 + 2] = rng.range(-46, -12);
+      }
+      const sGeo = t.trackGeo(new THREE.BufferGeometry());
+      sGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+      bgGroup.add(new THREE.Points(sGeo, t.trackMat(new THREE.PointsMaterial({ color: 0xf8fafc, size: 0.14, transparent: true, opacity: 0.92 }))));
+
+      // Hành tinh Trái Đất xanh xoay chậm ngoài cửa kính quan sát
+      const earthGroup = new THREE.Group();
+      earthGroup.position.set(0.4, 1.3, -19.5);
+      const earthMesh = t.makeSphere(5.4, 28, 24, t.trackMat(new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.58, metalness: 0.08 })));
+      earthGroup.add(earthMesh);
+      const landMat = t.trackMat(new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.78 }));
+      for (const [lx, ly, lz, sc] of [
+        [-1.8, 1.8, 4.7, 1.4],
+        [1.9, 1.1, 4.8, 1.2],
+        [0.1, -1.6, 5.0, 1.5],
+      ] as const) {
+        const patch = t.makeSphere(sc, 10, 8, landMat);
+        patch.scale.set(1.2, 0.7, 0.35);
+        patch.position.set(lx, ly, lz);
+        earthGroup.add(patch);
+      }
+      bgGroup.add(earthGroup);
+
+      // Khoang boong tàu vũ trụ composite (sàn hợp kim + khung vòm kính + bảng điều khiển phát sáng)
+      const hullMat = t.trackMat(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.36, metalness: 0.72 }));
+      const deckTex = getTechGridTexture(maxAnisotropy);
+      const deck = t.makeBox(14, 0.14, 12, t.trackMat(new THREE.MeshStandardMaterial({ color: 0xcbd5e1, map: deckTex ?? null, roughness: 0.32, metalness: 0.55 })), false, true);
+      deck.position.set(0, -0.07, -1.2);
+      bgGroup.add(deck);
+
+      const ledCyan = t.trackMat(new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 2.0, roughness: 0.2 }));
+      for (const sx of [-3.3, 3.3]) {
+        const rib = t.makeBox(0.55, 6.5, 0.75, hullMat, true, true);
+        rib.position.set(sx, 3.25, -5.2);
+        rib.rotation.z = sx < 0 ? -0.14 : 0.14;
+        bgGroup.add(rib);
+        const strip = t.makeBox(0.08, 5.8, 0.1, ledCyan);
+        strip.position.set(sx + (sx < 0 ? 0.32 : -0.32), 3.1, -4.85);
+        strip.rotation.z = sx < 0 ? -0.14 : 0.14;
+        bgGroup.add(strip);
+      }
+      const topBeam = t.makeBox(8.6, 0.65, 0.8, hullMat);
+      topBeam.position.set(0, 5.75, -5.2);
+      bgGroup.add(topBeam);
+      const consoleBase = t.makeBox(6.8, 0.88, 0.9, hullMat, true, true);
+      consoleBase.position.set(0, 0.44, -5.5);
+      bgGroup.add(consoleBase);
+      const consoleStrip = t.makeBox(6.2, 0.08, 0.16, ledCyan);
+      consoleStrip.position.set(0, 0.92, -5.12);
+      bgGroup.add(consoleStrip);
+
+      animables.push({
+        update: (timeSec) => {
+          earthGroup.rotation.y = timeSec * 0.06;
+        },
+      });
+      break;
+    }
+
+    // -----------------------------------------------------------------------
+    // 15. THƯ VIỆN CỔ ĐIỂN & TRI THỨC 3D (ANCIENT-LIBRARY)
+    // -----------------------------------------------------------------------
+    case 'ancient-library': {
+      isIndoor = true;
+      backgroundHex = 0x1a0f08;
+      fogHex = 0x24150b;
+      fogNear = 12;
+      fogFar = 32;
+
+      addStandardLightRig(bgGroup, {
+        skyHex: 0xfde68a,
+        groundHex: 0x3b2314,
+        hemiIntensity: 0.48,
+        keyHex: 0xffd280,
+        keyIntensity: isNight ? 1.1 : 1.55,
+        keyPos: [2, 6, 5],
+        enableShadows,
+      });
+
+      const woodTex = getWoodPlankTexture('#6B4423', '#452711', maxAnisotropy);
+      const floor = t.makeBox(14, 0.12, 14, t.trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, map: woodTex ?? null, roughness: 0.48 })), false, true);
+      floor.position.set(0, -0.06, -3);
+      bgGroup.add(floor);
+
+      const rug = t.makeBox(5.2, 0.03, 7.6, t.trackMat(new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.92 })), false, true);
+      rug.position.set(0, 0.015, -2.8);
+      bgGroup.add(rug);
+
+      // Tường kệ sách gỗ gụ cao tầng đầy gáy sách composite
+      const shelfWood = t.trackMat(new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.65 }));
+      const bookMats = [
+        t.trackMat(new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.72 })),
+        t.trackMat(new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.72 })),
+        t.trackMat(new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.72 })),
+        t.trackMat(new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.72 })),
+      ];
+      const backPanel = t.makeBox(12, 6.2, 0.25, shelfWood, false, true);
+      backPanel.position.set(0, 3.1, -6.2);
+      bgGroup.add(backPanel);
+      for (let tier = 0; tier < 5; tier += 1) {
+        const ty = 0.6 + tier * 0.95;
+        const plank = t.makeBox(11.4, 0.09, 0.55, shelfWood);
+        plank.position.set(0, ty, -5.92);
+        bgGroup.add(plank);
+        for (let b = 0; b < 14; b += 1) {
+          const bh = 0.48 + ((b * 13 + tier * 7) % 4) * 0.07;
+          const bk = t.makeBox(0.68, bh, 0.34, bookMats[(b + tier) % bookMats.length]!);
+          bk.position.set(-4.8 + b * 0.74, ty + 0.05 + bh / 2, -5.92);
+          bgGroup.add(bk);
+        }
+      }
+
+      // Hai đèn bàn chụp xanh lá cổ điển + ánh sáng vàng ấm
+      const brassMat = t.trackMat(new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.28, metalness: 0.82 }));
+      const shadeMat = t.trackMat(new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x059669, emissiveIntensity: 0.75, roughness: 0.25 }));
+      const libLights: THREE.PointLight[] = [];
+      for (const lx of [-2.4, 2.4]) {
+        const lamp = new THREE.Group();
+        lamp.position.set(lx, 0, -4.5);
+        const table = t.makeBox(1.4, 0.82, 0.85, shelfWood, true, true);
+        table.position.y = 0.41;
+        lamp.add(table);
+        const stem = t.makeCyl(0.04, 0.09, 0.52, 8, brassMat);
+        stem.position.y = 1.08;
+        lamp.add(stem);
+        const shade = t.makeBox(0.46, 0.2, 0.24, shadeMat);
+        shade.position.y = 1.38;
+        lamp.add(shade);
+        const pt = new THREE.PointLight(0xffca68, isNight ? 5.8 : 4.2, 10, 1.5);
+        pt.position.set(0, 1.32, 0.25);
+        lamp.add(pt);
+        libLights.push(pt);
+        bgGroup.add(lamp);
+      }
+      animables.push({
+        update: (timeSec) => {
+          const warm = 0.94 + Math.sin(timeSec * 2.8) * 0.06;
+          for (const pt of libLights) {
+            pt.intensity = (isNight ? 5.8 : 4.2) * warm;
+          }
+        },
+      });
+      break;
+    }
+
+    // -----------------------------------------------------------------------
+    // 16. SÂN KHẤU BẢNG GIẢI THÍCH 3D (STUDIO-BOARD)
     // -----------------------------------------------------------------------
     case 'studio-board':
     default: {

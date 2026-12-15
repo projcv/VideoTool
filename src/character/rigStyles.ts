@@ -496,7 +496,9 @@ export function buildStickStickerRig(character: Character): CharacterRigView {
   }
 
   // --- TAY QUE (STICK ARMS) + BÀN TAY CHẤM TRÒN ---
-  const buildStickArm = (offsetX: number): { armPivot: Container; forearmPivot: Container } => {
+  const buildStickArm = (
+    offsetX: number,
+  ): { armPivot: Container; forearmPivot: Container; handAnchor: Container } => {
     const armPivot = new Container();
     armPivot.x = offsetX;
     armPivot.y = -124;
@@ -521,8 +523,13 @@ export function buildStickStickerRig(character: Character): CharacterRigView {
     foreG.circle(0, 60, 8.5).fill({ color: INK_DARK });
     foreG.circle(0, 60, 4.5).fill({ color: skin });
     forearmPivot.addChild(foreG);
+
+    const handAnchor = new Container();
+    handAnchor.y = 60;
+    forearmPivot.addChild(handAnchor);
+
     armPivot.addChild(forearmPivot);
-    return { armPivot, forearmPivot };
+    return { armPivot, forearmPivot, handAnchor };
   };
 
   const rightArm = buildStickArm(torsoW - 2);
@@ -701,8 +708,10 @@ export function buildStickStickerRig(character: Character): CharacterRigView {
     faceLayer,
     leftArmPivot: leftArm.armPivot,
     leftForearmPivot: leftArm.forearmPivot,
+    leftHandAnchor: leftArm.handAnchor,
     rightArmPivot: rightArm.armPivot,
     rightForearmPivot: rightArm.forearmPivot,
+    rightHandAnchor: rightArm.handAnchor,
     leftLegPivot,
     rightLegPivot,
     character,
@@ -818,7 +827,9 @@ export function buildChibiRig(character: Character): CharacterRigView {
   }
 
   // Tay ngắn tròn dễ thương kiểu Chibi
-  const buildChibiArm = (offsetX: number): { armPivot: Container; forearmPivot: Container } => {
+  const buildChibiArm = (
+    offsetX: number,
+  ): { armPivot: Container; forearmPivot: Container; handAnchor: Container } => {
     const armPivot = new Container();
     armPivot.x = offsetX;
     armPivot.y = -98;
@@ -843,8 +854,13 @@ export function buildChibiRig(character: Character): CharacterRigView {
     fG.roundRect(-13, -6, 26, 40, 12).fill({ color: isLong ? sleeveCol : skin }).stroke({ width: 4.5, color: CHIBI_INK });
     fG.circle(0, 38, 14).fill({ color: skin }).stroke({ width: 4.5, color: CHIBI_INK });
     forearmPivot.addChild(fG);
+
+    const handAnchor = new Container();
+    handAnchor.y = 38;
+    forearmPivot.addChild(handAnchor);
+
     armPivot.addChild(forearmPivot);
-    return { armPivot, forearmPivot };
+    return { armPivot, forearmPivot, handAnchor };
   };
 
   const rightArm = buildChibiArm(shoulderW);
@@ -976,8 +992,10 @@ export function buildChibiRig(character: Character): CharacterRigView {
     faceLayer,
     leftArmPivot: leftArm.armPivot,
     leftForearmPivot: leftArm.forearmPivot,
+    leftHandAnchor: leftArm.handAnchor,
     rightArmPivot: rightArm.armPivot,
     rightForearmPivot: rightArm.forearmPivot,
+    rightHandAnchor: rightArm.handAnchor,
     leftLegPivot,
     rightLegPivot,
     character,
@@ -1089,7 +1107,10 @@ export function buildFlatMinimalRig(character: Character): CharacterRigView {
     bodyPivot.addChild(sk);
   }
 
-  const buildFlatArm = (offsetX: number, shaded: boolean): { armPivot: Container; forearmPivot: Container } => {
+  const buildFlatArm = (
+    offsetX: number,
+    shaded: boolean,
+  ): { armPivot: Container; forearmPivot: Container; handAnchor: Container } => {
     const armPivot = new Container();
     armPivot.x = offsetX;
     armPivot.y = -138;
@@ -1115,8 +1136,13 @@ export function buildFlatMinimalRig(character: Character): CharacterRigView {
     fG.roundRect(-12, -8, 24, 68, 12).fill({ color: isLong ? sleeveCol : shaded ? skinShade : skin });
     fG.circle(0, 64, 14).fill({ color: shaded ? skinShade : skin });
     forearmPivot.addChild(fG);
+
+    const handAnchor = new Container();
+    handAnchor.y = 64;
+    forearmPivot.addChild(handAnchor);
+
     armPivot.addChild(forearmPivot);
-    return { armPivot, forearmPivot };
+    return { armPivot, forearmPivot, handAnchor };
   };
 
   const rightArm = buildFlatArm(shoulderW - 2, true);
@@ -1211,8 +1237,10 @@ export function buildFlatMinimalRig(character: Character): CharacterRigView {
     faceLayer,
     leftArmPivot: leftArm.armPivot,
     leftForearmPivot: leftArm.forearmPivot,
+    leftHandAnchor: leftArm.handAnchor,
     rightArmPivot: rightArm.armPivot,
     rightForearmPivot: rightArm.forearmPivot,
+    rightHandAnchor: rightArm.handAnchor,
     leftLegPivot,
     rightLegPivot,
     character,

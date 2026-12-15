@@ -108,7 +108,7 @@ export async function exportProjectVideo(params: {
 
   onProgress({
     stage: 'init',
-    stageLabel: 'Khởi tạo sân khấu PixiJS v8 và tải phông chữ tiếng Việt...',
+    stageLabel: 'Khởi tạo sân khấu dựng hình và tải phông chữ tiếng Việt...',
     currentFrame: 0,
     totalFrames: exportTimeline.totalFrames,
     percent: 2,
@@ -184,7 +184,7 @@ async function runRemotionServerExport(params: {
 
   onProgress({
     stage: 'init',
-    stageLabel: 'Đang lưu dự án và khởi tạo tác vụ Remotion Renderer...',
+    stageLabel: 'Đang lưu dự án và khởi tạo tác vụ kết xuất chất lượng cao...',
     currentFrame: 0,
     totalFrames: timeline.totalFrames,
     percent: 2,
@@ -207,7 +207,7 @@ async function runRemotionServerExport(params: {
     while (true) {
       if (signal.aborted) {
         await studioApi.cancelRemotionExport(project.id, jobId);
-        throw new Error('Người dùng đã hủy xuất video Remotion.');
+        throw new Error('Người dùng đã hủy xuất video.');
       }
 
       const st = await studioApi.getRemotionExportStatus(project.id, jobId, signal);
@@ -244,11 +244,11 @@ async function runRemotionServerExport(params: {
       }
 
       if (st.status === 'error') {
-        throw new Error(st.error || 'Xuất video bằng Remotion Renderer thất bại.');
+        throw new Error(st.error || 'Xuất video chất lượng cao thất bại.');
       }
 
       if (st.status === 'canceled') {
-        throw new Error('Người dùng đã hủy xuất video Remotion.');
+        throw new Error('Người dùng đã hủy xuất video.');
       }
 
       await new Promise((resolve) => setTimeout(resolve, 450));
@@ -320,7 +320,7 @@ async function runFfmpegPipeExport(params: {
         const etaSec = Math.ceil(remainFrames / Math.max(0.5, fpsSpeed));
         onProgress({
           stage: 'frames',
-          stageLabel: `Đang kết xuất và đẩy khung hình RGBA sang FFmpeg (${f + 1}/${timeline.totalFrames})`,
+          stageLabel: `Đang kết xuất và mã hóa khung hình (${f + 1}/${timeline.totalFrames})`,
           currentFrame: f + 1,
           totalFrames: timeline.totalFrames,
           percent: Math.min(82, Math.round(((f + 1) / timeline.totalFrames) * 80) + 2),
@@ -332,7 +332,7 @@ async function runFfmpegPipeExport(params: {
 
     onProgress({
       stage: 'mux',
-      stageLabel: 'FFmpeg đang trộn âm thanh 48kHz, giảm nhạc khi thoại (ducking), chuẩn hóa -14 LUFS và ghép MP4...',
+      stageLabel: 'Đang trộn âm thanh 48kHz, giảm nhạc khi thoại (ducking), chuẩn hóa -14 LUFS và ghép MP4...',
       currentFrame: timeline.totalFrames,
       totalFrames: timeline.totalFrames,
       percent: 90,
@@ -343,7 +343,7 @@ async function runFfmpegPipeExport(params: {
     const finished = await studioApi.finishFfmpegExport(project.id, jobId, timeline, overflowWarnings);
     onProgress({
       stage: 'done',
-      stageLabel: 'Hoàn tất xuất MP4 và kiểm tra QA bằng ffprobe.',
+      stageLabel: 'Hoàn tất xuất MP4 và kiểm tra chất lượng đầu ra (QA).',
       currentFrame: timeline.totalFrames,
       totalFrames: timeline.totalFrames,
       percent: 100,
@@ -390,7 +390,7 @@ async function runBrowserFallbackExport(params: {
 
   const mixed = await buildMixedPreviewWav(project, timeline);
   const canvas = renderer.getCanvas();
-  if (!canvas) throw new Error('Không tìm thấy canvas PixiJS để ghi hình.');
+  if (!canvas) throw new Error('Không tìm thấy khung hình sân khấu để ghi hình.');
 
   const audioCtx = new AudioContext();
   const wavArray = await mixed.blob.arrayBuffer();

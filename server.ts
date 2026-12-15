@@ -186,7 +186,7 @@ async function createApp() {
     } catch (err) {
       res.status(503).json({
         status: 'unreachable',
-        message: err instanceof Error ? err.message : 'Không kết nối được tới dịch vụ VieNeu-TTS cục bộ.',
+        message: err instanceof Error ? err.message : 'Không kết nối được tới dịch vụ giọng đọc cục bộ.',
       });
     } finally {
       clearTimeout(timer);
@@ -207,7 +207,7 @@ async function createApp() {
     } catch (err) {
       res.status(503).json({
         voices: [],
-        message: err instanceof Error ? err.message : 'Không tải được danh sách giọng VieNeu-TTS.',
+        message: err instanceof Error ? err.message : 'Không tải được danh sách giọng đọc cục bộ.',
       });
     } finally {
       clearTimeout(timer);
@@ -763,7 +763,7 @@ async function createApp() {
   app.get('/api/projects/:id/export/remotion/:jobId/status', (req, res) => {
     const status = getRemotionExportJobStatus(req.params.jobId);
     if (!status || status.projectId !== req.params.id) {
-      res.status(404).json({ message: 'Không tìm thấy tác vụ xuất Remotion đang chạy.' });
+      res.status(404).json({ message: 'Không tìm thấy tác vụ xuất video chất lượng cao đang chạy.' });
       return;
     }
     res.json(status);

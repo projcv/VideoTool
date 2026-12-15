@@ -721,6 +721,277 @@ const RAW_SCENE_REFERENCES: SceneReference[] = [
     forbiddenPropCategories: ['vehicle'],
     assumptions: ['Mặc định buổi tối ánh đèn Edison vàng ấm để nổi bật các đạo cụ điện phát sáng.'],
   }),
+
+  // ======================== 19. BỜ HỒ YÊN BÌNH (LAKE-SHORE) ========================
+  SceneReferenceSchema.parse({
+    id: 'lake-shore',
+    name: 'Bờ hồ yên bình',
+    description: 'Bờ hồ nước trong xanh gợn sóng nhẹ với cầu tàu gỗ, bãi đá cuội ven bờ, khóm lau sậy đung đưa và dãy núi mờ sương ở đường chân trời.',
+    category: 'outdoor',
+    defaultTimeOfDay: 'day',
+    spaceDimsM: { widthM: 32.0, depthM: 90.0, heightM: 22.0 },
+    scaleAnchors: [
+      { label: 'Bãi đá cuội & mép nước bờ hồ', realHeightM: 0.45 },
+      { label: 'Cầu tàu gỗ ven hồ', realHeightM: 0.9 },
+      { label: 'Cây liễu / thông ven bờ', realHeightM: 6.5 },
+    ],
+    horizonByAngle: { 'eye-level': 940, 'low-angle': 1210, 'high-angle': 640 },
+    vanishingPoint: { xRatio: 0.52 },
+    standZones: [
+      { id: 'lake-bank', label: 'Bờ cỏ & bãi đá cuội ven hồ', minX: 90, maxX: 990, minY: 1320, maxY: 1550 },
+    ],
+    layerPlan: {
+      sky: 'Bầu trời thoáng rộng có mây trôi và ánh nắng/trăng phản chiếu xuống mặt hồ',
+      far: 'Dãy núi xanh nhiều lớp mờ sương và rừng cây bờ đối diện',
+      mid: 'Mặt hồ rộng chuyển sắc xanh ngọc có sóng gợn lăn tăn & bóng phản chiếu',
+      near: 'Cầu tàu gỗ, bãi đá cuội phẳng ven bờ và khóm lau sậy đung đưa theo gió',
+      ground: 'Bờ cỏ xanh lẫn lối đá cuội tự nhiên, lý tưởng để nhân vật đứng lia đá hoặc câu cá',
+    },
+    lighting: makeOutdoorLighting({
+      day: { skyTop: '#0284C7', skyMid: '#38BDF8', skyHorizon: '#E0F2FE', ambientTint: '#E0F2FE', ambientStrength: 0.09 },
+      sunset: { skyTop: '#312E81', skyMid: '#F97316', skyHorizon: '#FDE68A', ambientTint: '#FB923C', ambientStrength: 0.2 },
+    }),
+    recommendedAngles: ['eye-level', 'low-angle', 'high-angle'],
+    recommendedShotSizes: ['establishing', 'wide', 'medium', 'close-up'],
+    forbiddenPropCategories: [],
+    assumptions: ['Mặt hồ nằm ngay trung cảnh (y ≈ 940..1330), nhân vật đứng trên bờ cỏ/đá phía dưới có thể tương tác lia đá trực tiếp xuống nước.'],
+  }),
+
+  // ======================== 20. BÃI BIỂN NHIỆT ĐỚI (BEACH-COAST) ========================
+  SceneReferenceSchema.parse({
+    id: 'beach-coast',
+    name: 'Bãi biển nhiệt đới',
+    description: 'Bãi biển cát vàng mịn trải dài với làn nước xanh ngọc nhiều tầng, bọt sóng trắng vỗ bờ, hàng dừa nghiêng đung đưa theo gió biển và cánh buồm xa.',
+    category: 'outdoor',
+    defaultTimeOfDay: 'day',
+    spaceDimsM: { widthM: 36.0, depthM: 120.0, heightM: 24.0 },
+    scaleAnchors: [
+      { label: 'Cây dừa biển nghiêng', realHeightM: 7.5 },
+      { label: 'Ghế tắm nắng / ô bãi biển', realHeightM: 2.1 },
+    ],
+    horizonByAngle: { 'eye-level': 940, 'low-angle': 1210, 'high-angle': 640 },
+    vanishingPoint: { xRatio: 0.5 },
+    standZones: [
+      { id: 'sandy-beach', label: 'Bãi cát vàng ven biển', minX: 100, maxX: 980, minY: 1320, maxY: 1550 },
+    ],
+    layerPlan: {
+      sky: 'Trời biển trong xanh, mây trắng bồng bềnh và đàn hải âu',
+      far: 'Đảo xa mờ sương và đường chân trời đại dương',
+      mid: 'Mặt biển xanh chuyển sắc với các đợt sóng vỗ liên hồi và thuyền buồm',
+      near: 'Hàng dừa nghiêng hai bên khung đung đưa trong gió biển + dải bọt sóng trắng',
+      ground: 'Bãi cát vàng ấm có vỏ sò nhỏ và ánh nắng lấp lánh',
+    },
+    lighting: makeOutdoorLighting({
+      day: { skyTop: '#0284C7', skyMid: '#38BDF8', skyHorizon: '#BAE6FD', ambientTint: '#FEF9C3', ambientStrength: 0.1 },
+    }),
+    recommendedAngles: ['eye-level', 'low-angle', 'high-angle'],
+    recommendedShotSizes: ['establishing', 'wide', 'medium', 'close-up'],
+    forbiddenPropCategories: [],
+    assumptions: ['Hàng dừa được neo ở hai mép khung để giữa màn hình thoáng cho nhân vật và sóng biển.'],
+  }),
+
+  // ======================== 21. RỪNG THÔNG & KHU CẮM TRẠI (FOREST-CAMP) ========================
+  SceneReferenceSchema.parse({
+    id: 'forest-camp',
+    name: 'Rừng thông & khu cắm trại',
+    description: 'Khu cắm trại giữa rừng thông cao vút với lều vải dã ngoại, đống lửa trại rực sáng ấm áp, khúc gỗ ngồi và núi mờ phía sau.',
+    category: 'outdoor',
+    defaultTimeOfDay: 'sunset',
+    spaceDimsM: { widthM: 24.0, depthM: 70.0, heightM: 20.0 },
+    scaleAnchors: [
+      { label: 'Lều cắm trại hình chữ A', realHeightM: 1.75 },
+      { label: 'Cây thông rừng cao', realHeightM: 10.5 },
+      { label: 'Đống lửa trại xếp đá', realHeightM: 0.65 },
+    ],
+    horizonByAngle: { 'eye-level': 965, 'low-angle': 1225, 'high-angle': 640 },
+    vanishingPoint: { xRatio: 0.5 },
+    standZones: [
+      { id: 'camp-clearing', label: 'Khoảng đất cắm trại', minX: 110, maxX: 970, minY: 1310, maxY: 1530 },
+    ],
+    layerPlan: {
+      sky: 'Bầu trời núi rừng chuyển sắc hoàng hôn/đêm sao lung linh',
+      far: 'Rặng núi trùng điệp và rừng thông xa mờ khí quyển',
+      mid: 'Hàng thông xanh nhiều tầng, lều vải tam giác có đèn ấm bên trong',
+      near: 'Đống lửa trại lập lòe với tia lửa bay lên, khúc gỗ ngồi và dây đèn dã ngoại',
+      ground: 'Thảm cỏ rừng xen lối đất nện và ánh cam ấm hắt từ lửa trại',
+    },
+    lighting: makeOutdoorLighting({
+      sunset: { skyTop: '#1E1B4B', skyMid: '#C2410C', skyHorizon: '#FDE68A', ambientTint: '#FB923C', ambientStrength: 0.18 },
+      night: { skyTop: '#020617', skyMid: '#0F172A', skyHorizon: '#1E293B', ambientTint: '#F97316', ambientStrength: 0.18 },
+    }),
+    recommendedAngles: ['eye-level', 'low-angle', 'high-angle'],
+    recommendedShotSizes: ['establishing', 'wide', 'medium', 'close-up'],
+    forbiddenPropCategories: [],
+    assumptions: ['Lửa trại tỏa ánh sáng ấm nổi bật nhất vào hoàng hôn và ban đêm.'],
+  }),
+
+  // ======================== 22. LỚP HỌC HIỆN ĐẠI (CLASSROOM) ========================
+  SceneReferenceSchema.parse({
+    id: 'classroom',
+    name: 'Lớp học hiện đại',
+    description: 'Lớp học sáng sủa thoáng đãng với bảng xanh treo tường, bàn ghế gỗ học sinh, cửa sổ kính tràn nắng, đồng hồ treo tường và kệ sách.',
+    category: 'indoor',
+    defaultTimeOfDay: 'day',
+    spaceDimsM: { widthM: 8.0, depthM: 9.0, heightM: 3.3 },
+    scaleAnchors: [
+      { label: 'Bảng xanh lớp học', realHeightM: 1.35 },
+      { label: 'Bàn học gỗ', realHeightM: 0.74 },
+      { label: 'Cửa sổ lớp học', realHeightM: 1.6 },
+    ],
+    horizonByAngle: { 'eye-level': 973, 'low-angle': 1220, 'high-angle': 680 },
+    vanishingPoint: { xRatio: 0.5 },
+    standZones: [
+      { id: 'classroom-front', label: 'Bục giảng & sàn lớp học', minX: 110, maxX: 970, minY: 1310, maxY: 1515 },
+    ],
+    layerPlan: {
+      sky: 'Nắng ấm chiếu qua dãy cửa sổ lớp học',
+      far: 'Tường kem sáng có bảng xanh lớn, đồng hồ tròn và áp phích học tập',
+      mid: 'Kệ sách, bàn giáo viên có lọ hoa/sách vở và cửa sổ rộng',
+      near: 'Dãy bàn ghế học sinh gỗ sáng đặt gọn hai bên tạo chiều sâu',
+      ground: 'Sàn gỗ/gạch lớp học phối cảnh có vệt nắng xiên ấm áp',
+    },
+    lighting: makeIndoorLighting({ day: { ambientTint: '#FEF9C3', ambientStrength: 0.08 } }),
+    recommendedAngles: ['eye-level', 'high-angle'],
+    recommendedShotSizes: ['wide', 'medium', 'close-up'],
+    forbiddenPropCategories: ['vehicle'],
+    assumptions: ['Bảng xanh ở trung tâm hậu cảnh làm nền rõ nét cho nhân vật giảng bài hoặc biểu đồ kiến thức.'],
+  }),
+
+  // ======================== 23. PHÒNG KHÁM & Y TẾ (HOSPITAL-CLINIC) ========================
+  SceneReferenceSchema.parse({
+    id: 'hospital-clinic',
+    name: 'Phòng khám & Y tế',
+    description: 'Phòng khám y tế hiện đại sạch sẽ với bảng chữ thập xanh, màn hình theo dõi nhịp tim động, tủ thuốc kính, giường khám và ánh sáng trắng dịu.',
+    category: 'indoor',
+    defaultTimeOfDay: 'day',
+    spaceDimsM: { widthM: 7.5, depthM: 8.0, heightM: 3.1 },
+    scaleAnchors: [
+      { label: 'Giường khám y tế', realHeightM: 0.78 },
+      { label: 'Tủ thuốc kính y tế', realHeightM: 2.0 },
+      { label: 'Màn hình theo dõi sinh hiệu', realHeightM: 0.55 },
+    ],
+    horizonByAngle: { 'eye-level': 973, 'low-angle': 1220, 'high-angle': 680 },
+    vanishingPoint: { xRatio: 0.5 },
+    standZones: [
+      { id: 'clinic-floor', label: 'Sàn phòng khám sạch sẽ', minX: 120, maxX: 960, minY: 1315, maxY: 1510 },
+    ],
+    layerPlan: {
+      sky: 'Đèn trần y tế sáng đều dịu mắt',
+      far: 'Tường trắng xanh y tế, biểu tượng chữ thập xanh và bảng giải phẫu/thị lực',
+      mid: 'Màn hình nhịp tim ECG chuyển động, tủ thuốc kính và rèm ngăn xanh nhạt',
+      near: 'Giường khám bọc đệm xanh dương và bàn bác sĩ gọn gàng',
+      ground: 'Sàn vinyl y tế sáng bóng phối cảnh phản quang nhẹ',
+    },
+    lighting: makeIndoorLighting({ day: { ambientTint: '#E0F2FE', ambientStrength: 0.06 } }),
+    recommendedAngles: ['eye-level', 'high-angle'],
+    recommendedShotSizes: ['wide', 'medium', 'close-up'],
+    forbiddenPropCategories: ['vehicle'],
+    assumptions: ['Ánh sáng sạch, trung tính giúp các chủ đề sức khỏe, y khoa, dinh dưỡng đáng tin cậy.'],
+  }),
+
+  // ======================== 24. PHÒNG THÍ NGHIỆM CÔNG NGHỆ CAO (SCIENCE-LAB) ========================
+  SceneReferenceSchema.parse({
+    id: 'science-lab',
+    name: 'Phòng thí nghiệm công nghệ cao',
+    description: 'Phòng lab khoa học tương lai với bàn kính thí nghiệm, bình hóa chất phát sáng neon xanh/tím, màn hình holographic 3D và ánh đèn LED kỹ thuật.',
+    category: 'indoor',
+    defaultTimeOfDay: 'night',
+    spaceDimsM: { widthM: 9.0, depthM: 10.0, heightM: 3.8 },
+    scaleAnchors: [
+      { label: 'Bàn thí nghiệm kính cường lực', realHeightM: 0.9 },
+      { label: 'Cột kính mẫu sinh học', realHeightM: 2.6 },
+    ],
+    horizonByAngle: { 'eye-level': 973, 'low-angle': 1220, 'high-angle': 670 },
+    vanishingPoint: { xRatio: 0.5 },
+    standZones: [
+      { id: 'lab-floor', label: 'Sàn phòng thí nghiệm', minX: 110, maxX: 970, minY: 1310, maxY: 1520 },
+    ],
+    layerPlan: {
+      sky: 'Trần kỹ thuật với dải đèn LED xanh lam',
+      far: 'Vách phòng lab tối hiện đại, trụ kính mẫu vật phát sáng nhẹ',
+      mid: 'Màn hình dữ liệu holographic 3D xoay chậm, kệ ống nghiệm phát sáng',
+      near: 'Bàn kính đặt bình cầu phản ứng sủi bọt nhẹ và kính hiển vi',
+      ground: 'Sàn kim loại-gạch phản xạ ánh sáng cyan/indigo',
+    },
+    lighting: makeIndoorLighting({
+      day: { ambientTint: '#CFFAFE', ambientStrength: 0.09 },
+      night: { ambientTint: '#06B6D4', ambientStrength: 0.16 },
+    }),
+    recommendedAngles: ['eye-level', 'low-angle', 'high-angle'],
+    recommendedShotSizes: ['wide', 'medium', 'close-up'],
+    forbiddenPropCategories: ['vehicle'],
+    assumptions: ['Hiệu ứng phát sáng cyan/tím tinh tế không lấn át khuôn mặt nhân vật.'],
+  }),
+
+  // ======================== 25. TRẠM VŨ TRỤ NGOÀI KHÔNG GIAN (SPACE-STATION) ========================
+  SceneReferenceSchema.parse({
+    id: 'space-station',
+    name: 'Trạm vũ trụ ngoài không gian',
+    description: 'Khoang quan sát của trạm không gian với khung cửa kính cong toàn cảnh nhìn thẳng ra Trái Đất xanh, dải sao lấp lánh và bảng điều khiển phát sáng.',
+    category: 'indoor',
+    defaultTimeOfDay: 'night',
+    spaceDimsM: { widthM: 10.0, depthM: 12.0, heightM: 4.2 },
+    scaleAnchors: [
+      { label: 'Cửa kính quan sát vũ trụ', realHeightM: 3.0 },
+      { label: 'Bàn điều khiển tàu vũ trụ', realHeightM: 0.95 },
+    ],
+    horizonByAngle: { 'eye-level': 973, 'low-angle': 1220, 'high-angle': 670 },
+    vanishingPoint: { xRatio: 0.5 },
+    standZones: [
+      { id: 'station-deck', label: 'Sàn boong quan sát trạm vũ trụ', minX: 110, maxX: 970, minY: 1310, maxY: 1520 },
+    ],
+    layerPlan: {
+      sky: 'Không gian vũ trụ sâu thẳm với hàng trăm ngôi sao & tinh vân dịu',
+      far: 'Hành tinh Trái Đất xanh có lớp khí quyển sáng cong dọc chân trời vũ trụ',
+      mid: 'Khung sườn hợp kim khoang quan sát có đèn viền xanh dương & cam',
+      near: 'Bảng điều khiển cảm ứng hai bên và đường dẫn đèn sàn tàu',
+      ground: 'Sàn boong hợp kim có rãnh kỹ thuật phối cảnh và phản quang ánh sáng xanh',
+    },
+    lighting: makeIndoorLighting({
+      day: { ambientTint: '#38BDF8', ambientStrength: 0.12 },
+      night: { ambientTint: '#38BDF8', ambientStrength: 0.16 },
+    }),
+    recommendedAngles: ['eye-level', 'low-angle', 'high-angle'],
+    recommendedShotSizes: ['establishing', 'wide', 'medium', 'close-up'],
+    forbiddenPropCategories: [],
+    assumptions: ['Phù hợp mọi chủ đề thiên văn, tương lai, khoa học vũ trụ và công nghệ.'],
+  }),
+
+  // ======================== 26. THƯ VIỆN CỔ ĐIỂN & TRI THỨC (ANCIENT-LIBRARY) ========================
+  SceneReferenceSchema.parse({
+    id: 'ancient-library',
+    name: 'Thư viện cổ điển & tri thức',
+    description: 'Thư viện gỗ cổ điển sang trọng với dãy kệ sách cao kịch trần, thang gỗ trượt, đèn bàn chụp xanh lá tỏa ánh vàng ấm và quả địa cầu cổ.',
+    category: 'indoor',
+    defaultTimeOfDay: 'sunset',
+    spaceDimsM: { widthM: 9.0, depthM: 11.0, heightM: 5.0 },
+    scaleAnchors: [
+      { label: 'Kệ sách gỗ cao tầng', realHeightM: 4.2 },
+      { label: 'Bàn đọc sách gỗ lớn', realHeightM: 0.78 },
+      { label: 'Đèn bàn chụp xanh cổ điển', realHeightM: 0.48 },
+    ],
+    horizonByAngle: { 'eye-level': 973, 'low-angle': 1230, 'high-angle': 660 },
+    vanishingPoint: { xRatio: 0.5 },
+    standZones: [
+      { id: 'library-floor', label: 'Sàn gỗ thư viện', minX: 110, maxX: 970, minY: 1310, maxY: 1520 },
+    ],
+    layerPlan: {
+      sky: 'Cửa vòm kính cao phía sau với ánh nắng xiên hoặc đèn chùm ấm',
+      far: 'Tường kệ sách gỗ gụ nhiều tầng lấp đầy gáy sách đa sắc trầm',
+      mid: 'Thang gỗ trượt, khung vòm cổ điển và đèn chùm đồng tỏa sáng dịu',
+      near: 'Bàn đọc sách gỗ lớn có đèn chụp xanh lá, chồng sách và quả địa cầu',
+      ground: 'Sàn gỗ xương cá phối cảnh kết hợp thảm dệt cổ điển ấm áp',
+    },
+    lighting: makeIndoorLighting({
+      day: { ambientTint: '#FEF3C7', ambientStrength: 0.12 },
+      sunset: { ambientTint: '#F59E0B', ambientStrength: 0.18 },
+      night: { ambientTint: '#F59E0B', ambientStrength: 0.22 },
+    }),
+    recommendedAngles: ['eye-level', 'low-angle', 'high-angle'],
+    recommendedShotSizes: ['wide', 'medium', 'close-up'],
+    forbiddenPropCategories: ['vehicle'],
+    assumptions: ['Rất hợp cho video kể chuyện triết lý, tóm tắt sách, lịch sử và tài chính cá nhân.'],
+  }),
 ];
 
 /** Hồ sơ cảnh mặc định cho 7 phong cách CustomBackground (`style`) */

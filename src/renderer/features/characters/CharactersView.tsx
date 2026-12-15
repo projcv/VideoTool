@@ -598,7 +598,7 @@ export function CharactersView({
     });
     if (!picked) {
       updateSelected((c) => ({ ...c, voiceId: 'auto' }));
-      onNotify('info', 'Chưa có danh sách giọng VieNeu cục bộ — đã đặt Tự động.');
+      onNotify('info', 'Chưa có danh sách giọng đọc cục bộ — đã đặt Tự động.');
       return;
     }
     updateSelected((c) => ({ ...c, voiceId: picked }));

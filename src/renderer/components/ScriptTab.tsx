@@ -333,7 +333,7 @@ export function ScriptTab({
               }
               className="w-full min-w-0 h-9 px-2.5 bg-[#0F131C] border border-[#2B354B] rounded text-[#F1F5F9]"
             >
-              <option value="default">Mặc định (VieNeu local / Tự chọn)</option>
+              <option value="default">Mặc định (Cục bộ / Tự chọn)</option>
               {allVoices.map((v) => (
                 <option key={`${v.source}-${v.id}`} value={v.id}>
                   {v.label}
@@ -1377,7 +1377,7 @@ export function ScriptTab({
                           {audioMeta ? (
                             <span className="text-[#4ADE80]">
                               {(audioMeta.durationMs / 1000).toFixed(2)}s ·{' '}
-                              {audioMeta.provider === 'vieneu-local' ? 'VieNeu' : 'Gemini'}
+                              {audioMeta.provider === 'vieneu-local' ? 'Cục bộ' : 'Dự phòng'}
                             </span>
                           ) : (
                             <span className="text-[#64748B]">Chưa đọc</span>

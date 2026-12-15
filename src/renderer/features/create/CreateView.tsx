@@ -414,7 +414,7 @@ export function CreateView({
           className="lg:col-span-5"
           badge={
             <StatusPill tone={ttsConnected ? 'success' : geminiReady ? 'info' : 'warning'} dot>
-              {ttsConnected ? 'VieNeu cục bộ' : geminiReady ? 'Gemini dự phòng' : 'Chưa kết nối'}
+              {ttsConnected ? 'Giọng đọc cục bộ' : geminiReady ? 'Giọng đọc dự phòng' : 'Chưa kết nối'}
             </StatusPill>
           }
         >
@@ -423,14 +423,14 @@ export function CreateView({
               <div className="min-w-0">
                 <p className="font-semibold text-text">
                   {ttsConnected
-                    ? `VieNeu-TTS đang chạy (${localVoices.length} giọng)`
-                    : 'VieNeu-TTS cục bộ đang tắt'}
+                    ? `Giọng đọc cục bộ đang chạy (${localVoices.length} giọng)`
+                    : 'Giọng đọc cục bộ đang tắt'}
                 </p>
                 <p className="text-text-muted mt-0.5 truncate">
                   {ttsConnected
-                    ? `${localTtsHealth?.engine ?? 'vieneu-tts'} · ${localTtsHealth?.sampleRate ?? 48000} Hz`
+                    ? `Dịch vụ giọng đọc cục bộ · ${localTtsHealth?.sampleRate ?? 48000} Hz`
                     : geminiReady
-                      ? 'Tự động chuyển sang Gemini TTS khi tạo giọng.'
+                      ? 'Tự động chuyển sang giọng đọc dự phòng trực tuyến khi tạo giọng.'
                       : 'Chạy start-local.bat để bật giọng đọc cục bộ miễn phí.'}
                 </p>
               </div>
@@ -446,9 +446,9 @@ export function CreateView({
             </div>
 
             {/* Cấu hình kỹ thuật TTS trong Nâng cao */}
-            <Accordion title="Cấu hình máy chủ TTS & tốc độ đọc" subtitle={`Tốc độ ${project.settings.ttsSpeed.toFixed(2)}× · ${project.settings.ttsBaseUrl}`}>
+            <Accordion title="Cấu hình máy chủ giọng đọc & tốc độ đọc" subtitle={`Tốc độ ${project.settings.ttsSpeed.toFixed(2)}× · ${project.settings.ttsBaseUrl}`}>
               <div className="space-y-4">
-                <FormField label="Địa chỉ máy chủ VieNeu-TTS cục bộ" hint="Mặc định: http://127.0.0.1:8000 hoặc :8123">
+                <FormField label="Địa chỉ máy chủ giọng đọc cục bộ" hint="Mặc định: http://127.0.0.1:8000 hoặc :8123">
                   {({ id, describedBy }) => (
                     <Input
                       id={id}
@@ -488,7 +488,7 @@ export function CreateView({
                       settings: { ...prev.settings, ttsPreferLocal: checked },
                     }))
                   }
-                  label="Ưu tiên VieNeu-TTS cục bộ"
+                  label="Ưu tiên giọng đọc cục bộ"
                 />
                 <Switch
                   checked={project.settings.ttsFallbackGemini}
@@ -498,7 +498,7 @@ export function CreateView({
                       settings: { ...prev.settings, ttsFallbackGemini: checked },
                     }))
                   }
-                  label="Tự động dùng Gemini TTS khi máy chủ cục bộ tắt"
+                  label="Tự động dùng giọng đọc dự phòng khi máy chủ cục bộ tắt"
                 />
 
                 {/* Bản đồ phát âm TTS (Mục 9 cartoon-studio-production) */}
@@ -605,7 +605,7 @@ export function CreateView({
                   className="font-mono text-xs"
                   value={jsonDraft}
                   onChange={(e) => runValidateDraft(e.target.value)}
-                  placeholder='Dán nguyên phản hồi từ ChatGPT / Gemini (có hoặc không có ```json ... ```)...'
+                  placeholder='Dán nguyên nội dung JSON kịch bản vào đây (có hoặc không có ```json ... ```)...'
                 />
               )}
             </FormField>

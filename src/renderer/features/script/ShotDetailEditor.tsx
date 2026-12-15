@@ -5,6 +5,7 @@ import {
   BACKGROUND_MANIFEST,
   CAMERA_ANGLE_LABELS,
   CAMERA_LABELS,
+  CHARACTER_INTERACTION_LABELS,
   CHARACTER_MOTION_LABELS,
   EMOTION_LABELS,
   EXPLAINER_TYPE_LABELS,
@@ -22,6 +23,7 @@ import {
 import type {
   CameraAngle,
   CameraMove,
+  CharacterInteraction,
   CharacterMotion,
   Emotion,
   ExplainerBlock,
@@ -583,6 +585,169 @@ export function ShotDetailEditor({
                   />
                 </div>
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 border-t border-border/60">
+                <FormField label="Tương tác với bối cảnh & vật thể">
+                  {({ id }) => (
+                    <Select
+                      id={id}
+                      value={sc.interaction ?? 'none'}
+                      onChange={(e) => {
+                        const val = e.target.value as CharacterInteraction;
+                        onChangeShot({
+                          ...shot,
+                          characters: shot.characters.map((c, i) =>
+                            i === idx ? { ...c, interaction: val } : c,
+                          ),
+                        });
+                      }}
+                      options={Object.entries(CHARACTER_INTERACTION_LABELS).map(([value, label]) => ({
+                        value,
+                        label,
+                      }))}
+                    />
+                  )}
+                </FormField>
+                <FormField label="Vật thể cầm tay">
+                  {({ id }) => (
+                    <Select
+                      id={id}
+                      value={sc.heldPropId ?? ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        onChangeShot({
+                          ...shot,
+                          characters: shot.characters.map((c, i) => {
+                            if (i !== idx) return c;
+                            if (!val) {
+                              const { heldPropId: _removed, ...rest } = c;
+                              return rest;
+                            }
+                            return { ...c, heldPropId: val };
+                          }),
+                        });
+                      }}
+                      options={[
+                        { value: '', label: 'Tự động theo tương tác / Không cầm' },
+                        ...propOptions,
+                      ]}
+                    />
+                  )}
+                </FormField>
+                <FormField label="Tay cầm">
+                  {({ id }) => (
+                    <Select
+                      id={id}
+                      value={sc.heldHand ?? 'right'}
+                      onChange={(e) =>
+                        onChangeShot({
+                          ...shot,
+                          characters: shot.characters.map((c, i) =>
+                            i === idx ? { ...c, heldHand: e.target.value as 'left' | 'right' } : c,
+                          ),
+                        })
+                      }
+                      options={[
+                        { value: 'right', label: 'Tay phải' },
+                        { value: 'left', label: 'Tay trái' },
+                      ]}
+                    />
+                  )}
+                </FormField>
+              </div>
+              {sc.interaction &&
+                sc.interaction !== 'none' &&
+                (sc.interaction === 'skip-stone' ||
+                  sc.interaction === 'throw-prop' ||
+                  sc.interaction === 'fish-cast' ||
+                  sc.interaction === 'pick-up-prop') && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <FormField label="Bắt đầu tương tác (ms)">
+                      {({ id }) => (
+                        <Input
+                          id={id}
+                          type="number"
+                          min={0}
+                          max={60000}
+                          step={100}
+                          className="font-mono tabular-nums"
+                          value={sc.interactionAtMs ?? 0}
+                          onChange={(e) =>
+                            onChangeShot({
+                              ...shot,
+                              characters: shot.characters.map((c, i) =>
+                                i === idx
+                                  ? { ...c, interactionAtMs: Math.max(0, Number(e.target.value) || 0) }
+                                  : c,
+                              ),
+                            })
+                          }
+                        />
+                      )}
+                    </FormField>
+                    <FormField label="Đích X (px, tùy chọn)">
+                      {({ id }) => (
+                        <Input
+                          id={id}
+                          type="number"
+                          min={0}
+                          max={1080}
+                          step={20}
+                          placeholder="Tự động"
+                          className="font-mono tabular-nums"
+                          value={sc.interactionTargetX ?? ''}
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            onChangeShot({
+                              ...shot,
+                              characters: shot.characters.map((c, i) => {
+                                if (i !== idx) return c;
+                                if (!raw) {
+                                  const { interactionTargetX: _removed, ...rest } = c;
+                                  return rest;
+                                }
+                                return {
+                                  ...c,
+                                  interactionTargetX: Math.max(0, Math.min(1080, Number(raw) || 0)),
+                                };
+                              }),
+                            });
+                          }}
+                        />
+                      )}
+                    </FormField>
+                    <FormField label="Đích Y (px, tùy chọn)">
+                      {({ id }) => (
+                        <Input
+                          id={id}
+                          type="number"
+                          min={0}
+                          max={1920}
+                          step={20}
+                          placeholder="Tự động"
+                          className="font-mono tabular-nums"
+                          value={sc.interactionTargetY ?? ''}
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            onChangeShot({
+                              ...shot,
+                              characters: shot.characters.map((c, i) => {
+                                if (i !== idx) return c;
+                                if (!raw) {
+                                  const { interactionTargetY: _removed, ...rest } = c;
+                                  return rest;
+                                }
+                                return {
+                                  ...c,
+                                  interactionTargetY: Math.max(0, Math.min(1920, Number(raw) || 0)),
+                                };
+                              }),
+                            });
+                          }}
+                        />
+                      )}
+                    </FormField>
+                  </div>
+                )}
               {sc.standAt && (
                 <div className="grid grid-cols-2 gap-2.5">
                   <FormField label="Vị trí ngang X (0.05–0.95)">
@@ -1029,6 +1194,111 @@ export function ShotDetailEditor({
                     />
                   )}
                 </FormField>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 border-t border-border/60">
+                <FormField label="Gắn vào tay nhân vật">
+                  {({ id }) => (
+                    <Select
+                      id={id}
+                      value={prop.attachedCharacterId ?? ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        onChangeShot({
+                          ...shot,
+                          props: shot.props.map((p, i) => {
+                            if (i !== idx) return p;
+                            if (!val) {
+                              const { attachedCharacterId: _a, attachedHand: _h, releaseAtMs: _r, ...rest } = p;
+                              return rest;
+                            }
+                            return { ...p, attachedCharacterId: val, attachedHand: p.attachedHand ?? 'right' };
+                          }),
+                        });
+                      }}
+                      options={[
+                        { value: '', label: 'Đặt tự do trong cảnh' },
+                        ...charOptions,
+                      ]}
+                    />
+                  )}
+                </FormField>
+                {prop.attachedCharacterId && (
+                  <>
+                    <FormField label="Tay gắn vật thể">
+                      {({ id }) => (
+                        <Select
+                          id={id}
+                          value={prop.attachedHand ?? 'right'}
+                          onChange={(e) =>
+                            onChangeShot({
+                              ...shot,
+                              props: shot.props.map((p, i) =>
+                                i === idx ? { ...p, attachedHand: e.target.value as 'left' | 'right' } : p,
+                              ),
+                            })
+                          }
+                          options={[
+                            { value: 'right', label: 'Tay phải' },
+                            { value: 'left', label: 'Tay trái' },
+                          ]}
+                        />
+                      )}
+                    </FormField>
+                    <FormField label="Thả khỏi tay lúc (ms)">
+                      {({ id }) => (
+                        <Input
+                          id={id}
+                          type="number"
+                          min={0}
+                          max={60000}
+                          step={100}
+                          placeholder="Giữ suốt cảnh"
+                          className="font-mono tabular-nums"
+                          value={prop.releaseAtMs ?? ''}
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            onChangeShot({
+                              ...shot,
+                              props: shot.props.map((p, i) => {
+                                if (i !== idx) return p;
+                                if (!raw) {
+                                  const { releaseAtMs: _removed, ...rest } = p;
+                                  return rest;
+                                }
+                                return { ...p, releaseAtMs: Math.max(0, Number(raw) || 0) };
+                              }),
+                            });
+                          }}
+                        />
+                      )}
+                    </FormField>
+                  </>
+                )}
+                {!prop.attachedCharacterId && prop.motion === 'skip-water' && (
+                  <FormField label="Số lần nảy mặt nước (1–8)">
+                    {({ id }) => (
+                      <Input
+                        id={id}
+                        type="number"
+                        min={1}
+                        max={8}
+                        step={1}
+                        className="font-mono tabular-nums"
+                        value={prop.bounceCount ?? 4}
+                        onChange={(e) =>
+                          onChangeShot({
+                            ...shot,
+                            props: shot.props.map((p, i) =>
+                              i === idx
+                                ? { ...p, bounceCount: Math.max(1, Math.min(8, Number(e.target.value) || 4)) }
+                                : p,
+                            ),
+                          })
+                        }
+                      />
+                    )}
+                  </FormField>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-4 pt-1 border-t border-border/60">
                 <Switch

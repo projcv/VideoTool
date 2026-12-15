@@ -23,11 +23,11 @@ export interface LocalTtsHealth {
 }
 
 export const GEMINI_FALLBACK_VOICES: TtsVoiceOption[] = [
-  { id: 'Kore', label: 'Kore — Giọng nữ rõ ràng (Gemini)', source: 'gemini-tts', gender: 'female' },
-  { id: 'Zephyr', label: 'Zephyr — Giọng nữ nhẹ nhàng (Gemini)', source: 'gemini-tts', gender: 'female' },
-  { id: 'Puck', label: 'Puck — Giọng nam năng động (Gemini)', source: 'gemini-tts', gender: 'male' },
-  { id: 'Charon', label: 'Charon — Giọng nam trầm ấm (Gemini)', source: 'gemini-tts', gender: 'male' },
-  { id: 'Fenrir', label: 'Fenrir — Giọng nam kể chuyện (Gemini)', source: 'gemini-tts', gender: 'male' },
+  { id: 'Kore', label: 'Kore — Giọng nữ rõ ràng (Dự phòng)', source: 'gemini-tts', gender: 'female' },
+  { id: 'Zephyr', label: 'Zephyr — Giọng nữ nhẹ nhàng (Dự phòng)', source: 'gemini-tts', gender: 'female' },
+  { id: 'Puck', label: 'Puck — Giọng nam năng động (Dự phòng)', source: 'gemini-tts', gender: 'male' },
+  { id: 'Charon', label: 'Charon — Giọng nam trầm ấm (Dự phòng)', source: 'gemini-tts', gender: 'male' },
+  { id: 'Fenrir', label: 'Fenrir — Giọng nam kể chuyện (Dự phòng)', source: 'gemini-tts', gender: 'male' },
 ];
 
 export function inferVoiceGender(voice: { id: string; label?: string; gender?: string }): Gender | null {
@@ -213,7 +213,7 @@ function isLoopbackBaseUrl(rawUrl: string): boolean {
 export async function checkLocalTtsHealth(baseUrl: string): Promise<LocalTtsHealth> {
   const url = cleanBaseUrl(baseUrl);
   if (!url) {
-    return { reachable: false, error: 'Chưa nhập địa chỉ VieNeu-TTS local.' };
+    return { reachable: false, error: 'Chưa nhập địa chỉ máy chủ giọng đọc cục bộ.' };
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 3500);
@@ -221,11 +221,11 @@ export async function checkLocalTtsHealth(baseUrl: string): Promise<LocalTtsHeal
     if (isLoopbackBaseUrl(url)) {
       const data = await studioApi.getLocalTtsProxyHealth(controller.signal);
       if (data.status === 'unreachable') {
-        return { reachable: false, error: data.message ?? 'Không kết nối được tới dịch vụ VieNeu-TTS cục bộ.' };
+        return { reachable: false, error: data.message ?? 'Không kết nối được tới dịch vụ giọng đọc cục bộ.' };
       }
       return {
         reachable: true,
-        engine: data.engine ?? 'vieneu-tts',
+        engine: 'local-tts',
         sampleRate: data.sample_rate ?? 24000,
       };
     }
@@ -237,7 +237,7 @@ export async function checkLocalTtsHealth(baseUrl: string): Promise<LocalTtsHeal
     const data = (await res.json().catch(() => ({}))) as { engine?: string; sample_rate?: number };
     return {
       reachable: true,
-      engine: data.engine ?? 'vieneu-tts',
+      engine: 'local-tts',
       sampleRate: data.sample_rate ?? 24000,
     };
   } catch (err) {
@@ -245,8 +245,8 @@ export async function checkLocalTtsHealth(baseUrl: string): Promise<LocalTtsHeal
       reachable: false,
       error:
         err instanceof DOMException && err.name === 'AbortError'
-          ? 'Hết thời gian kết nối (3.5s) — kiểm tra dịch vụ local đã chạy chưa.'
-          : 'Không kết nối được tới máy chủ VieNeu-TTS local (kiểm tra CORS hoặc cổng).',
+          ? 'Hết thời gian kết nối (3.5s) — kiểm tra dịch vụ giọng đọc cục bộ đã chạy chưa.'
+          : 'Không kết nối được tới máy chủ giọng đọc cục bộ (kiểm tra CORS hoặc cổng).',
     };
   } finally {
     clearTimeout(timer);
@@ -262,7 +262,7 @@ function mapRawVoicesToOptions(
     if (typeof item === 'string') {
       const inferred = inferVoiceGender({ id: item }) ?? undefined;
       const region = inferVoiceRegion({ id: item }) ?? undefined;
-      return { id: item, label: `${item} (VieNeu local)`, source: 'vieneu-local' as const, gender: inferred, region };
+      return { id: item, label: `${item} (Cục bộ)`, source: 'vieneu-local' as const, gender: inferred, region };
     }
     const obj = item as {
       id?: string;
@@ -275,7 +275,7 @@ function mapRawVoicesToOptions(
     const id = obj.id ?? obj.name ?? 'default';
     const rawLabel = obj.label ?? obj.name ?? id;
     const hasStar = obj.featured !== undefined && obj.featured !== null && !rawLabel.startsWith('⭐');
-    const label = `${hasStar ? '⭐ ' : ''}${rawLabel} (VieNeu local)`;
+    const label = `${hasStar ? '⭐ ' : ''}${rawLabel} (Cục bộ)`;
     const inferred = inferVoiceGender({ id, label, gender: obj.gender }) ?? undefined;
     const region = inferVoiceRegion({ id, label, region: obj.region }) ?? undefined;
     return {
@@ -332,7 +332,7 @@ async function callLocalVieNeuSynthesize(
     const json = await studioApi.synthesizeLocalTtsProxy(params, signal);
     const b64 = json.audio_base64 ?? json.wav_base64 ?? json.audio;
     if (!b64) {
-      throw new Error('VieNeu-TTS trả về JSON nhưng thiếu trường audio_base64.');
+      throw new Error('Dịch vụ giọng đọc cục bộ trả về JSON nhưng thiếu trường audio_base64.');
     }
     return b64;
   }
@@ -351,7 +351,7 @@ async function callLocalVieNeuSynthesize(
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
-    throw new Error(`VieNeu-TTS trả về lỗi HTTP ${res.status}: ${errText.slice(0, 160)}`);
+    throw new Error(`Dịch vụ giọng đọc cục bộ trả về lỗi HTTP ${res.status}: ${errText.slice(0, 160)}`);
   }
 
   const contentType = res.headers.get('content-type') ?? '';
@@ -359,14 +359,14 @@ async function callLocalVieNeuSynthesize(
     const json = (await res.json()) as { audio_base64?: string; wav_base64?: string; audio?: string };
     const b64 = json.audio_base64 ?? json.wav_base64 ?? json.audio;
     if (!b64) {
-      throw new Error('VieNeu-TTS trả về JSON nhưng thiếu trường audio_base64.');
+      throw new Error('Dịch vụ giọng đọc cục bộ trả về JSON nhưng thiếu trường audio_base64.');
     }
     return b64;
   }
 
   const buf = await res.arrayBuffer();
   if (buf.byteLength < 44) {
-    throw new Error('VieNeu-TTS trả về dữ liệu WAV không hợp lệ (< 44 byte).');
+    throw new Error('Dịch vụ giọng đọc cục bộ trả về dữ liệu WAV không hợp lệ (< 44 byte).');
   }
   return arrayBufferToBase64(buf);
 }
@@ -431,7 +431,7 @@ export async function synthesizeSingleLine(params: {
 
     if (!settings.ttsFallbackGemini) {
       throw new Error(
-        `Lỗi VieNeu-TTS local tại ${shotId} (câu ${lineIndex + 1}): ${localErr?.message ?? 'Không thể kết nối'}`,
+        `Lỗi dịch vụ giọng đọc cục bộ tại ${shotId} (câu ${lineIndex + 1}): ${localErr?.message ?? 'Không thể kết nối'}`,
       );
     }
   }

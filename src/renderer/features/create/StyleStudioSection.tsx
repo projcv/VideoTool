@@ -96,7 +96,7 @@ export function StyleStudioSection({ project, onUpdateProject }: StyleStudioSect
             <Sparkles className="w-3.5 h-3.5 text-primary" strokeWidth={1.75} />
             Tổ hợp phong cách 1-chạm (Combo)
           </span>
-          <span className="text-[11px] text-text-muted">Ảnh xem trước kết xuất trực tiếp bằng PixiJS v8</span>
+          <span className="text-[11px] text-text-muted">Ảnh xem trước được kết xuất trực tiếp theo phong cách đã chọn</span>
         </div>
 
         <div className="grid grid-cols-1 @md:grid-cols-2 @4xl:grid-cols-4 gap-3">
@@ -196,7 +196,7 @@ export function StyleStudioSection({ project, onUpdateProject }: StyleStudioSect
       <div className="p-3.5 rounded-[var(--radius-md)] bg-surface-subtle/60 border border-border grid grid-cols-1 @md:grid-cols-2 gap-3.5 items-center">
         <FormField
           label="Không gian bối cảnh & Phối cảnh 3D"
-          hint="Bật 3D chiều sâu (Three.js) để dựng phòng/phố 3D thật, bàn tiền cảnh, đèn phản chiếu từ đạo cụ và góc máy phối cảnh."
+          hint="Bật chế độ Nâng cao (2.5D & 3D) để dựng không gian đa lớp chiều sâu, vật thể tiền cảnh, ánh sáng phản chiếu và góc máy phối cảnh."
         >
           {({ id, describedBy }) => (
             <Select

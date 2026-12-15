@@ -40,7 +40,7 @@ export function GuideDialog({ open, onClose, guideMarkdown, onCopied }: GuideDia
       onClose={onClose}
       size="xl"
       title={`Hướng dẫn định dạng Script JSON (${SCRIPT_GUIDE_VERSION})`}
-      description="Khớp từng byte với tệp SCRIPT_JSON_GUIDE.md. Bạn có thể sao chép hoặc tải xuống gửi cho ChatGPT / Gemini để tạo kịch bản chuẩn."
+      description="Khớp từng byte với tệp SCRIPT_JSON_GUIDE.md. Bạn có thể sao chép hoặc tải xuống để soạn thảo kịch bản chuẩn."
       footer={
         <>
           <Button

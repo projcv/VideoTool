@@ -351,8 +351,8 @@ export function StyleStudioPanel({ project, onUpdateProject }: StyleStudioPanelP
 
           <span className="text-[11px] text-[#64748B]">
             {loadingPreviews
-              ? 'Đang dựng ảnh xem trước trực tiếp từ PixiJS...'
-              : 'Ảnh xem trước được kết xuất trực tiếp bằng engine PixiJS v8'}
+              ? 'Đang dựng ảnh xem trước trực tiếp...'
+              : 'Ảnh xem trước được kết xuất trực tiếp theo phong cách đã chọn'}
           </span>
         </div>
 

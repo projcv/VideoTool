@@ -1412,6 +1412,375 @@ function populateSceneLayers(
       break;
     }
 
+    case 'lake-shore': {
+      // Bờ hồ yên bình 2.5D: núi mờ sương, mặt hồ xanh ngọc gợn sóng, cầu tàu gỗ, bãi đá cuội & lau sậy đung đưa
+      drawSkyBackdrop(sky, lighting, timeOfDay, clampedHorizon + 40, seedKey);
+      drawFarMountains(far, clampedHorizon + 15, lighting, timeOfDay, seedKey);
+
+      // Rừng cây ven bờ đối diện
+      const shoreTreeCol = isNight ? 0x0f2922 : isSunset ? 0x3b302a : 0x1f6e43;
+      for (let tx = -40; tx <= W + 60; tx += 74) {
+        const tr = 28 + rng.range(0, 26);
+        far.circle(tx, clampedHorizon + 8, tr).fill({ color: shoreTreeCol, alpha: 0.84 });
+      }
+
+      // Mặt hồ rộng chuyển sắc xanh ngọc mượt
+      const lakeTop = isNight ? '#071E38' : isSunset ? '#312E81' : '#0284C7';
+      const lakeMid = isNight ? '#0C3559' : isSunset ? '#9A3412' : '#0EA5E9';
+      const lakeNear = isNight ? '#164E63' : isSunset ? '#F59E0B' : '#38BDF8';
+      const lakeH = Math.max(220, groundTopY - clampedHorizon + 30);
+      drawVerticalGradient(mid, -PAD, clampedHorizon, W + PAD * 2, lakeH, lakeTop, lakeMid, lakeNear, 18);
+
+      // Phản chiếu nắng / trăng lấp lánh trên mặt hồ động theo thời gian
+      const glintCol = isNight ? 0xfef08a : isSunset ? 0xfde047 : 0xe0f2fe;
+      for (let gi = 0; gi < 11; gi += 1) {
+        const frac = gi / 10;
+        const gy = clampedHorizon + 24 + frac * (lakeH - 60);
+        const gw = 44 + frac * 120 + Math.sin(tSec * 2.2 + gi * 0.9) * 16;
+        dynamic.roundRect(740 - gw * 0.5, gy, gw, 5 + frac * 4, 4).fill({ color: glintCol, alpha: 0.44 - frac * 0.16 });
+      }
+
+      // Gợn sóng nhẹ ngang mặt hồ
+      for (let wi = 0; wi < 7; wi += 1) {
+        const wy = clampedHorizon + 34 + wi * ((lakeH - 55) / 7);
+        const shift = Math.sin(tSec * 1.6 + wi * 1.2) * 24;
+        dynamic.moveTo(-PAD, wy);
+        for (let wx = -PAD; wx <= W + PAD; wx += 150) {
+          dynamic.quadraticCurveTo(wx + 75, wy - 6 + Math.sin(tSec * 2 + wx * 0.012 + wi) * 4, wx + 150, wy + shift * 0.06);
+        }
+        dynamic.stroke({ width: 2.5 + wi * 0.25, color: isNight ? 0x7dd3fc : 0xf0f9ff, alpha: 0.26 + wi * 0.04 });
+      }
+
+      // Cầu tàu gỗ bên trái vươn ra mặt hồ
+      const pierY = groundTopY - 125;
+      mid.poly([-PAD, pierY + 26, 260, pierY, 275, pierY + 34, -PAD, pierY + 72]).fill({ color: isNight ? 0x451a03 : 0x92400e }).stroke({ width: 4, color: 0x29150b });
+      for (const px of [48, 146, 242]) {
+        mid.rect(px, pierY + 18, 18, 120).fill({ color: isNight ? 0x2e1406 : 0x78350f }).stroke({ width: 3, color: 0x1c1008 });
+      }
+
+      // Cây liễu / cây xanh ven bờ bên phải đung đưa nhẹ
+      drawLayeredTree(dynamic, 975, groundTopY + 16, 440, timeOfDay, isNight ? 0x064e3b : 0x15803d, Math.sin(tSec * 1.5) * 9);
+
+      // Bờ cỏ xanh & dải đá cuội tự nhiên ven mép nước
+      const bankTop = isNight ? '#143321' : isSunset ? '#5D7023' : '#4D9E3A';
+      const bankBot = isNight ? '#0B1F14' : isSunset ? '#2E3A12' : '#2D6A27';
+      drawVerticalGradient(nearGround, -PAD, groundTopY, W + PAD * 2, H + PAD - groundTopY, bankTop, bankTop, bankBot, 14);
+      // Mép nước sóng vỗ nhẹ vào bãi đá cuội
+      nearGround.roundRect(-PAD, groundTopY - 14, W + PAD * 2, 30, 12).fill({ color: isNight ? 0x334155 : 0x94a3b8, alpha: 0.72 });
+      for (let pi = 0; pi < 16; pi += 1) {
+        const px = 40 + pi * 68 + rng.range(-14, 14);
+        const py = groundTopY + rng.range(6, 56);
+        const rw = rng.range(16, 32);
+        nearGround.ellipse(px, py, rw, rw * 0.48).fill({ color: pi % 2 === 0 ? 0x94a3b8 : 0x64748b }).stroke({ width: 2, color: 0x334155, alpha: 0.7 });
+      }
+
+      // Khóm lau sậy đung đưa ven bờ hai bên
+      for (const rx of [68, 92, 118, 945, 972, 1002]) {
+        const sway = Math.sin(tSec * 2.1 + rx * 0.05) * 14;
+        dynamic.moveTo(rx, groundTopY + 28).quadraticCurveTo(rx + sway * 0.5, groundTopY - 70, rx + sway, groundTopY - 145).stroke({ width: 5, color: isNight ? 0x14532d : 0x3f6212, cap: 'round' });
+        dynamic.ellipse(rx + sway, groundTopY - 148, 7, 18).fill({ color: isNight ? 0x451a03 : 0x92400e });
+      }
+      drawWindRibbons2D(dynamic, tSec, clampedHorizon - 140, groundTopY - 30, timeOfDay, 3);
+      break;
+    }
+
+    case 'beach-coast': {
+      // Bãi biển nhiệt đới 2.5D: trời biển, đảo xa, sóng trắng nhiều tầng, thuyền buồm, hải âu & hàng dừa đung đưa
+      drawSkyBackdrop(sky, lighting, timeOfDay, clampedHorizon + 35, seedKey);
+      const islandCol = isNight ? 0x0f2544 : isSunset ? 0x7c3a4c : 0x3b8299;
+      far.ellipse(160, clampedHorizon + 12, 240, 72).fill({ color: islandCol, alpha: 0.78 });
+      far.ellipse(940, clampedHorizon + 16, 260, 86).fill({ color: islandCol, alpha: 0.72 });
+
+      const seaTop = isNight ? '#071B34' : isSunset ? '#1D3557' : '#0369A1';
+      const seaMid = isNight ? '#0C3559' : isSunset ? '#1D6A8A' : '#0284C7';
+      const seaNear = isNight ? '#154B70' : isSunset ? '#2B93A8' : '#22D3EE';
+      const seaH = Math.max(190, groundTopY - clampedHorizon + 40);
+      drawVerticalGradient(mid, -PAD, clampedHorizon, W + PAD * 2, seaH, seaTop, seaMid, seaNear, 18);
+
+      const sunCol = isNight ? 0xe0f2fe : isSunset ? 0xfde047 : 0xfef9c3;
+      for (let si = 0; si < 9; si += 1) {
+        const frac = si / 8;
+        const sy = clampedHorizon + 20 + frac * (seaH - 70);
+        const sw = 46 + frac * 115 + Math.sin(tSec * 2.4 + si) * 14;
+        dynamic.roundRect(760 - sw * 0.5, sy, sw, 6 + frac * 5, 4).fill({ color: sunCol, alpha: 0.42 - frac * 0.18 });
+      }
+      for (let wi = 0; wi < 6; wi += 1) {
+        const wy = clampedHorizon + 38 + wi * ((seaH - 65) / 6);
+        const shift = Math.sin(tSec * 2.1 + wi * 1.1) * 28;
+        dynamic.moveTo(-PAD, wy);
+        for (let wx = -PAD; wx <= W + PAD; wx += 140) {
+          dynamic.quadraticCurveTo(wx + 70, wy - 10 + Math.sin(tSec * 2.4 + wx * 0.01 + wi) * 6, wx + 140, wy + shift * 0.08);
+        }
+        dynamic.stroke({ width: 3.2 + wi * 0.4, color: isNight ? 0xbae6fd : 0xf0f9ff, alpha: 0.34 + wi * 0.06 });
+      }
+      const boatX = 270 + Math.sin(tSec * 0.45) * 34;
+      const boatY = clampedHorizon + seaH * 0.34 + Math.sin(tSec * 2.1) * 7;
+      dynamic.poly([boatX - 46, boatY, boatX + 46, boatY, boatX + 32, boatY + 20, boatX - 32, boatY + 20]).fill({ color: isNight ? 0x451a03 : 0x92400e });
+      dynamic.poly([boatX, boatY - 76, boatX + 44, boatY - 8, boatX, boatY - 8]).fill({ color: isNight ? 0xcbd5e1 : 0xfffbeb });
+      for (let bi = 0; bi < 4; bi += 1) {
+        const bx = ((140 + bi * 110 + tSec * 46) % (W + 260)) - 130;
+        const by = clampedHorizon - 170 + Math.sin(tSec * 2.2 + bi) * 18 + bi * 22;
+        const wing = Math.sin(tSec * 7.5 + bi * 1.3) * 9;
+        dynamic.moveTo(bx - 16, by + wing).quadraticCurveTo(bx - 6, by - 6, bx, by).quadraticCurveTo(bx + 6, by - 6, bx + 16, by + wing).stroke({ width: 3.4, color: isNight ? 0xcbd5e1 : 0xffffff, alpha: 0.85 });
+      }
+
+      const sandTop = isNight ? '#4A433A' : isSunset ? '#D99B58' : '#F3D69C';
+      const sandBot = isNight ? '#2B2722' : isSunset ? '#9A5B2C' : '#CFA86E';
+      drawVerticalGradient(nearGround, -PAD, groundTopY, W + PAD * 2, H + PAD - groundTopY, sandTop, sandTop, sandBot, 12);
+      const foamOffset = Math.sin(tSec * 2.2) * 14;
+      dynamic.moveTo(-PAD, groundTopY + foamOffset);
+      for (let fx = -PAD; fx <= W + PAD; fx += 150) {
+        dynamic.quadraticCurveTo(fx + 75, groundTopY - 14 + foamOffset, fx + 150, groundTopY + 4 + foamOffset);
+      }
+      dynamic.stroke({ width: 12, color: isNight ? 0xbae6fd : 0xffffff, alpha: 0.78, cap: 'round' });
+      drawPalmTree2D(dynamic, 95, groundTopY + 46, 510, 1, timeOfDay, tSec);
+      drawPalmTree2D(dynamic, 985, groundTopY + 52, 540, -1, timeOfDay, tSec + 1.2);
+      drawWindRibbons2D(dynamic, tSec, clampedHorizon - 180, groundTopY - 30, timeOfDay, 5);
+      break;
+    }
+
+    case 'forest-camp': {
+      // Rừng thông & khu cắm trại 2.5D: núi xa, thông nhiều tầng, lều phát sáng ấm & đống lửa trại lập lòe
+      drawSkyBackdrop(sky, lighting, timeOfDay, clampedHorizon + 50, seedKey);
+      drawFarMountains(far, clampedHorizon + 20, lighting, timeOfDay, seedKey);
+
+      // Rừng thông nhiều lớp
+      const pineDark = isNight ? 0x052e16 : isSunset ? 0x14532d : 0x166534;
+      const pineMid = isNight ? 0x064e3b : isSunset ? 0x15803d : 0x22c55e;
+      const pinePositions = [75, 195, 315, 765, 890, 1010];
+      for (let i = 0; i < pinePositions.length; i += 1) {
+        const px = pinePositions[i]!;
+        const ph = 330 + (i % 2) * 95;
+        const baseY = groundTopY + 14;
+        mid.rect(px - 14, baseY - 90, 28, 95).fill({ color: 0x451a03 });
+        for (let tier = 0; tier < 3; tier += 1) {
+          const ty = baseY - 70 - tier * (ph * 0.25);
+          const tw = 96 - tier * 20;
+          mid.poly([px, ty - ph * 0.34, px + tw, ty, px - tw, ty]).fill({ color: tier % 2 === 0 ? pineDark : pineMid });
+        }
+      }
+
+      // Lều cắm trại chữ A màu cam ấm (phát sáng bên trong lúc hoàng hôn / đêm)
+      const tentX = 760;
+      const tentY = groundTopY + 12;
+      mid.poly([tentX - 150, tentY, tentX, tentY - 220, tentX + 150, tentY]).fill({ color: isNight ? 0xb45309 : 0xf59e0b }).stroke({ width: 5, color: 0x451a03, join: 'round' });
+      mid.poly([tentX - 58, tentY, tentX, tentY - 142, tentX + 58, tentY]).fill({ color: isNight || isSunset ? 0xfef08a : 0x451a03, alpha: 0.9 });
+      if (isNight || isSunset) {
+        drawLampGlow(dynamic, tentX, tentY - 60, 160, 0xfbbf24, 0.35);
+      }
+
+      // Mặt đất cỏ rừng + vệt sáng lửa trại
+      const forestTop = isNight ? '#0B1F14' : isSunset ? '#3F4F19' : '#3F6212';
+      const forestBot = isNight ? '#05120A' : isSunset ? '#20290C' : '#1A2E05';
+      drawVerticalGradient(nearGround, -PAD, groundTopY, W + PAD * 2, H + PAD - groundTopY, forestTop, forestTop, forestBot, 14);
+
+      // Đống lửa trại xếp đá + ngọn lửa lập lòe + tàn lửa bay lên
+      const fireX = 330;
+      const fireY = groundTopY + 58;
+      for (const ox of [-46, -24, 0, 24, 46]) {
+        nearGround.ellipse(fireX + ox, fireY + 12, 18, 11).fill({ color: 0x64748b }).stroke({ width: 2, color: 0x1e293b });
+      }
+      const flicker = Math.sin(tSec * 9.5) * 9 + Math.cos(tSec * 14) * 5;
+      drawLampGlow(dynamic, fireX, fireY - 26, 220 + flicker * 3, 0xf97316, isNight ? 0.65 : 0.42);
+      dynamic.poly([fireX - 36, fireY + 4, fireX - 12, fireY - 82 - flicker, fireX + 8, fireY - 46, fireX + 20, fireY - 94 + flicker * 0.6, fireX + 38, fireY + 4]).fill({ color: 0xf97316 });
+      dynamic.poly([fireX - 20, fireY + 4, fireX, fireY - 58 - flicker * 0.7, fireX + 20, fireY + 4]).fill({ color: 0xfef08a });
+      for (let ei = 0; ei < 6; ei += 1) {
+        const prog = (tSec * 0.55 + ei * 0.17) % 1;
+        const ex = fireX + Math.sin(tSec * 3.5 + ei * 2) * 32;
+        const ey = fireY - 30 - prog * 180;
+        dynamic.circle(ex, ey, 3.2 * (1 - prog * 0.5)).fill({ color: 0xfde047, alpha: (1 - prog) * 0.85 });
+      }
+      break;
+    }
+
+    case 'classroom': {
+      // Lớp học hiện đại 2.5D: tường kem sáng, bảng xanh lớn, cửa sổ tràn nắng, đồng hồ chạy kim & dãy bàn gỗ
+      const wallTop = isNight ? '#1E293B' : isSunset ? '#FDE68A' : '#FEFCE8';
+      const wallBot = isNight ? '#0F172A' : isSunset ? '#FDBA74' : '#FEF3C7';
+      drawVerticalGradient(sky, -PAD, -PAD, W + PAD * 2, groundTopY + PAD, wallTop, wallTop, wallBot, 16);
+      // Phào chân tường xanh lá dịu
+      mid.rect(-PAD, groundTopY - 190, W + PAD * 2, 190).fill({ color: isNight ? 0x1e3a3a : 0xd1fae5, alpha: 0.75 });
+      mid.rect(-PAD, groundTopY - 196, W + PAD * 2, 10).fill({ color: 0x059669, alpha: 0.6 });
+
+      // Bảng xanh lớp học ở trung tâm hậu cảnh
+      const boardY = Math.max(250, groundTopY - 720);
+      mid.roundRect(140, boardY, 800, 390, 10).fill({ color: 0x14532d }).stroke({ width: 14, color: 0x92400e });
+      mid.rect(168, boardY + 382, 744, 16).fill({ color: 0xb45309 });
+      // Nét phấn minh họa gọn trên bảng
+      mid.moveTo(210, boardY + 92).lineTo(540, boardY + 92).stroke({ width: 4, color: 0xf8fafc, alpha: 0.55, cap: 'round' });
+      mid.moveTo(210, boardY + 148).lineTo(480, boardY + 148).stroke({ width: 3.5, color: 0xfef08a, alpha: 0.5, cap: 'round' });
+      mid.moveTo(210, boardY + 204).lineTo(620, boardY + 204).stroke({ width: 3.5, color: 0xf8fafc, alpha: 0.42, cap: 'round' });
+      mid.circle(770, boardY + 180, 68).stroke({ width: 3.5, color: 0xbae6fd, alpha: 0.52 });
+      mid.moveTo(770, boardY + 180).lineTo(838, boardY + 180).stroke({ width: 3, color: 0xfef08a, alpha: 0.6 });
+
+      // Đồng hồ lớp học chạy kim tất định
+      const clkX = 540;
+      const clkY = boardY - 82;
+      mid.circle(clkX, clkY, 54).fill({ color: 0xffffff }).stroke({ width: 8, color: 0x1e293b });
+      dynamic.moveTo(clkX, clkY).lineTo(clkX + Math.cos(tSec * 0.5 - 1.5) * 34, clkY + Math.sin(tSec * 0.5 - 1.5) * 34).stroke({ width: 4, color: 0x1e293b, cap: 'round' });
+      dynamic.moveTo(clkX, clkY).lineTo(clkX + 20, clkY - 12).stroke({ width: 5, color: 0x0f172a, cap: 'round' });
+
+      // Vệt nắng ấm chiếu chéo từ cửa sổ lớp học (ban ngày / hoàng hôn)
+      if (!isNight) {
+        dynamic.poly([0, boardY + 120, 220, boardY + 40, 440, groundTopY + 140, 0, groundTopY + 140]).fill({ color: isSunset ? 0xfdba74 : 0xfef9c3, alpha: 0.14 });
+      }
+      // Sàn gỗ lớp học phối cảnh
+      drawPerspectiveGround(nearGround, groundTopY, clampedHorizon, isNight ? 0x452c1a : 0xb4845c, isNight ? 0x29180d : 0x855c3c, 0x451a03, 0.28, 9);
+      break;
+    }
+
+    case 'hospital-clinic': {
+      // Phòng khám & Y tế 2.5D: tường sạch trắng-xanh, biểu tượng chữ thập, tủ thuốc kính & màn hình ECG động
+      const wallTop = isNight ? '#0F172A' : '#F8FAFC';
+      const wallBot = isNight ? '#1E293B' : '#E0F2FE';
+      drawVerticalGradient(sky, -PAD, -PAD, W + PAD * 2, groundTopY + PAD, wallTop, wallTop, wallBot, 16);
+      mid.rect(-PAD, groundTopY - 220, W + PAD * 2, 220).fill({ color: isNight ? 0x1e3a5f : 0xbae6fd, alpha: 0.55 });
+
+      // Huy hiệu chữ thập y tế + biển phòng khám gọn
+      const topY = Math.max(240, groundTopY - 740);
+      mid.roundRect(458, topY, 164, 164, 28).fill({ color: 0xffffff, alpha: isNight ? 0.9 : 1 }).stroke({ width: 6, color: 0x0284c7 });
+      mid.rect(520, topY + 34, 40, 96).fill({ color: 0x0284c7 });
+      mid.rect(492, topY + 62, 96, 40).fill({ color: 0x0284c7 });
+
+      // Tủ thuốc kính y tế bên trái
+      mid.roundRect(70, topY + 140, 240, 480, 12).fill({ color: isNight ? 0x1e293b : 0xffffff }).stroke({ width: 6, color: 0x64748b });
+      for (let sy = 1; sy <= 3; sy += 1) {
+        const y = topY + 140 + sy * 115;
+        mid.moveTo(82, y).lineTo(298, y).stroke({ width: 4, color: 0x94a3b8 });
+        mid.roundRect(102, y - 48, 36, 44, 6).fill({ color: 0x38bdf8 });
+        mid.roundRect(156, y - 56, 42, 52, 6).fill({ color: 0x10b981 });
+        mid.roundRect(216, y - 42, 46, 38, 6).fill({ color: 0xf43f5e, alpha: 0.85 });
+      }
+
+      // Màn hình theo dõi nhịp tim ECG bên phải với sóng nhịp tim chạy tất định
+      const monX = 720;
+      const monY = topY + 210;
+      const monW = 280;
+      const monH = 195;
+      mid.roundRect(monX, monY, monW, monH, 14).fill({ color: 0x0f172a }).stroke({ width: 7, color: 0x475569 });
+      dynamic.moveTo(monX + 18, monY + 102);
+      for (let px = 0; px <= monW - 36; px += 8) {
+        const phase = ((px / 55) - tSec * 1.8) % 1;
+        const p = phase < 0 ? phase + 1 : phase;
+        let dy = 0;
+        if (p > 0.36 && p < 0.44) dy = -48 * Math.sin(((p - 0.36) / 0.08) * Math.PI);
+        else if (p >= 0.44 && p < 0.5) dy = 34 * Math.sin(((p - 0.44) / 0.06) * Math.PI);
+        dynamic.lineTo(monX + 18 + px, monY + 102 + dy);
+      }
+      dynamic.stroke({ width: 4, color: 0x22c55e, cap: 'round', join: 'round' });
+
+      // Sàn vinyl y tế sáng bóng phối cảnh
+      drawPerspectiveGround(nearGround, groundTopY, clampedHorizon, isNight ? 0x1e293b : 0xdbeafe, isNight ? 0x0f172a : 0xbfdbfe, 0x64748b, 0.22, 8);
+      break;
+    }
+
+    case 'science-lab': {
+      // Phòng thí nghiệm công nghệ cao 2.5D: trụ kính mẫu vật phát sáng, vòng hologram xoay động & bình hóa chất sủi bọt
+      drawVerticalGradient(sky, -PAD, -PAD, W + PAD * 2, groundTopY + PAD, '#040814', '#0F172A', '#1E293B', 18);
+      // Lưới kỹ thuật tinh tế trên vách phòng lab
+      for (let gx = 0; gx <= W; gx += 108) {
+        far.moveTo(gx, 0).lineTo(gx, groundTopY).stroke({ width: 1.2, color: 0x06b6d4, alpha: 0.14 });
+      }
+      // Hai trụ mẫu sinh học phát sáng hai bên
+      const cylTop = Math.max(260, groundTopY - 720);
+      for (const [cx, col] of [[155, 0x06b6d4], [925, 0xa855f7]] as const) {
+        mid.roundRect(cx - 72, cylTop, 144, 520, 24).fill({ color: col, alpha: 0.16 }).stroke({ width: 5, color: col });
+        mid.roundRect(cx - 86, cylTop - 22, 172, 34, 8).fill({ color: 0x334155 });
+        mid.roundRect(cx - 86, cylTop + 508, 172, 34, 8).fill({ color: 0x334155 });
+        // Bọt khí nổi lên trong trụ kính
+        for (let bi = 0; bi < 6; bi += 1) {
+          const prog = (tSec * 0.4 + bi * 0.17) % 1;
+          const by = cylTop + 490 - prog * 460;
+          const bx = cx + Math.sin(tSec * 2 + bi * 1.9) * 32;
+          dynamic.circle(bx, by, 5 + (bi % 3) * 3).fill({ color: col, alpha: 0.65 * (1 - prog * 0.4) });
+        }
+      }
+      // Vòng holographic trung tâm quay mượt
+      const holoY = cylTop + 230;
+      drawLampGlow(dynamic, W / 2, holoY, 210, 0x22d3ee, 0.25);
+      dynamic.circle(W / 2, holoY, 136).stroke({ width: 4, color: 0x22d3ee, alpha: 0.55 });
+      const ang = tSec * 1.2;
+      dynamic.arc(W / 2, holoY, 102, ang, ang + Math.PI * 1.3).stroke({ width: 6, color: 0x38bdf8, alpha: 0.8 });
+      dynamic.arc(W / 2, holoY, 72, -ang * 1.4, -ang * 1.4 + Math.PI * 1.1).stroke({ width: 5, color: 0xa855f7, alpha: 0.78 });
+
+      // Sàn phòng lab phản quang cyan
+      drawPerspectiveGround(nearGround, groundTopY, clampedHorizon, 0x111827, 0x020617, 0x06b6d4, 0.26, 9);
+      break;
+    }
+
+    case 'space-station': {
+      // Trạm vũ trụ ngoài không gian 2.5D: cửa kính toàn cảnh nhìn ra Trái Đất xanh, dải sao lấp lánh & boong hợp kim
+      drawVerticalGradient(sky, -PAD, -PAD, W + PAD * 2, groundTopY + PAD, '#01030A', '#020617', '#0B132B', 18);
+      for (let si = 0; si < 95; si += 1) {
+        const sx = rng.range(0, W);
+        const sy = rng.range(0, groundTopY - 40);
+        const sr = rng.range(1.2, 3.4);
+        const pulse = 0.45 + 0.55 * Math.sin(tSec * rng.range(1.4, 3.8) + si);
+        dynamic.circle(sx, sy, sr).fill({ color: si % 5 === 0 ? 0x7dd3fc : 0xf8fafc, alpha: 0.35 + pulse * 0.65 });
+      }
+
+      // Trái Đất cong phía dưới cửa sổ quan sát với quầng khí quyển xanh sáng
+      const earthY = groundTopY + 340;
+      far.circle(W * 0.5, earthY, 640).fill({ color: 0x38bdf8, alpha: 0.22 });
+      far.circle(W * 0.5, earthY, 608).fill({ color: 0x1d4ed8 });
+      far.ellipse(390, groundTopY - 120, 175, 85).fill({ color: 0x22c55e, alpha: 0.65 });
+      far.ellipse(735, groundTopY - 80, 155, 70).fill({ color: 0x16a34a, alpha: 0.62 });
+      // Vệt mây trắng trôi chậm quanh Trái Đất
+      const cloudShift = Math.sin(tSec * 0.25) * 35;
+      dynamic.ellipse(520 + cloudShift, groundTopY - 170, 210, 28).fill({ color: 0xffffff, alpha: 0.35 });
+
+      // Khung sườn khoang quan sát hợp kim hai bên & trên cùng
+      mid.poly([-PAD, -PAD, 145, -PAD, 95, groundTopY, -PAD, groundTopY]).fill({ color: 0x1e293b }).stroke({ width: 6, color: 0x475569 });
+      mid.poly([W + PAD, -PAD, W - 145, -PAD, W - 95, groundTopY, W + PAD, groundTopY]).fill({ color: 0x1e293b }).stroke({ width: 6, color: 0x475569 });
+      mid.rect(-PAD, -PAD, W + PAD * 2, 165).fill({ color: 0x0f172a }).stroke({ width: 5, color: 0x334155 });
+      // Đèn viền xanh lam trạng thái khoang tàu
+      dynamic.moveTo(118, 175).lineTo(88, groundTopY - 20).stroke({ width: 5, color: 0x38bdf8, alpha: 0.7 + Math.sin(tSec * 3) * 0.2 });
+      dynamic.moveTo(W - 118, 175).lineTo(W - 88, groundTopY - 20).stroke({ width: 5, color: 0x38bdf8, alpha: 0.7 + Math.sin(tSec * 3) * 0.2 });
+
+      // Sàn boong trạm vũ trụ phối cảnh
+      drawPerspectiveGround(nearGround, groundTopY, clampedHorizon, 0x1e293b, 0x090d16, 0x38bdf8, 0.28, 9);
+      break;
+    }
+
+    case 'ancient-library': {
+      // Thư viện cổ điển 2.5D: kệ sách gỗ nhiều tầng, vòm cổ điển, đèn chụp xanh tỏa ánh vàng ấm & sàn gỗ bóng
+      const wallTop = isNight ? '#1C110A' : '#3B2314';
+      const wallBot = isNight ? '#2B190E' : '#5C3A21';
+      drawVerticalGradient(sky, -PAD, -PAD, W + PAD * 2, groundTopY + PAD, wallTop, wallTop, wallBot, 16);
+
+      // Kệ sách gỗ cao tầng lấp đầy gáy sách đa sắc trầm
+      const bookColors = [0x991b1b, 0x1e3a8a, 0x166534, 0x92400e, 0x581c87, 0x854d0e];
+      const topShelfY = Math.max(220, groundTopY - 820);
+      for (let row = 0; row < 5; row += 1) {
+        const sy = topShelfY + row * 150;
+        if (sy > groundTopY - 40) break;
+        mid.rect(50, sy, W - 100, 18).fill({ color: 0x78350f }).stroke({ width: 3, color: 0x29150b });
+        for (let bx = 74; bx < W - 100; bx += 34) {
+          const bh = 84 + Math.floor(rng.range(0, 38));
+          const col = bookColors[Math.floor(rng.range(0, bookColors.length))]!;
+          mid.rect(bx, sy - bh, 27, bh).fill({ color: col }).stroke({ width: 2, color: 0x1c1008 });
+          mid.rect(bx + 4, sy - bh + 16, 19, 5).fill({ color: 0xfacc15, alpha: 0.55 });
+        }
+      }
+      // Hai cột gỗ vòm cổ điển tạo chiều sâu khung hình
+      mid.rect(-PAD, -PAD, 108, groundTopY + PAD).fill({ color: 0x451a03 }).stroke({ width: 5, color: 0x1c1008 });
+      mid.rect(W - 108 + PAD, -PAD, 108, groundTopY + PAD).fill({ color: 0x451a03 }).stroke({ width: 5, color: 0x1c1008 });
+
+      // Đèn bàn chụp xanh lá cổ điển tỏa hào quang vàng ấm động
+      const lampPulse = 0.92 + 0.08 * Math.sin(tSec * 3.8);
+      for (const lx of [220, 860]) {
+        const ly = groundTopY - 120;
+        drawLampGlow(dynamic, lx, ly + 15, 190 * lampPulse, 0xfbbf24, isNight ? 0.65 : 0.42);
+        mid.rect(lx - 8, ly + 12, 16, 108).fill({ color: 0xca8a04 });
+        mid.poly([lx - 48, ly + 20, lx - 28, ly - 24, lx + 28, ly - 24, lx + 48, ly + 20]).fill({ color: 0x059669 }).stroke({ width: 4, color: 0x064e3b });
+      }
+
+      // Sàn gỗ thư viện phối cảnh + thảm đỏ cổ điển
+      drawPerspectiveGround(nearGround, groundTopY, clampedHorizon, isNight ? 0x3b2314 : 0x6b4423, isNight ? 0x1c1008 : 0x452711, 0x29150b, 0.34, 9);
+      nearGround.poly([250, groundTopY + 12, W - 250, groundTopY + 12, W - 110, H + PAD, 110, H + PAD]).fill({ color: 0x7f1d1d, alpha: 0.72 }).stroke({ width: 6, color: 0xca8a04 });
+      break;
+    }
+
     case 'studio-board':
     default: {
       // Sân khấu bảng giải thích chuyên nghiệp có chiều sâu gradient + lưới kỹ thuật phối cảnh

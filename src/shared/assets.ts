@@ -140,6 +140,55 @@ export const BACKGROUND_MANIFEST: readonly BackgroundAssetMeta[] = [
     tags: ['khoa học', 'phát minh', 'điện', 'lịch sử', 'xưởng gỗ'],
     palette: { skyTop: '#1E293B', skyBottom: '#334155', wall: '#4A553B', floor: '#5C3A21', accent: '#F59E0B' },
   },
+  // 8 bối cảnh chủ đề đa dạng 2.5D & 3D (Thiên nhiên, Giáo dục, Y tế, Khoa học, Vũ trụ, Tri thức)
+  {
+    id: 'lake-shore',
+    label: 'Bờ hồ yên bình',
+    tags: ['thiên nhiên', 'hồ nước', 'lia đá', 'câu cá', 'thư giãn', 'tâm sự'],
+    palette: { skyTop: '#38BDF8', skyBottom: '#E0F2FE', wall: '#0284C7', floor: '#65A30D', accent: '#0EA5E9' },
+  },
+  {
+    id: 'beach-coast',
+    label: 'Bãi biển nhiệt đới',
+    tags: ['biển', 'du lịch', 'mùa hè', 'gió biển', 'thiên nhiên'],
+    palette: { skyTop: '#0EA5E9', skyBottom: '#BAE6FD', wall: '#0284C7', floor: '#EED19C', accent: '#F59E0B' },
+  },
+  {
+    id: 'forest-camp',
+    label: 'Rừng thông & khu cắm trại',
+    tags: ['rừng', 'cắm trại', 'lửa trại', 'dã ngoại', 'sinh tồn', 'thiên nhiên'],
+    palette: { skyTop: '#1D4ED8', skyBottom: '#93C5FD', wall: '#166534', floor: '#3F6212', accent: '#F97316' },
+  },
+  {
+    id: 'classroom',
+    label: 'Lớp học hiện đại',
+    tags: ['giáo dục', 'lớp học', 'bài giảng', 'kiến thức', 'học sinh'],
+    palette: { skyTop: '#BAE6FD', skyBottom: '#F0F9FF', wall: '#FEF9C3', floor: '#B4845C', accent: '#15803D' },
+  },
+  {
+    id: 'hospital-clinic',
+    label: 'Phòng khám & Y tế',
+    tags: ['sức khỏe', 'y tế', 'bác sĩ', 'dinh dưỡng', 'chăm sóc'],
+    palette: { skyTop: '#E0F2FE', skyBottom: '#F8FAFC', wall: '#F1F5F9', floor: '#CBD5E1', accent: '#0EA5E9' },
+  },
+  {
+    id: 'science-lab',
+    label: 'Phòng thí nghiệm công nghệ cao',
+    tags: ['khoa học', 'công nghệ', 'sinh học', 'nghiên cứu', 'tương lai'],
+    palette: { skyTop: '#0F172A', skyBottom: '#1E293B', wall: '#1E293B', floor: '#334155', accent: '#06B6D4' },
+  },
+  {
+    id: 'space-station',
+    label: 'Trạm vũ trụ ngoài không gian',
+    tags: ['vũ trụ', 'thiên văn', 'phi hành gia', 'trái đất', 'tương lai'],
+    palette: { skyTop: '#020617', skyBottom: '#0F172A', wall: '#1E293B', floor: '#0F172A', accent: '#38BDF8' },
+  },
+  {
+    id: 'ancient-library',
+    label: 'Thư viện cổ điển & tri thức',
+    tags: ['sách', 'tri thức', 'lịch sử', 'triết lý', 'đọc sách', 'kinh tế'],
+    palette: { skyTop: '#291D14', skyBottom: '#452C1E', wall: '#5C3A21', floor: '#3E2723', accent: '#10B981' },
+  },
 ] as const;
 
 // 24 đạo cụ vector (đời sống + giải thích nguyên lý / cơ chế)
@@ -199,6 +248,13 @@ export const PROP_MANIFEST: readonly PropAssetMeta[] = [
   { id: 'steam-engine', label: 'Đầu máy hơi nước cổ điển', defaultScale: 1.25, tags: ['hơi nước', 'công nghiệp', 'lịch sử', 'máy móc'] },
   { id: 'transformer-box', label: 'Máy biến áp lưới điện', defaultScale: 1.15, tags: ['điện', 'lưới điện', 'kỹ thuật', 'công nghệ'] },
   { id: 'palace-pedestal', label: 'Bục trưng bày gỗ cổ điển', defaultScale: 1.05, tags: ['cung điện', 'trưng bày', 'bục gỗ', 'lịch sử'] },
+  // Đạo cụ tương tác cầm tay & thiên nhiên
+  { id: 'skipping-stone', label: 'Viên đá dẹt lia mặt hồ', defaultScale: 0.75, tags: ['đá', 'lia đá', 'bờ hồ', 'cầm tay', 'thiên nhiên'] },
+  { id: 'open-book', label: 'Quyển sách đang mở', defaultScale: 0.9, tags: ['sách', 'đọc sách', 'học tập', 'tri thức', 'cầm tay'] },
+  { id: 'fishing-rod', label: 'Cần câu cá bờ hồ', defaultScale: 1.0, tags: ['câu cá', 'bờ hồ', 'thư giãn', 'cầm tay'] },
+  { id: 'magnifying-glass', label: 'Kính lúp khám phá', defaultScale: 0.85, tags: ['khoa học', 'khám phá', 'trinh thám', 'cầm tay'] },
+  { id: 'lantern', label: 'Đèn lồng phát sáng', defaultScale: 0.9, tags: ['đèn lồng', 'buổi tối', 'cắm trại', 'lễ hội', 'cầm tay'] },
+  { id: 'soccer-ball', label: 'Quả bóng thể thao', defaultScale: 0.85, tags: ['bóng', 'thể thao', 'ném', 'vui chơi'] },
 ] as const;
 
 export const MUSIC_MANIFEST: readonly MusicAssetMeta[] = [
@@ -242,6 +298,23 @@ export const POSE_LABELS: Record<string, string> = {
   'walk-2': 'Bước đi phải',
   sit: 'Ngồi thư giãn',
   think: 'Chống cằm suy nghĩ',
+  hold: 'Cầm vật trên tay',
+  'throw-windup': 'Lấy đà ném / lia',
+  throw: 'Vung tay ném / lia',
+  'crouch-pickup': 'Cúi người nhặt vật',
+  wave: 'Vẫy tay chào hỏi',
+  cheer: 'Giơ tay ăn mừng',
+};
+
+export const CHARACTER_INTERACTION_LABELS: Record<string, string> = {
+  none: 'Không tương tác đặc biệt',
+  'skip-stone': 'Cầm đá & lia nảy trên mặt hồ (kèm sóng nước)',
+  'throw-prop': 'Lấy đà & ném vật thể theo vòng cung',
+  'pick-up-prop': 'Cúi xuống nhặt vật thể lên tay',
+  'drink-sip': 'Cầm ly đưa lên uống nhẹ',
+  'read-book': 'Cầm sách mở & chăm chú đọc',
+  'wave-greet': 'Vẫy tay chào thân thiện',
+  'fish-cast': 'Vung cần câu thả phao xuống mặt nước',
 };
 
 export const CAMERA_LABELS: Record<string, string> = {
@@ -260,7 +333,7 @@ export const CAMERA_LABELS: Record<string, string> = {
 
 export const SCENE_QUALITY_LABELS: Record<string, string> = {
   standard: '2D Tiêu chuẩn (tương thích dự án cũ)',
-  enhanced: 'Không gian 3D chiều sâu (Three.js + Ánh sáng thực)',
+  enhanced: 'Không gian 3D chiều sâu (Ánh sáng & Phối cảnh thực)',
 };
 
 export const CAMERA_ANGLE_LABELS: Record<string, string> = {
@@ -337,6 +410,8 @@ export const PROP_MOTION_LABELS: Record<string, string> = {
   run: 'Chạy băng qua / Chạy tới đích',
   fly: 'Bay lượn sóng hình sin',
   'arc-jump': 'Nhảy vòng cung parabol',
+  'skip-water': 'Lia nảy trên mặt nước (kèm gợn sóng)',
+  'throw-arc': 'Ném vòng cung có lực & xoay',
   swing: 'Đung đưa con lắc',
   shake: 'Rung lắc mạnh',
   bounce: 'Nảy tại chỗ',

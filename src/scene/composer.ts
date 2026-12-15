@@ -1,5 +1,11 @@
 import { Container, Graphics, Sprite, Text, TextStyle, type Renderer, type Texture } from 'pixi.js';
-import { buildCharacterView, updateCharacterView } from '../character/rig';
+import { POSES, type PoseData } from '../character/poses';
+import {
+  buildCharacterView,
+  computeHandStagePosition,
+  updateCharacterView,
+  type CharacterRigView,
+} from '../character/rig';
 import { createPrng, hashStringToSeed } from '../shared/prng';
 import type {
   CameraAngle,
@@ -13,6 +19,15 @@ import type {
 } from '../shared/schemas';
 import type { ResolvedSceneState } from '../shared/timeline';
 import type { z } from 'zod';
+import {
+  computeWaterSkipState,
+  drawFishingLineAndBobber,
+  drawLandingPuff,
+  drawSipSteam,
+  drawWaterSkipEffects,
+  resolveCharacterInteractionState,
+} from './interactions';
+export { computeWaterSkipState, resolveCharacterInteractionState };
 import type { AutoDirectDecision } from './autoDirect';
 import { buildBackgroundLayer } from './backgrounds';
 import {
@@ -106,6 +121,178 @@ function easeInOutCubic(t: number): number {
   return k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
 }
 
+function rotateVec2(x: number, y: number, rad: number): { x: number; y: number } {
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  return { x: x * c - y * s, y: x * s + y * c };
+}
+
+/** Tính tọa độ bàn tay tại một tư thế chuẩn (vd POSES.throw) để vật thể tách tay mượt không nhảy khi nhân vật đổi tư thế sau đó */
+function computePoseHandStagePosition(
+  view: CharacterRigView,
+  pose: PoseData,
+  hand: 'right' | 'left' = 'right',
+): { x: number; y: number } {
+  const armPivot = hand === 'left' ? view.leftArmPivot : view.rightArmPivot;
+  const forearmPivot = hand === 'left' ? view.leftForearmPivot : view.rightForearmPivot;
+  const handAnchor = hand === 'left' ? view.leftHandAnchor : view.rightHandAnchor;
+  const armRot = hand === 'left' ? pose.leftArmRot : pose.rightArmRot;
+  const forearmRot = hand === 'left' ? pose.leftForearmRot : pose.rightForearmRot;
+  const bodyY = (view.baseBodyY ?? -175) + pose.torsoY;
+
+  const p1 = rotateVec2(handAnchor.x, handAnchor.y, forearmRot);
+  const p2 = rotateVec2(p1.x + forearmPivot.x, p1.y + forearmPivot.y, armRot);
+  const p3 = rotateVec2(p2.x + armPivot.x, p2.y + armPivot.y, pose.torsoRot);
+  const localX = p3.x + view.bodyPivot.x;
+  const localY = p3.y + bodyY;
+
+  const scaledX = localX * view.root.scale.x;
+  const scaledY = localY * view.root.scale.y;
+  const worldOffset = rotateVec2(scaledX, scaledY, view.root.rotation);
+  return {
+    x: view.root.x + worldOffset.x,
+    y: view.root.y + worldOffset.y,
+  };
+}
+
+/** Gắn đạo cụ cầm tay, vật thể chờ nhặt, vật thể đã ném/lia mặt hồ và hiệu ứng tương tác cho 1 nhân vật */
+function renderCharacterInteractionExtras(params: {
+  rig: CharacterRigView;
+  interaction: ReturnType<typeof resolveCharacterInteractionState>;
+  facing: 'left' | 'right';
+  charX: number;
+  charY: number;
+  charScale: number;
+  shotTimeSec: number;
+  customObjects: ResolvedSceneState['customObjects'];
+  assetTexturesByPath?: ReadonlyMap<string, Texture>;
+  propsHostLayer: Container;
+  fxGraphics: Graphics;
+}): void {
+  const {
+    rig,
+    interaction,
+    facing,
+    charX,
+    charY,
+    charScale,
+    shotTimeSec,
+    customObjects,
+    assetTexturesByPath,
+    propsHostLayer,
+    fxGraphics,
+  } = params;
+
+  // 1. Vật thể đang nằm trong bàn tay nhân vật (gắn trực tiếp vào handAnchor để xoay khớp theo cánh tay)
+  if (interaction.heldPropId) {
+    const heldCustom = customObjects[interaction.heldPropId];
+    const heldNode = buildPropView(interaction.heldPropId, {
+      customObject: heldCustom,
+      timeSec: shotTimeSec,
+      assetTexturesByPath,
+    });
+    heldNode.x = interaction.heldPropOffsetX;
+    heldNode.y = interaction.heldPropOffsetY;
+    heldNode.rotation = interaction.heldPropRotation;
+    heldNode.scale.set(interaction.heldPropScale);
+    const anchor = interaction.heldHand === 'left' ? rig.leftHandAnchor : rig.rightHandAnchor;
+    anchor.addChild(heldNode);
+  }
+
+  // 2. Vật thể đặt sẵn trên mặt đất trước khoảnh khắc cúi xuống nhặt
+  if (interaction.groundPickupProp) {
+    const gp = interaction.groundPickupProp;
+    const groundNode = buildPropView(gp.propId, {
+      customObject: customObjects[gp.propId],
+      timeSec: shotTimeSec,
+      assetTexturesByPath,
+    });
+    groundNode.x = charX + gp.offsetX * charScale;
+    groundNode.y = charY + gp.offsetY * charScale;
+    groundNode.scale.set(gp.scale * charScale);
+    groundNode.zIndex = Math.round(charY + 4);
+    propsHostLayer.addChild(groundNode);
+  }
+
+  // 3. Vật thể vừa được nhân vật lia mặt hồ hoặc ném vòng cung
+  if (interaction.releasedProp) {
+    const rp = interaction.releasedProp;
+    const launchOrigin = computePoseHandStagePosition(rig, POSES.throw, interaction.heldHand);
+
+    if (rp.mode === 'skip-water') {
+      const skipState = computeWaterSkipState({
+        startX: launchOrigin.x,
+        startY: launchOrigin.y,
+        targetX: rp.targetX,
+        targetY: rp.targetY,
+        elapsedSec: rp.elapsedSec,
+        flightDurationSec: rp.flightDurationSec,
+        bounceCount: rp.bounceCount,
+        baseScale: rp.scale * Math.max(0.7, charScale),
+      });
+      drawWaterSkipEffects(fxGraphics, skipState.impacts);
+      if (skipState.visible) {
+        const stoneNode = buildPropView(rp.propId, {
+          customObject: customObjects[rp.propId],
+          timeSec: shotTimeSec,
+          isMovingFast: true,
+          assetTexturesByPath,
+        });
+        stoneNode.x = skipState.x;
+        stoneNode.y = skipState.y;
+        stoneNode.scale.set(skipState.scale);
+        stoneNode.rotation = skipState.rotation;
+        stoneNode.alpha = skipState.alpha;
+        stoneNode.zIndex = Math.round(skipState.y + 20);
+        propsHostLayer.addChild(stoneNode);
+      }
+    } else {
+      const p = Math.max(0, Math.min(1, rp.elapsedSec / Math.max(0.3, rp.flightDurationSec)));
+      const arcH = 210;
+      const px = launchOrigin.x + (rp.targetX - launchOrigin.x) * p;
+      const py = launchOrigin.y + (rp.targetY - launchOrigin.y) * p - Math.sin(p * Math.PI) * arcH;
+      const dirSign = rp.targetX >= launchOrigin.x ? 1 : -1;
+      const thrownNode = buildPropView(rp.propId, {
+        customObject: customObjects[rp.propId],
+        timeSec: shotTimeSec,
+        isMovingFast: p < 1,
+        assetTexturesByPath,
+      });
+      thrownNode.x = px;
+      thrownNode.y = py;
+      thrownNode.scale.set(rp.scale * Math.max(0.75, charScale) * (1 - p * 0.22));
+      thrownNode.rotation = p * Math.PI * 3.5 * dirSign;
+      thrownNode.zIndex = Math.round(py + 20);
+      propsHostLayer.addChild(thrownNode);
+
+      if (rp.elapsedSec >= rp.flightDurationSec) {
+        drawLandingPuff(fxGraphics, rp.targetX, rp.targetY, rp.elapsedSec - rp.flightDurationSec);
+      }
+    }
+  }
+
+  // 4. Dây câu + phao nổi trên mặt nước (fish-cast)
+  if (interaction.fishingLine) {
+    const handPos = computeHandStagePosition(rig, interaction.heldHand);
+    drawFishingLineAndBobber(
+      fxGraphics,
+      handPos.x,
+      handPos.y,
+      facing,
+      interaction.fishingLine.targetX,
+      interaction.fishingLine.targetY,
+      shotTimeSec,
+      interaction.fishingLine.castProgress,
+    );
+  }
+
+  // 5. Khói ấm từ ly cà phê / trà (drink-sip)
+  if (interaction.sipSteam) {
+    const handPos = computeHandStagePosition(rig, interaction.heldHand);
+    drawSipSteam(fxGraphics, handPos.x, handPos.y, shotTimeSec);
+  }
+}
+
 /** Tính vị trí/góc xoay/hướng lật/tỉ lệ tất định cho từng đạo cụ, động vật, hành tinh theo shotLocalTimeMs */
 function applyPropMotion(
   pv: Container,
@@ -113,6 +300,7 @@ function applyPropMotion(
   shotLocalTimeMs: number,
   shotDurationMs: number,
   seed: number,
+  fxGraphics?: Graphics,
 ): void {
   const startAt = prop.startAtMs ?? 0;
   const elapsedMs = Math.max(0, shotLocalTimeMs - startAt);
@@ -246,6 +434,51 @@ function applyPropMotion(
       }
       if (prop.selfSpin) {
         rotation += tSec * 2.2 * speed;
+      }
+      break;
+    }
+
+    case 'skip-water': {
+      // Nảy nhiều nhịp trên mặt nước kèm vòng sóng & tia nước bắn
+      const targetX = prop.toX ?? (prop.x < STAGE_W / 2 ? Math.min(STAGE_W - 80, prop.x + 480) : Math.max(80, prop.x - 480));
+      const targetY = prop.toY ?? Math.max(820, prop.y - 120);
+      const durSec = (prop.durationMs ?? Math.max(1200, 1700 / Math.max(0.4, speed))) / 1000;
+      const skip = computeWaterSkipState({
+        startX: prop.x,
+        startY: prop.y,
+        targetX,
+        targetY,
+        elapsedSec: prop.loop ? tSec % (durSec + 0.9) : tSec,
+        flightDurationSec: durSec,
+        bounceCount: prop.bounceCount ?? 4,
+        baseScale,
+      });
+      if (fxGraphics) {
+        drawWaterSkipEffects(fxGraphics, skip.impacts);
+      }
+      x = skip.x;
+      y = skip.y;
+      scaleX = skip.scale;
+      scaleY = skip.scale;
+      rotation = skip.rotation;
+      pv.visible = skip.visible;
+      pv.alpha = skip.alpha;
+      break;
+    }
+
+    case 'throw-arc': {
+      // Ném vật thể theo vòng cung có xoay tròn + bụi tiếp đất khi chạm đích
+      const targetX = prop.toX ?? (prop.x < STAGE_W / 2 ? prop.x + 420 : prop.x - 420);
+      const targetY = prop.toY ?? prop.y;
+      const durMs = prop.durationMs ?? Math.max(700, 1100 / Math.max(0.4, speed));
+      const progress = computeProgress(durMs);
+      const arcH = prop.arcHeight ?? 220;
+      x = prop.x + (targetX - prop.x) * progress;
+      y = prop.y + (targetY - prop.y) * progress - Math.sin(progress * Math.PI) * arcH;
+      const dirSign = targetX >= prop.x ? 1 : -1;
+      rotation += progress * Math.PI * 3.5 * dirSign;
+      if (fxGraphics && !prop.loop && elapsedMs >= durMs) {
+        drawLandingPuff(fxGraphics, targetX, targetY, (elapsedMs - durMs) / 1000);
       }
       break;
     }
@@ -570,10 +803,73 @@ export function composeSceneOnStage(
     }
     world.addChild(bgLayer);
 
-    // Lớp 2: Mid Props & Foreground Props
+    // Lớp 2, 3, 3.5, 4: Mid Props -> Characters -> Interactive FX -> Foreground Props
     const midPropsLayer = new Container();
+    const charsLayer = new Container();
+    const interactiveFxLayer = new Graphics();
     const fgPropsLayer = new Container();
     const shotTimeSec = state.shotLocalTimeMs / 1000;
+
+    // Dựng nhân vật trước để các đạo cụ gắn vào tay (attachedCharacterId) biết chính xác tọa độ tay
+    const placedRigsStd = new Map<string, CharacterRigView>();
+    for (const chState of state.characters) {
+      const rig = buildCharacterView(chState.character);
+      const trChar = computeCharacterTransform(
+        chState.placement,
+        chState.pose,
+        state.shotLocalTimeMs,
+        state.timelineShot.durationMs,
+      );
+      const interactionRes = resolveCharacterInteractionState({
+        placement: chState.placement,
+        basePose: trChar.pose,
+        baseEmotion: chState.emotion,
+        shotLocalTimeMs: state.shotLocalTimeMs,
+        shotDurationMs: state.timelineShot.durationMs,
+        charX: trChar.x,
+        charY: trChar.y,
+        facing: trChar.facing,
+      });
+
+      rig.root.x = trChar.x;
+      rig.root.y = trChar.y;
+      rig.root.rotation = trChar.rotation;
+      updateCharacterView(rig, {
+        pose: interactionRes.pose,
+        prevPose: interactionRes.prevPose ?? chState.prevPose,
+        poseBlend: interactionRes.poseBlend ?? chState.poseBlend,
+        emotion: interactionRes.emotion,
+        mouthShape: chState.mouthShape,
+        timeMs: state.timeMs,
+        isSpeaking: chState.isSpeaking,
+        isListening: chState.isListening,
+        listenerLookBias: chState.listenerLookBias,
+        facing: trChar.facing,
+        walkBlend: trChar.walkBlend,
+      });
+      rig.root.scale.set(rig.root.scale.x * trChar.scale, rig.root.scale.y * trChar.scale);
+      charsLayer.addChild(rig.root);
+      placedRigsStd.set(chState.character.id, rig);
+
+      renderCharacterInteractionExtras({
+        rig,
+        interaction: interactionRes,
+        facing: trChar.facing,
+        charX: trChar.x,
+        charY: trChar.y,
+        charScale: trChar.scale,
+        shotTimeSec,
+        customObjects: state.customObjects,
+        assetTexturesByPath: options.externalBgTexturesByPath,
+        propsHostLayer: fgPropsLayer,
+        fxGraphics: interactiveFxLayer,
+      });
+
+      if (chState.isSpeaking) {
+        activeSpeakerX = trChar.x;
+      }
+    }
+
     for (const prop of state.shot.props) {
       const resolvedCustomObj = prop.customObject ?? state.customObjects[prop.propId];
       const isMovingFast =
@@ -581,7 +877,9 @@ export function composeSceneOnStage(
         prop.motion === 'fly' ||
         prop.motion === 'arc-jump' ||
         prop.motion === 'move-to' ||
-        prop.motion === 'orbit';
+        prop.motion === 'orbit' ||
+        prop.motion === 'skip-water' ||
+        prop.motion === 'throw-arc';
       const pv = buildPropView(prop.propId, {
         label: prop.label,
         color: prop.color,
@@ -594,52 +892,54 @@ export function composeSceneOnStage(
         stickerOutline: prop.stickerOutline ?? resolvedCustomObj?.stickerOutline,
         assetTexturesByPath: options.externalBgTexturesByPath,
       });
-      applyPropMotion(pv, prop, state.shotLocalTimeMs, state.timelineShot.durationMs, options.seed);
-      if (prop.layer === 'foreground') {
+
+      const attachedRig = prop.attachedCharacterId
+        ? placedRigsStd.get(prop.attachedCharacterId)
+        : undefined;
+      if (attachedRig && (prop.releaseAtMs === undefined || state.shotLocalTimeMs < prop.releaseAtMs)) {
+        const handPos = computeHandStagePosition(attachedRig, prop.attachedHand ?? 'right');
+        pv.x = handPos.x;
+        pv.y = handPos.y;
+        pv.scale.set(prop.scale ?? 0.55);
+      } else if (attachedRig && prop.releaseAtMs !== undefined) {
+        const launchOrigin = computePoseHandStagePosition(
+          attachedRig,
+          POSES.throw,
+          prop.attachedHand ?? 'right',
+        );
+        const launchedProp: ShotPropPlacement = {
+          ...prop,
+          x: launchOrigin.x,
+          y: launchOrigin.y,
+          startAtMs: prop.releaseAtMs,
+        };
+        applyPropMotion(
+          pv,
+          launchedProp,
+          state.shotLocalTimeMs,
+          state.timelineShot.durationMs,
+          options.seed,
+          interactiveFxLayer,
+        );
+      } else {
+        applyPropMotion(
+          pv,
+          prop,
+          state.shotLocalTimeMs,
+          state.timelineShot.durationMs,
+          options.seed,
+          interactiveFxLayer,
+        );
+      }
+
+      if (prop.layer === 'foreground' || prop.attachedCharacterId) {
         fgPropsLayer.addChild(pv);
       } else {
         midPropsLayer.addChild(pv);
       }
     }
-    world.addChild(midPropsLayer);
 
-    // Lớp 3: Characters
-    const charsLayer = new Container();
-    for (const chState of state.characters) {
-      const rig = buildCharacterView(chState.character);
-      const trChar = computeCharacterTransform(
-        chState.placement,
-        chState.pose,
-        state.shotLocalTimeMs,
-        state.timelineShot.durationMs,
-      );
-      rig.root.x = trChar.x;
-      rig.root.y = trChar.y;
-      rig.root.rotation = trChar.rotation;
-      updateCharacterView(rig, {
-        pose: trChar.pose,
-        prevPose: chState.prevPose,
-        poseBlend: chState.poseBlend,
-        emotion: chState.emotion,
-        mouthShape: chState.mouthShape,
-        timeMs: state.timeMs,
-        isSpeaking: chState.isSpeaking,
-        isListening: chState.isListening,
-        listenerLookBias: chState.listenerLookBias,
-        facing: trChar.facing,
-        walkBlend: trChar.walkBlend,
-      });
-      rig.root.scale.set(rig.root.scale.x * trChar.scale, rig.root.scale.y * trChar.scale);
-      charsLayer.addChild(rig.root);
-
-      if (chState.isSpeaking) {
-        activeSpeakerX = trChar.x;
-      }
-    }
-    world.addChild(charsLayer);
-
-    // Lớp 4: Foreground Props
-    world.addChild(fgPropsLayer);
+    world.addChild(midPropsLayer, charsLayer, interactiveFxLayer, fgPropsLayer);
 
     const camRes = computeCameraTransform({
       camera: state.camera,
@@ -849,19 +1149,22 @@ export function composeSceneOnStage(
       world.addChild(dofVeil);
     }
 
-    // 2. Lớp bóng tiếp đất theo hướng mặt trời + Lớp diễn viên & đạo cụ có Y-sorting theo chiều sâu
+    // 2. Lớp bóng tiếp đất theo hướng mặt trời + Lớp diễn viên & đạo cụ có Y-sorting theo chiều sâu + Lớp hiệu ứng tương tác (sóng nước, dây câu...)
     const groundShadows = new Graphics();
+    const interactiveFxLayer = new Graphics();
     const actorsLayer = new Container();
     actorsLayer.sortableChildren = true;
     const overlayPropsLayer = new Container();
     const fgPropsLayer = new Container();
+    const shotTimeSec = state.shotLocalTimeMs / 1000;
 
     const primaryZone = sceneRef.standZones[0]!;
     const softAmbientTint = computeSoftAmbientTint(lighting.ambientTint, lighting.ambientStrength);
 
-    // 3. Đặt nhân vật chuẩn tỷ lệ + phối cảnh theo độ sâu + bóng đổ định hướng
+    // 3. Đặt nhân vật chuẩn tỷ lệ + phối cảnh theo độ sâu + bóng đổ định hướng + tương tác vật thể
     let activeSpeakerHeadY = 980;
     const placedCharRecords: Array<{ x: number; yFeet: number; scale: number }> = [];
+    const placedRigsEnh = new Map<string, CharacterRigView>();
 
     for (const chState of state.characters) {
       const rig = buildCharacterView(chState.character);
@@ -935,14 +1238,25 @@ export function composeSceneOnStage(
         }
       }
 
+      const interactionRes = resolveCharacterInteractionState({
+        placement: pl,
+        basePose: trChar.pose,
+        baseEmotion: chState.emotion,
+        shotLocalTimeMs: state.shotLocalTimeMs,
+        shotDurationMs: state.timelineShot.durationMs,
+        charX: trChar.x,
+        charY: trChar.y,
+        facing: trChar.facing,
+      });
+
       rig.root.x = trChar.x;
       rig.root.y = trChar.y;
       rig.root.rotation = trChar.rotation;
       updateCharacterView(rig, {
-        pose: trChar.pose,
-        prevPose: chState.prevPose,
-        poseBlend: chState.poseBlend,
-        emotion: chState.emotion,
+        pose: interactionRes.pose,
+        prevPose: interactionRes.prevPose ?? chState.prevPose,
+        poseBlend: interactionRes.poseBlend ?? chState.poseBlend,
+        emotion: interactionRes.emotion,
         mouthShape: chState.mouthShape,
         timeMs: state.timeMs,
         isSpeaking: chState.isSpeaking,
@@ -962,6 +1276,21 @@ export function composeSceneOnStage(
 
       rig.root.zIndex = Math.round(resolvedBaseY);
       actorsLayer.addChild(rig.root);
+      placedRigsEnh.set(chState.character.id, rig);
+
+      renderCharacterInteractionExtras({
+        rig,
+        interaction: interactionRes,
+        facing: trChar.facing,
+        charX: trChar.x,
+        charY: trChar.y,
+        charScale: finalScale,
+        shotTimeSec,
+        customObjects: state.customObjects,
+        assetTexturesByPath: options.externalBgTexturesByPath,
+        propsHostLayer: actorsLayer,
+        fxGraphics: interactiveFxLayer,
+      });
 
       const estHeightPx =
         RIG_ADULT_BASE_PX * (ageSpec.realHeightM / 1.7) * chState.character.proportions.heightScale * finalScale;
@@ -973,8 +1302,7 @@ export function composeSceneOnStage(
       }
     }
 
-    // 4. Đặt đạo cụ sạch sẽ, chính xác vị trí (không bọc hộp kính tối mờ, không làm lệch đạo cụ đặt tay)
-    const shotTimeSec = state.shotLocalTimeMs / 1000;
+    // 4. Đặt đạo cụ sạch sẽ, chính xác vị trí (hỗ trợ gắn tay nhân vật + nảy mặt nước + ném vòng cung)
     for (const prop of state.shot.props) {
       const resolvedCustomObj = prop.customObject ?? state.customObjects[prop.propId];
       const spec = getWorldPropSpec(prop.propId);
@@ -983,7 +1311,9 @@ export function composeSceneOnStage(
         prop.motion === 'fly' ||
         prop.motion === 'arc-jump' ||
         prop.motion === 'move-to' ||
-        prop.motion === 'orbit';
+        prop.motion === 'orbit' ||
+        prop.motion === 'skip-water' ||
+        prop.motion === 'throw-arc';
 
       let baseX = prop.x;
       let baseY = prop.y;
@@ -1032,7 +1362,41 @@ export function composeSceneOnStage(
         assetTexturesByPath: options.externalBgTexturesByPath,
       });
 
-      if (scaleRes.effectiveScaleMode === 'overlay' && !explicitWorldScale) {
+      const attachedRig = prop.attachedCharacterId
+        ? placedRigsEnh.get(prop.attachedCharacterId)
+        : undefined;
+
+      if (attachedRig && (prop.releaseAtMs === undefined || state.shotLocalTimeMs < prop.releaseAtMs)) {
+        const handPos = computeHandStagePosition(attachedRig, prop.attachedHand ?? 'right');
+        pv.x = handPos.x;
+        pv.y = handPos.y;
+        pv.scale.set((prop.scale ?? 0.55) * Math.max(0.7, pScale));
+        pv.zIndex = Math.round(handPos.y + 40);
+        actorsLayer.addChild(pv);
+      } else if (attachedRig && prop.releaseAtMs !== undefined) {
+        const launchOrigin = computePoseHandStagePosition(
+          attachedRig,
+          POSES.throw,
+          prop.attachedHand ?? 'right',
+        );
+        const launchedProp: ShotPropPlacement = {
+          ...prop,
+          x: launchOrigin.x,
+          y: launchOrigin.y,
+          scale: (prop.scale ?? 0.62) * Math.max(0.75, pScale),
+          startAtMs: prop.releaseAtMs,
+        };
+        applyPropMotion(
+          pv,
+          launchedProp,
+          state.shotLocalTimeMs,
+          state.timelineShot.durationMs,
+          options.seed,
+          interactiveFxLayer,
+        );
+        pv.zIndex = Math.round(pv.y + 30);
+        actorsLayer.addChild(pv);
+      } else if (scaleRes.effectiveScaleMode === 'overlay' && !explicitWorldScale) {
         // Hiển thị đạo cụ minh họa nổi sạch sẽ không bọc khung hộp tối gây rối bối cảnh 3D
         const adjustedProp: ShotPropPlacement = {
           ...prop,
@@ -1040,7 +1404,14 @@ export function composeSceneOnStage(
           y: baseY,
           scale: prop.scale ?? 1,
         };
-        applyPropMotion(pv, adjustedProp, state.shotLocalTimeMs, state.timelineShot.durationMs, options.seed);
+        applyPropMotion(
+          pv,
+          adjustedProp,
+          state.shotLocalTimeMs,
+          state.timelineShot.durationMs,
+          options.seed,
+          interactiveFxLayer,
+        );
         overlayPropsLayer.addChild(pv);
       } else {
         // Chỉ áp dụng quy đổi mét + dịch tâm chân đế khi đạo cụ khai báo standAt/scaleMode tường minh
@@ -1059,7 +1430,14 @@ export function composeSceneOnStage(
           y: drawCenterY,
           scale: finalPropScale,
         };
-        applyPropMotion(pv, adjustedProp, state.shotLocalTimeMs, state.timelineShot.durationMs, options.seed);
+        applyPropMotion(
+          pv,
+          adjustedProp,
+          state.shotLocalTimeMs,
+          state.timelineShot.durationMs,
+          options.seed,
+          interactiveFxLayer,
+        );
 
         // Giữ nguyên sắc rực rỡ cho đạo cụ phát sáng hoặc có viền trắng sticker
         if (softAmbientTint !== 0xffffff && !prop.glow && !prop.stickerOutline) {
@@ -1116,7 +1494,7 @@ export function composeSceneOnStage(
     if (useThree3D) {
       // Bối cảnh 3D đã tự xử lý PerspectiveCamera thật: kẹp lớp bàn gỗ 3D tiền cảnh giữa nhân vật & đạo cụ trên bàn!
       const actorsStage = new Container();
-      actorsStage.addChild(groundShadows, actorsLayer);
+      actorsStage.addChild(groundShadows, interactiveFxLayer, actorsLayer);
 
       const fgPropsStage = new Container();
       fgPropsStage.addChild(fgPropsLayer, overlayPropsLayer);
@@ -1162,7 +1540,14 @@ export function composeSceneOnStage(
       }
       world.addChild(fgPropsStage);
     } else {
-      world.addChild(groundShadows, actorsLayer, fgPropsLayer, overlayPropsLayer, fgOverlayHolder);
+      world.addChild(
+        groundShadows,
+        interactiveFxLayer,
+        actorsLayer,
+        fgPropsLayer,
+        overlayPropsLayer,
+        fgOverlayHolder,
+      );
 
       // Tổng hợp khung hình 2.5D: cỡ cảnh (perspCam) × chuyển động máy quay (moveRes)
       camScale = perspCam.framingScale * moveRes.camScale;

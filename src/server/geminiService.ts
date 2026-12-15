@@ -437,7 +437,7 @@ export async function synthesizeWithGeminiTts(params: {
 
   const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
   if (!base64Audio) {
-    throw new Error('Gemini TTS không trả về dữ liệu âm thanh WAV.');
+    throw new Error('Dịch vụ giọng đọc dự phòng không trả về dữ liệu âm thanh WAV.');
   }
   return Buffer.from(base64Audio, 'base64');
 }

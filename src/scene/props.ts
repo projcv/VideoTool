@@ -1279,6 +1279,126 @@ export function buildPropView(propId: string, options: PropViewOptions = {}): Co
       g.ellipse(0, 62, 50, 12).fill({ color: 0x713f12 }).stroke({ width: 4.5, color: OUTLINE });
       break;
     }
+
+    // ===== 6 ĐẠO CỤ TƯƠNG TÁC CẦM TAY & NGOÀI TRỜI =====
+    case 'skipping-stone': {
+      // Viên đá cuội dẹt ven hồ (tạo khối 2 tầng sáng-tối + vệt ánh nước nhẹ)
+      const baseCol = parseHexColor(options.color, 0x64748b);
+      g.ellipse(0, 4, 34, 15).fill({ color: 0x334155 }).stroke({ width: 4, color: OUTLINE });
+      g.ellipse(0, -2, 32, 13).fill({ color: baseCol }).stroke({ width: 4, color: OUTLINE });
+      g.ellipse(-8, -5, 14, 5).fill({ color: 0xcbd5e1, alpha: 0.65 });
+      g.circle(12, -1, 3).fill({ color: 0x1e293b, alpha: 0.45 });
+      break;
+    }
+
+    case 'open-book': {
+      const cover = parseHexColor(options.color, 0x991b1b);
+      // Bìa sách cứng mở ra 2 phía
+      g.poly([-58, -26, 0, -14, 58, -26, 54, 34, 0, 44, -54, 34])
+        .fill({ color: cover })
+        .stroke({ width: 4.5, color: OUTLINE, join: 'round' });
+      // Trang trái & trang phải hơi cong mềm
+      g.poly([-50, -32, -2, -20, -2, 34, -48, 26])
+        .fill({ color: 0xfefce8 })
+        .stroke({ width: 3.5, color: OUTLINE, join: 'round' });
+      g.poly([2, -20, 50, -32, 48, 26, 2, 34])
+        .fill({ color: 0xfef9c3 })
+        .stroke({ width: 3.5, color: OUTLINE, join: 'round' });
+      // Các dòng chữ trên trang sách
+      for (let i = 0; i < 4; i += 1) {
+        const ly = -16 + i * 11;
+        g.moveTo(-40, ly - 3).lineTo(-10, ly + 2).stroke({ width: 2.5, color: 0x64748b, alpha: 0.65, cap: 'round' });
+        g.moveTo(10, ly + 2).lineTo(40, ly - 3).stroke({ width: 2.5, color: 0x64748b, alpha: 0.65, cap: 'round' });
+      }
+      // Dải ruy-băng đánh dấu trang
+      g.poly([-2, 34, 6, 34, 6, 52, 2, 46, -2, 52]).fill({ color: 0xef4444 }).stroke({ width: 2.5, color: OUTLINE });
+      break;
+    }
+
+    case 'fishing-rod': {
+      const rodCol = parseHexColor(options.color, 0xb45309);
+      // Tay cầm bần & máy quay cước
+      g.moveTo(-36, 48).lineTo(-10, 22).stroke({ width: 12, color: 0x78350f, cap: 'round' });
+      g.moveTo(-36, 48).lineTo(-10, 22).stroke({ width: 7, color: 0xd97706, cap: 'round' });
+      g.circle(-14, 34, 11).fill({ color: 0x94a3b8 }).stroke({ width: 3.5, color: OUTLINE });
+      g.circle(-14, 34, 4).fill({ color: 0xfacc15 });
+      // Thân cần câu uốn cong mềm dẻo vươn ra trước
+      const flex = Math.sin(timeSec * 3.2 * speed) * 6;
+      g.moveTo(-12, 24)
+        .quadraticCurveTo(26, -34, 72, -68 + flex)
+        .stroke({ width: 6.5, color: OUTLINE, cap: 'round' });
+      g.moveTo(-12, 24)
+        .quadraticCurveTo(26, -34, 72, -68 + flex)
+        .stroke({ width: 3.5, color: rodCol, cap: 'round' });
+      // Khoen dây nhỏ
+      g.circle(26, -24, 3.5).stroke({ width: 2, color: 0xe2e8f0 });
+      g.circle(54, -52 + flex * 0.6, 3).stroke({ width: 2, color: 0xe2e8f0 });
+      // Đầu dây cước rủ nhẹ
+      g.moveTo(72, -68 + flex)
+        .lineTo(74, -18 + flex * 0.5)
+        .stroke({ width: 2, color: 0xe2e8f0, alpha: 0.85 });
+      break;
+    }
+
+    case 'magnifying-glass': {
+      const frameCol = parseHexColor(options.color, 0xd97706);
+      // Tay cầm gỗ chắc chắn
+      g.moveTo(18, 18).lineTo(52, 52).stroke({ width: 16, color: OUTLINE, cap: 'round' });
+      g.moveTo(18, 18).lineTo(52, 52).stroke({ width: 9, color: 0x78350f, cap: 'round' });
+      // Khung đồng tròn + tròng kính xanh sáng
+      g.circle(-8, -8, 36).fill({ color: 0xbae6fd, alpha: 0.58 }).stroke({ width: 8, color: frameCol });
+      g.circle(-8, -8, 40).stroke({ width: 3.5, color: OUTLINE });
+      // Vệt phản quang trên mặt kính
+      g.moveTo(-24, -22).quadraticCurveTo(-14, -30, 0, -24).stroke({ width: 5, color: 0xffffff, alpha: 0.82, cap: 'round' });
+      g.circle(-24, -12, 3.5).fill({ color: 0xffffff, alpha: 0.78 });
+      break;
+    }
+
+    case 'lantern': {
+      const bodyCol = parseHexColor(options.color, 0x334155);
+      const flicker = 0.78 + 0.22 * Math.sin(timeSec * 11 * speed);
+      // Quầng sáng ấm tỏa quanh đèn
+      g.circle(0, 6, 62 * flicker).fill({ color: 0xfbbf24, alpha: 0.16 });
+      g.circle(0, 6, 38 * flicker).fill({ color: 0xfef08a, alpha: 0.24 });
+      // Quai xách trên đỉnh
+      g.arc(0, -48, 18, Math.PI, 0).stroke({ width: 4.5, color: OUTLINE });
+      // Nắp chóp & đáy đèn
+      g.poly([-28, -32, 0, -52, 28, -32]).fill({ color: bodyCol }).stroke({ width: 4, color: OUTLINE, join: 'round' });
+      g.roundRect(-26, 36, 52, 16, 6).fill({ color: bodyCol }).stroke({ width: 4, color: OUTLINE });
+      // Lồng kính phát sáng + ngọn lửa nhỏ bên trong
+      g.roundRect(-22, -32, 44, 68, 10).fill({ color: 0xfef3c7, alpha: 0.92 }).stroke({ width: 4, color: OUTLINE });
+      g.poly([0, -14 - flicker * 4, 10, 12, 0, 22, -10, 12]).fill({ color: 0xf97316 });
+      g.poly([0, -6 - flicker * 2, 5, 10, 0, 16, -5, 10]).fill({ color: 0xfef08a });
+      // Thanh khung bảo vệ kính
+      g.moveTo(-10, -32).lineTo(-10, 36).stroke({ width: 3, color: OUTLINE });
+      g.moveTo(10, -32).lineTo(10, 36).stroke({ width: 3, color: OUTLINE });
+      break;
+    }
+
+    case 'soccer-ball': {
+      const patchCol = parseHexColor(options.color, 0x1e293b);
+      g.circle(0, 0, 42).fill({ color: 0xf8fafc }).stroke({ width: 4.5, color: OUTLINE });
+      // Ngũ giác chính giữa
+      const pent: number[] = [];
+      for (let i = 0; i < 5; i += 1) {
+        const a = -Math.PI / 2 + (i * Math.PI * 2) / 5;
+        pent.push(Math.cos(a) * 14, Math.sin(a) * 14);
+      }
+      g.poly(pent).fill({ color: patchCol });
+      // 5 mảng ngũ giác quanh viền + đường chỉ nối
+      for (let i = 0; i < 5; i += 1) {
+        const a = -Math.PI / 2 + (i * Math.PI * 2) / 5;
+        const ax = Math.cos(a) * 14;
+        const ay = Math.sin(a) * 14;
+        const bx = Math.cos(a) * 34;
+        const by = Math.sin(a) * 34;
+        g.moveTo(ax, ay).lineTo(bx, by).stroke({ width: 2.5, color: OUTLINE });
+        g.circle(Math.cos(a) * 36, Math.sin(a) * 36, 9).fill({ color: patchCol });
+      }
+      // Đổ bóng khối cầu nhẹ
+      g.arc(0, 0, 38, 0.25, Math.PI * 0.92).stroke({ width: 6, color: 0x0f172a, alpha: 0.14 });
+      break;
+    }
   }
 
   // Hiệu ứng hào quang phát sáng tất định phía sau vật thể (glow: true)

@@ -38,8 +38,10 @@ export interface CharacterRigView {
   faceLayer: Graphics;
   leftArmPivot: Container;
   leftForearmPivot: Container;
+  leftHandAnchor: Container;
   rightArmPivot: Container;
   rightForearmPivot: Container;
+  rightHandAnchor: Container;
   leftLegPivot: Container;
   rightLegPivot: Container;
   character: Character;
@@ -399,7 +401,9 @@ export function buildCharacterView(character: Character): CharacterRigView {
   }
 
   // --- CÁNH TAY PHẢI (VẼ PHÍA SAU THÂN) ---
-  const buildArm = (offsetX: number): { armPivot: Container; forearmPivot: Container } => {
+  const buildArm = (
+    offsetX: number,
+  ): { armPivot: Container; forearmPivot: Container; handAnchor: Container } => {
     const armPivot = new Container();
     armPivot.x = offsetX;
     armPivot.y = -138;
@@ -466,9 +470,14 @@ export function buildCharacterView(character: Character): CharacterRigView {
       .fill({ color: skin })
       .stroke({ width: STROKE_W, color: OUTLINE });
     forearmPivot.addChild(foreG);
+
+    const handAnchor = new Container();
+    handAnchor.y = 68;
+    forearmPivot.addChild(handAnchor);
+
     armPivot.addChild(forearmPivot);
 
-    return { armPivot, forearmPivot };
+    return { armPivot, forearmPivot, handAnchor };
   };
 
   const rightArm = buildArm(shoulderW);
@@ -982,13 +991,48 @@ export function buildCharacterView(character: Character): CharacterRigView {
     faceLayer,
     leftArmPivot: leftArm.armPivot,
     leftForearmPivot: leftArm.forearmPivot,
+    leftHandAnchor: leftArm.handAnchor,
     rightArmPivot: rightArm.armPivot,
     rightForearmPivot: rightArm.forearmPivot,
+    rightHandAnchor: rightArm.handAnchor,
     leftLegPivot,
     rightLegPivot,
     character,
     effectiveHeightScale,
     baseBodyY: -175,
+  };
+}
+
+function rotate2D(x: number, y: number, rad: number): { x: number; y: number } {
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  return { x: x * c - y * s, y: x * s + y * c };
+}
+
+/**
+ * Tính tọa độ sân khấu (world space của actorsLayer) chính xác 100% của bàn tay nhân vật
+ * bằng động học thuận 2D thuần (tương thích cả headless test không cần render WebGL).
+ */
+export function computeHandStagePosition(
+  view: CharacterRigView,
+  hand: 'right' | 'left' = 'right',
+): { x: number; y: number } {
+  const armPivot = hand === 'left' ? view.leftArmPivot : view.rightArmPivot;
+  const forearmPivot = hand === 'left' ? view.leftForearmPivot : view.rightForearmPivot;
+  const handAnchor = hand === 'left' ? view.leftHandAnchor : view.rightHandAnchor;
+
+  const p1 = rotate2D(handAnchor.x, handAnchor.y, forearmPivot.rotation);
+  const p2 = rotate2D(p1.x + forearmPivot.x, p1.y + forearmPivot.y, armPivot.rotation);
+  const p3 = rotate2D(p2.x + armPivot.x, p2.y + armPivot.y, view.bodyPivot.rotation);
+  const localX = p3.x + view.bodyPivot.x;
+  const localY = p3.y + view.bodyPivot.y;
+
+  const scaledX = localX * view.root.scale.x;
+  const scaledY = localY * view.root.scale.y;
+  const worldOffset = rotate2D(scaledX, scaledY, view.root.rotation);
+  return {
+    x: view.root.x + worldOffset.x,
+    y: view.root.y + worldOffset.y,
   };
 }
 
@@ -1335,6 +1379,30 @@ export function updateCharacterView(
     rightArmRot -= shrugPulse;
     leftForearmRot += accentWave * 0.48;
     rightForearmRot -= accentWave * 0.48;
+  } else if (params.pose === 'wave') {
+    // Vẫy tay chào sôi nổi nhưng tự nhiên, cổ tay/cẳng tay phải lắc nhịp đều
+    const waveOsc = Math.sin(timeSec * 8.4 + seedPhase) * 0.42;
+    rightArmRot += Math.sin(timeSec * 4.2 + seedPhase) * 0.08;
+    rightForearmRot += waveOsc;
+    leftArmRot += idle.breatheY * 0.008;
+  } else if (params.pose === 'cheer') {
+    // Ăn mừng giơ hai tay hân hoan
+    const cheerBounce = Math.sin(timeSec * 7.2 + seedPhase);
+    torsoY -= Math.abs(cheerBounce) * 7;
+    leftArmRot += cheerBounce * 0.14;
+    rightArmRot -= cheerBounce * 0.14;
+    leftForearmRot += cheerBounce * 0.12;
+    rightForearmRot -= cheerBounce * 0.12;
+  } else if (
+    params.pose === 'hold' ||
+    params.pose === 'throw-windup' ||
+    params.pose === 'throw' ||
+    params.pose === 'crouch-pickup'
+  ) {
+    // Tư thế cầm vật thể / lấy đà / ném / cúi nhặt: giữ tay cầm ổn định, chỉ thở nhẹ
+    rightArmRot += idle.breatheY * 0.006;
+    rightForearmRot += idle.breatheY * 0.005;
+    leftArmRot += accentWave * 0.18;
   } else {
     // talk / idle / sit: cử chỉ mở tay mềm mại, tự nhiên theo ngữ điệu lời thoại & cảm xúc
     rightArmRot += primaryWave * 0.65 - emphasis * 0.055;
