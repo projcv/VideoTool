@@ -19,8 +19,8 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -30,12 +30,25 @@ export default defineConfig(() => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     build: {
       sourcemap: false,
       minify: 'esbuild' as const,
+      chunkSizeWarningLimit: 850,
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              { name: 'vendor-three', test: /node_modules[\\/]three[\\/]/ },
+              { name: 'vendor-pixi', test: /node_modules[\\/]pixi\.js[\\/]/ },
+              { name: 'vendor-remotion', test: /node_modules[\\/](@remotion|remotion)[\\/]/ },
+              { name: 'vendor-react', test: /node_modules[\\/](react|react-dom)[\\/]/ },
+            ],
+          },
+        },
+      },
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.

@@ -45,7 +45,7 @@ Một file kịch bản JSON trọn gói gồm các khối cấp cao nhất sau:
 - **`music.pack`**: `"music-none"` (Không dùng nhạc nền), `"music-lofi-daily"` (Nhịp đời sống nhẹ (Lo-fi)), `"music-upbeat-story"` (Năng lượng tươi sáng), `"music-warm-ambient"` (Trầm ấm phân tích), `"music-minimal-pulse"` (Nhịp tối giản công nghệ (Pulse)), `"music-dramatic-tension"` (Kịch tính & Bí ẩn)
 
 ### 1.2. Loại cảnh (`shots[].sceneType`), Thời tiết (`shots[].weather`) & Hệ bối cảnh nâng cao (tùy chọn v3.2)
-- **`style.sceneQuality`**: "standard" (2D Tiêu chuẩn (tương thích dự án cũ)), "enhanced" (Không gian 3D chiều sâu (Three.js + Ánh sáng thực)) (mặc định `"standard"` giữ nguyên 100% khung hình cũ; chọn `"enhanced"` để bật bối cảnh đa lớp, ánh sáng ngày/hoàng hôn/đêm, tỷ lệ mét thực và góc máy phối cảnh).
+- **`style.sceneQuality`**: "standard" (2D Tiêu chuẩn (tương thích dự án cũ)), "enhanced" (Không gian 3D chiều sâu (Ánh sáng & Phối cảnh thực)) (mặc định `"standard"` giữ nguyên 100% khung hình cũ; chọn `"enhanced"` để bật bối cảnh đa lớp, ánh sáng ngày/hoàng hôn/đêm, tỷ lệ mét thực và góc máy phối cảnh).
 - **`style.autoDirect`**: `true` / `false` — tự động chọn góc máy & cỡ cảnh theo nội dung hội thoại/cảm xúc (luôn tôn trọng ghi đè thủ công từng cảnh).
 - **`sceneType`**: "story" (Kể chuyện / Hội thoại), "explainer" (Giải thích nguyên lý), "data" (Biểu đồ / Số liệu), "title" (Mở đầu / Chuyển chương), "transition" (Chuyển nhịp ngắn) (nếu bỏ trống, hệ thống tự suy luận từ `explainer` và số nhân vật).
 - **`weather`**: "none" (Không hiệu ứng thời tiết), "rain" (Mưa rơi), "snow" (Tuyết rơi nhẹ), "leaves" (Lá bay theo gió), "sunbeams" (Tia nắng ấm), "fireworks" (Pháo hoa lễ hội), "night-vignette" (Bóng đêm & ánh đèn ấm)
@@ -66,11 +66,11 @@ Mỗi nhân vật chỉ cần viết gọn các trường quan trọng ngay ở 
 | :--- | :---: | :--- |
 | `id` | Có | Chữ thường `kebab-case` (vd: `chu-bay`, `ong-noi`, `be-bo`, `chi-linh`). |
 | `name` | Có | Tên hiển thị tiếng Việt (1–60 ký tự). |
-| `gender` | Khuyến nghị | `"male"` (Nam) hoặc `"female"` (Nữ) — **dùng để tự gắn giọng VieNeu-TTS / Gemini TTS đúng giới tính**. |
+| `gender` | Khuyến nghị | `"male"` (Nam) hoặc `"female"` (Nữ) — **dùng để tự gắn giọng đọc đúng giới tính**. |
 | `ageGroup` | Tùy chọn | 1 trong **5 lứa tuổi** bên dưới (tự đổi vóc dáng, tỷ lệ đầu trẻ em, nếp nhăn trung niên/cao tuổi & màu tóc bạc). |
 | `rigStyle` | Tùy chọn | 1 trong **4 phong cách hoạt hình** bên dưới (`"classic"`, `"stick-sticker"`, `"chibi"`, `"flat-minimal"`) để đổi diện mạo nhân vật theo từng chủ đề video. |
 | `stickerOutline` | Tùy chọn | `true` / `false` — bật viền trắng cắt Sticker dày quanh nhân vật (tự bật mặc định với `"stick-sticker"`). |
-| `voiceId` | Tùy chọn | Để `"auto"` (mặc định) để tự động khớp giọng Nam/Nữ, hoặc điền đúng tên giọng cụ thể của VieNeu-TTS local. |
+| `voiceId` | Tùy chọn | Để `"auto"` (mặc định) để tự động khớp giọng Nam/Nữ, hoặc điền đúng mã giọng đọc cục bộ mong muốn. |
 | `hairStyle` | Tùy chọn | 1 trong **10 kiểu tóc** bên dưới (cũng nhận trong `parts.hairStyle`). |
 | `facialHair` | Tùy chọn | 1 trong **6 kiểu râu ria** bên dưới (cũng nhận trong `parts.facialHair`). |
 | `accessory` | Tùy chọn | 1 trong **15 phụ kiện** bên dưới — gồm **nón lá, khăn quàng đỏ, mũ lông lính gác, vương miện, kính bảo hộ...** (cũng nhận trong `parts.accessory`). |
@@ -177,7 +177,7 @@ Mỗi nhân vật chỉ cần viết gọn các trường quan trọng ngay ở 
 
 ## 3. Bối cảnh dựng sẵn & Bối cảnh tùy biến (`backgrounds[]` / `shot.customBackground`)
 
-### 3.1. 18 bối cảnh có sẵn (`backgroundId`)
+### 3.1. 26 bối cảnh có sẵn (`backgroundId`)
 | Mã `backgroundId` | Mô tả |
 | :--- | :--- |
 | `living-room` | Phòng khách chung cư |
@@ -198,6 +198,14 @@ Mỗi nhân vật chỉ cần viết gọn các trường quan trọng ngay ở 
 | `phong-tro` | Phòng trọ sinh viên / công nhân |
 | `palace-hall` | Đại sảnh cung điện thảm đỏ |
 | `inventor-workshop` | Phòng thí nghiệm nhà phát minh |
+| `lake-shore` | Bờ hồ yên bình |
+| `beach-coast` | Bãi biển nhiệt đới |
+| `forest-camp` | Rừng thông & khu cắm trại |
+| `classroom` | Lớp học hiện đại |
+| `hospital-clinic` | Phòng khám & Y tế |
+| `science-lab` | Phòng thí nghiệm công nghệ cao |
+| `space-station` | Trạm vũ trụ ngoài không gian |
+| `ancient-library` | Thư viện cổ điển & tri thức |
 
 ### 3.2. Tự tạo bối cảnh tùy biến bất kỳ (hỗ trợ nền Vũ trụ `space`)
 Bạn có thể khai báo trong mảng `backgrounds[]` ở đầu file (dùng lại cho nhiều cảnh) hoặc gắn trực tiếp `customBackground` trong từng cảnh:
@@ -221,7 +229,7 @@ Bạn có thể khai báo trong mảng `backgrounds[]` ở đầu file (dùng l�
 
 ## 4. Tự tạo Đồ vật, Động vật, Hành tinh, Phương tiện tùy biến (`objects[]`)
 
-Ngoài **51 vật thể dựng sẵn**, bạn có thể tự thiết kế **mọi đồ vật, con vật, hành tinh, cỗ máy mới** trong mảng `objects[]` ở đầu file JSON (rồi gọi lại bằng `propId` trong `shots[].props[]`), hoặc viết trực tiếp trong `shot.props[].customObject`:
+Ngoài **57 vật thể dựng sẵn**, bạn có thể tự thiết kế **mọi đồ vật, con vật, hành tinh, cỗ máy mới** trong mảng `objects[]` ở đầu file JSON (rồi gọi lại bằng `propId` trong `shots[].props[]`), hoặc viết trực tiếp trong `shot.props[].customObject`:
 
 ### 4.1. Loại vật thể (`kind`)
 | Mã `kind` | Mô tả |
@@ -276,16 +284,30 @@ Ngoài **51 vật thể dựng sẵn**, bạn có thể tự thiết kế **mọ
 | `hop` | Nhảy bật vui vẻ |
 | `spin` | Xoay tròn 360° |
 - Khi dùng `"move-to"` hoặc `"run-to"`: truyền thêm `toSlot` hoặc `toX`, `toY`, kèm `startAtMs`, `durationMs`. Nhân vật tự chạy/bước chân và quay mặt theo hướng di chuyển.
+- **Tương tác trực tiếp với bối cảnh & vật thể (`interaction`, `heldPropId`, `heldHand`)**:
+  - `interaction`: chọn 1 trong **8 kịch bản tương tác** (vd `"skip-stone"` tự động cầm đá, lấy đà, ném lia xuống mặt hồ tạo nhiều lần nảy + sóng gợn nước; `"fish-cast"` vung cần câu + phao nổi; `"pick-up-prop"` cúi nhặt vật thể; `"drink-sip"` nhấp trà/cà phê; `"read-book"` mở sách đọc):
+| Mã `interaction` | Hiệu ứng tương tác |
+| :--- | :--- |
+| `none` | Không tương tác đặc biệt |
+| `skip-stone` | Cầm đá & lia nảy trên mặt hồ (kèm sóng nước) |
+| `throw-prop` | Lấy đà & ném vật thể theo vòng cung |
+| `pick-up-prop` | Cúi xuống nhặt vật thể lên tay |
+| `drink-sip` | Cầm ly đưa lên uống nhẹ |
+| `read-book` | Cầm sách mở & chăm chú đọc |
+| `wave-greet` | Vẫy tay chào thân thiện |
+| `fish-cast` | Vung cần câu thả phao xuống mặt nước |
+  - `heldPropId` *(tùy chọn)*: mã vật thể cầm trên tay (mặc định tự chọn phù hợp theo `interaction`, vd `"skipping-stone"`, `"fishing-rod"`, `"open-book"`, `"coffee-cup"`).
+  - `heldHand` (`"right"` | `"left"`), `interactionAtMs` (ms bắt đầu), `interactionTargetX`, `interactionTargetY` (tọa độ đích tùy chọn).
 
 ### 5.2. Tư thế (`pose`), Cảm xúc (`emotion`), Máy quay (`camera`), Chuyển cảnh (`transition`)
-- **`pose`**: "idle" (Đứng tự nhiên), "talk" (Đang nói chuyện), "point" (Chỉ tay nhấn mạnh), "shrug" (Nhún vai bất lực), "walk-1" (Bước đi trái), "walk-2" (Bước đi phải), "sit" (Ngồi thư giãn), "think" (Chống cằm suy nghĩ)
+- **`pose`**: "idle" (Đứng tự nhiên), "talk" (Đang nói chuyện), "point" (Chỉ tay nhấn mạnh), "shrug" (Nhún vai bất lực), "walk-1" (Bước đi trái), "walk-2" (Bước đi phải), "sit" (Ngồi thư giãn), "think" (Chống cằm suy nghĩ), "hold" (Cầm vật trên tay), "throw-windup" (Lấy đà ném / lia), "throw" (Vung tay ném / lia), "crouch-pickup" (Cúi người nhặt vật), "wave" (Vẫy tay chào hỏi), "cheer" (Giơ tay ăn mừng)
 - **`emotion`**: "neutral" (Bình thường), "happy" (Vui vẻ), "sad" (Buồn bã), "worried" (Lo lắng), "surprised" (Ngạc nhiên), "angry" (Bức xúc), "thinking" (Suy ngẫm)
 - **`camera`**: "static" (Cố định), "zoom-in" (Phóng to chậm), "zoom-out" (Thu nhỏ dần), "pan-left" (Lia sang trái), "pan-right" (Lia sang phải), "shake" (Rung nhấn mạnh), "drift" (Trôi nhẹ liên tục (Drift)), "push-in" (Đẩy cận nhấn nhịp (Push-in)), "whip-pan" (Lia nhanh chuyển góc (Whip-pan)), "pull-out" (Lùi máy mở rộng cảnh (Pull-out)), "follow" (Bám theo nhân vật (Follow))
 - **`transition`**: "cut" (Cắt trực tiếp), "fade" (Mờ dần (Fade)), "slide" (Trượt ngang (Slide)), "wipe" (Quét màn (Wipe)), "paper-wipe" (Quét mép giấy (Paper Wipe)), "color-flash" (Chớp chuyển tông (Color Flash)), "whip-pan" (Lia nhanh chuyển cảnh (Whip Pan))
 
 ### 5.3. Đạo cụ, Động vật, Hành tinh & Chuyển động nâng cao (`shots[].props[]`, tối đa 16 vật thể/cảnh)
 Mỗi phần tử trong `props[]` hỗ trợ đầy đủ:
-- `propId`: 1 trong **51 mã có sẵn** bên dưới, HOẶC mã tự tạo trong `objects[]`, HOẶC bất kỳ mã kebab-case nào.
+- `propId`: 1 trong **57 mã có sẵn** bên dưới, HOẶC mã tự tạo trong `objects[]`, HOẶC bất kỳ mã kebab-case nào.
 - `layer`: `"mid"` (sau nhân vật) hoặc `"foreground"` (trước nhân vật).
 - `x` (`-200..1280`), `y` (`-200..2120`), `scale` (`0.25..3.5`), `facing` (`"left"` | `"right"`), `rotationDeg` (`-360..360`).
 - `scaleMode` *(tùy chọn)*: "world" (Tỷ lệ thế giới thực (mét + gắn đất)), "handheld" (Vật cầm tay (theo tỷ lệ người)), "tabletop" (Đồ đặt trên bàn), "overlay" (Thẻ minh họa nổi (không bị lỗi tỷ lệ)), "legacy" (Cũ (giữ nguyên pixel thủ công)) — kèm `realSizeM` (`0.05..50` mét) và `standAt: { x, depth }` khi muốn gắn đất theo tỷ lệ thực trong chế độ `enhanced`.
@@ -294,7 +316,7 @@ Mỗi phần tử trong `props[]` hỗ trợ đầy đủ:
 - `glow` *(tùy chọn)*: `true` để tạo hào quang năng lượng phát sáng nhịp nhàng quanh đạo cụ (rất hợp bình Leyden, tia sét, máy phát điện, bóng đèn); kết hợp `glowColor` (`#RRGGBB`).
 - `stickerOutline` *(tùy chọn)*: `true` để bọc viền trắng cắt Sticker sắc nét quanh đạo cụ (đồng bộ phong cách nhân vật Stick-Sticker).
 - **Tùy chỉnh chuyển động nâng cao**:
-  - `motion`: chọn 1 trong **13 chế độ chuyển động**:
+  - `motion`: chọn 1 trong **15 chế độ chuyển động**:
 | Mã `motion` | Hiệu ứng chuyển động |
 | :--- | :--- |
 | `none` | Đứng yên |
@@ -305,6 +327,8 @@ Mỗi phần tử trong `props[]` hỗ trợ đầy đủ:
 | `run` | Chạy băng qua / Chạy tới đích |
 | `fly` | Bay lượn sóng hình sin |
 | `arc-jump` | Nhảy vòng cung parabol |
+| `skip-water` | Lia nảy trên mặt nước (kèm gợn sóng) |
+| `throw-arc` | Ném vòng cung có lực & xoay |
 | `swing` | Đung đưa con lắc |
 | `shake` | Rung lắc mạnh |
 | `bounce` | Nảy tại chỗ |
@@ -314,9 +338,10 @@ Mỗi phần tử trong `props[]` hỗ trợ đầy đủ:
   - `selfSpin` (`true/false`): vừa bay/quay quỹ đạo vừa **tự xoay quanh trục**!
   - `loop` (`true/false`): lặp lại liên tục hành trình `run`, `fly`, `move-to`, `arc-jump` suốt cảnh.
   - Khi dùng `"orbit"` (quay quỹ đạo): truyền `orbitCenterX`, `orbitCenterY`, `orbitRadiusX`, `orbitRadiusY`, `orbitStartDeg`.
-  - Khi dùng `"run"`, `"fly"`, `"move-to"`, `"arc-jump"`: truyền `toX`, `toY`, `startAtMs`, `durationMs`, và `arcHeight` (độ cao vòng cung nhảy).
+  - Khi dùng `"run"`, `"fly"`, `"move-to"`, `"arc-jump"`, `"skip-water"`, `"throw-arc"`: truyền `toX`, `toY`, `startAtMs`, `durationMs`, `arcHeight` (độ cao vòng cung) và `bounceCount` (`1..8`, số lần nảy mặt nước với `"skip-water"`).
+  - **Gắn đạo cụ trực tiếp vào tay nhân vật**: truyền `attachedCharacterId` (mã nhân vật trong cảnh), `attachedHand` (`"right"` | `"left"`) và tùy chọn `releaseAtMs` (thời điểm thả vật thể bay tiếp theo `motion`).
 
-### 5.4. Danh sách 51 Vật thể, Động vật, Hành tinh & Phương tiện dựng sẵn (`propId`)
+### 5.4. Danh sách 57 Vật thể, Động vật, Hành tinh & Phương tiện dựng sẵn (`propId`)
 | Mã `propId` | Mô tả |
 | :--- | :--- |
 | `piggy-bank` | Heo đất tiết kiệm |
@@ -370,6 +395,12 @@ Mỗi phần tử trong `props[]` hỗ trợ đầy đủ:
 | `steam-engine` | Đầu máy hơi nước cổ điển |
 | `transformer-box` | Máy biến áp lưới điện |
 | `palace-pedestal` | Bục trưng bày gỗ cổ điển |
+| `skipping-stone` | Viên đá dẹt lia mặt hồ |
+| `open-book` | Quyển sách đang mở |
+| `fishing-rod` | Cần câu cá bờ hồ |
+| `magnifying-glass` | Kính lúp khám phá |
+| `lantern` | Đèn lồng phát sáng |
+| `soccer-ball` | Quả bóng thể thao |
 
 ### 5.5. Khối đồ họa giải thích nguyên lý (`shots[].explainer`, tùy chọn)
 - `type`: "counter" (Số liệu tự chạy), "bar-chart" (Biểu đồ cột động), "flow-steps" (Sơ đồ quy trình từng bước), "compare" (Bảng so sánh 2 vế)

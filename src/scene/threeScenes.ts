@@ -3589,7 +3589,7 @@ export function buildThreeScene(opts: BuildThreeSceneOptions): BuiltThreeScene {
         enableShadows,
       });
 
-      const woodTex = getWoodPlankTexture('#B4845C', '#8C5E3C', maxAnisotropy);
+      const woodTex = getWoodPlankTexture('#B4845C', '#8C5E3C', '#5C3A21', 4, 4, 201, maxAnisotropy);
       const floor = t.makeBox(14, 0.12, 14, t.trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, map: woodTex ?? null, roughness: 0.58 })), false, true);
       floor.position.set(0, -0.06, -3);
       bgGroup.add(floor);
@@ -3662,7 +3662,7 @@ export function buildThreeScene(opts: BuildThreeSceneOptions): BuiltThreeScene {
         enableShadows,
       });
 
-      const tileTex = getTileFloorTexture('#E2E8F0', '#CBD5E1', maxAnisotropy);
+      const tileTex = getTileGridTexture('#E2E8F0', '#CBD5E1', 4, 5, 5, maxAnisotropy);
       const floor = t.makeBox(14, 0.12, 14, t.trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, map: tileTex ?? null, roughness: 0.32, metalness: 0.08 })), false, true);
       floor.position.set(0, -0.06, -3);
       bgGroup.add(floor);
@@ -3900,7 +3900,7 @@ export function buildThreeScene(opts: BuildThreeSceneOptions): BuiltThreeScene {
         enableShadows,
       });
 
-      const woodTex = getWoodPlankTexture('#6B4423', '#452711', maxAnisotropy);
+      const woodTex = getWoodPlankTexture('#6B4423', '#452711', '#2B1608', 4, 4, 301, maxAnisotropy);
       const floor = t.makeBox(14, 0.12, 14, t.trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, map: woodTex ?? null, roughness: 0.48 })), false, true);
       floor.position.set(0, -0.06, -3);
       bgGroup.add(floor);
