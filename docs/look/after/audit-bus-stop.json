@@ -1,0 +1,35 @@
+{
+  "totalScenes": 1,
+  "passingCount": 1,
+  "avgRubric": 10,
+  "audits": [
+    {
+      "id": "bus-stop",
+      "nameVi": "Trạm xe buýt đô thị",
+      "genres": [
+        "urban_street"
+      ],
+      "isIndoor": false,
+      "meshCount": 98,
+      "triangles": 4326,
+      "lightCount": 5,
+      "practicalNightLights": 2,
+      "shadowCastingLights": 1,
+      "defaultYawRad": -0.17,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 8,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 10
+      },
+      "errors": [],
+      "warnings": []
+    }
+  ]
+}

@@ -11,7 +11,20 @@
     "test": "vitest run",
     "remotion:studio": "npx remotion studio src/remotion/index.ts",
     "clean": "node -e \"const fs=require('node:fs');for(const p of ['dist','server.js'])fs.rmSync(p,{recursive:true,force:true});\"",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "scene:validate": "tsx scripts/sceneTools.ts validate",
+    "scene:catalog": "tsx scripts/sceneTools.ts catalog",
+    "scene:new": "tsx scripts/sceneTools.ts new",
+    "world:validate": "tsx scripts/worldTools.ts validate",
+    "world:catalog": "tsx scripts/worldTools.ts catalog",
+    "world:new": "tsx scripts/worldTools.ts new-world",
+    "region:new": "tsx scripts/worldTools.ts new-region",
+    "look:sheet": "tsx scripts/lookTools.ts sheet",
+    "look:scene": "tsx scripts/lookTools.ts scene",
+    "look:lint": "tsx scripts/lookTools.ts lint",
+    "asset:import": "tsx scripts/import-asset.ts",
+    "logic:lint": "tsx scripts/logicLint.ts",
+    "interact:demo": "tsx scripts/interactDemo.ts"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",

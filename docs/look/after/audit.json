@@ -1,0 +1,1147 @@
+{
+  "totalScenes": 40,
+  "passingCount": 40,
+  "avgRubric": 9.6,
+  "audits": [
+    {
+      "id": "living-room",
+      "nameVi": "Phòng khách chung cư",
+      "genres": [
+        "residential"
+      ],
+      "isIndoor": true,
+      "meshCount": 97,
+      "triangles": 2838,
+      "lightCount": 5,
+      "practicalNightLights": 1,
+      "shadowCastingLights": 1,
+      "defaultYawRad": -0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 8,
+      "rubric": {
+        "lightingAndShadow": 9,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 9,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 9.55
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "office",
+      "nameVi": "Văn phòng làm việc",
+      "genres": [
+        "office_business"
+      ],
+      "isIndoor": true,
+      "meshCount": 29,
+      "triangles": 400,
+      "lightCount": 4,
+      "practicalNightLights": 2,
+      "shadowCastingLights": 1,
+      "defaultYawRad": 0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 6,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 9,
+        "detailAndImperfection": 6.4,
+        "colorHarmony": 10,
+        "total": 9.26
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "street",
+      "nameVi": "Phố phường Sài Gòn",
+      "genres": [
+        "urban_street"
+      ],
+      "isIndoor": false,
+      "meshCount": 379,
+      "triangles": 13494,
+      "lightCount": 4,
+      "practicalNightLights": 6,
+      "shadowCastingLights": 1,
+      "defaultYawRad": -0.16,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 8,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 10
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "bank",
+      "nameVi": "Quầy giao dịch ngân hàng",
+      "genres": [
+        "medical_public",
+        "office_business"
+      ],
+      "isIndoor": true,
+      "meshCount": 33,
+      "triangles": 614,
+      "lightCount": 4,
+      "practicalNightLights": 2,
+      "shadowCastingLights": 1,
+      "defaultYawRad": 0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 6,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 9,
+        "detailAndImperfection": 8.5,
+        "colorHarmony": 10,
+        "total": 9.58
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "apartment",
+      "nameVi": "Khu chung cư cao tầng",
+      "genres": [
+        "urban_street",
+        "residential"
+      ],
+      "isIndoor": false,
+      "meshCount": 337,
+      "triangles": 12750,
+      "lightCount": 4,
+      "practicalNightLights": 6,
+      "shadowCastingLights": 1,
+      "defaultYawRad": 0.16,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 8,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 10
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "cafe",
+      "nameVi": "Quán cà phê góc phố",
+      "genres": [
+        "food_leisure"
+      ],
+      "isIndoor": true,
+      "meshCount": 48,
+      "triangles": 1792,
+      "lightCount": 5,
+      "practicalNightLights": 1,
+      "shadowCastingLights": 1,
+      "defaultYawRad": -0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 9,
+      "rubric": {
+        "lightingAndShadow": 9,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 9.75
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "bedroom",
+      "nameVi": "Phòng trọ buổi tối",
+      "genres": [
+        "residential"
+      ],
+      "isIndoor": true,
+      "meshCount": 21,
+      "triangles": 286,
+      "lightCount": 4,
+      "practicalNightLights": 1,
+      "shadowCastingLights": 1,
+      "defaultYawRad": 0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 3,
+      "rubric": {
+        "lightingAndShadow": 9,
+        "materialsAndTexture": 8.6,
+        "compositionAndCamera": 8.3,
+        "detailAndImperfection": 4.2,
+        "colorHarmony": 9.5,
+        "total": 8.12
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "market",
+      "nameVi": "Chợ dân sinh",
+      "genres": [
+        "urban_street",
+        "food_leisure"
+      ],
+      "isIndoor": false,
+      "meshCount": 357,
+      "triangles": 13062,
+      "lightCount": 4,
+      "practicalNightLights": 6,
+      "shadowCastingLights": 1,
+      "defaultYawRad": 0.16,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 6,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 10
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "studio-board",
+      "nameVi": "Bảng giải thích nguyên lý",
+      "genres": [
+        "science_education"
+      ],
+      "isIndoor": true,
+      "meshCount": 12,
+      "triangles": 2606,
+      "lightCount": 4,
+      "practicalNightLights": 2,
+      "shadowCastingLights": 1,
+      "defaultYawRad": -0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 3,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 8.6,
+        "compositionAndCamera": 8.3,
+        "detailAndImperfection": 1.9,
+        "colorHarmony": 9.5,
+        "total": 8.02
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "nha-cap-4",
+      "nameVi": "Nhà cấp 4 mái ngói đỏ",
+      "genres": [
+        "residential",
+        "nature_rural"
+      ],
+      "isIndoor": false,
+      "meshCount": 73,
+      "triangles": 8650,
+      "lightCount": 3,
+      "practicalNightLights": 1,
+      "shadowCastingLights": 1,
+      "defaultYawRad": -0.16,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 5,
+      "rubric": {
+        "lightingAndShadow": 8.4,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 9.6
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "cho-que",
+      "nameVi": "Chợ quê buổi sáng",
+      "genres": [
+        "nature_rural",
+        "historical"
+      ],
+      "isIndoor": false,
+      "meshCount": 359,
+      "triangles": 13102,
+      "lightCount": 4,
+      "practicalNightLights": 6,
+      "shadowCastingLights": 1,
+      "defaultYawRad": 0.16,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 6,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 10
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "tra-da-via-he",
+      "nameVi": "Quán trà đá vỉa hè",
+      "genres": [
+        "food_leisure",
+        "urban_street"
+      ],
+      "isIndoor": false,
+      "meshCount": 377,
+      "triangles": 13202,
+      "lightCount": 4,
+      "practicalNightLights": 6,
+      "shadowCastingLights": 1,
+      "defaultYawRad": 0.16,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 8,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 10
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "cong-truong",
+      "nameVi": "Cổng trường học Việt Nam",
+      "genres": [
+        "school"
+      ],
+      "isIndoor": false,
+      "meshCount": 345,
+      "triangles": 13186,
+      "lightCount": 4,
+      "practicalNightLights": 6,
+      "shadowCastingLights": 1,
+      "defaultYawRad": -0.16,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 7,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 10
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "canh-dong-lua",
+      "nameVi": "Cánh đồng lúa chín",
+      "genres": [
+        "nature_rural"
+      ],
+      "isIndoor": false,
+      "meshCount": 89,
+      "triangles": 10282,
+      "lightCount": 3,
+      "practicalNightLights": 2,
+      "shadowCastingLights": 1,
+      "defaultYawRad": 0.16,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 4,
+      "rubric": {
+        "lightingAndShadow": 9.4,
+        "materialsAndTexture": 9.3,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 9.68
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "pho-co",
+      "nameVi": "Phố cổ mái ngói rêu",
+      "genres": [
+        "historical",
+        "urban_street"
+      ],
+      "isIndoor": false,
+      "meshCount": 365,
+      "triangles": 14566,
+      "lightCount": 4,
+      "practicalNightLights": 6,
+      "shadowCastingLights": 1,
+      "defaultYawRad": 0.16,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 7,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 10
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "phong-tro",
+      "nameVi": "Phòng trọ sinh viên / công nhân",
+      "genres": [
+        "residential"
+      ],
+      "isIndoor": true,
+      "meshCount": 30,
+      "triangles": 506,
+      "lightCount": 4,
+      "practicalNightLights": 1,
+      "shadowCastingLights": 1,
+      "defaultYawRad": 0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 4,
+      "rubric": {
+        "lightingAndShadow": 9,
+        "materialsAndTexture": 9.3,
+        "compositionAndCamera": 9,
+        "detailAndImperfection": 9.1,
+        "colorHarmony": 10,
+        "total": 9.24
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "palace-hall",
+      "nameVi": "Đại sảnh cung điện thảm đỏ",
+      "genres": [
+        "historical"
+      ],
+      "isIndoor": true,
+      "meshCount": 36,
+      "triangles": 1074,
+      "lightCount": 6,
+      "practicalNightLights": 2,
+      "shadowCastingLights": 1,
+      "defaultYawRad": -0.17,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 7,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 7.4,
+        "colorHarmony": 10,
+        "total": 9.61
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "inventor-workshop",
+      "nameVi": "Phòng thí nghiệm nhà phát minh",
+      "genres": [
+        "historical",
+        "science_education"
+      ],
+      "isIndoor": true,
+      "meshCount": 26,
+      "triangles": 858,
+      "lightCount": 4,
+      "practicalNightLights": 1,
+      "shadowCastingLights": 2,
+      "defaultYawRad": -0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 7,
+      "rubric": {
+        "lightingAndShadow": 9,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 5.7,
+        "colorHarmony": 10,
+        "total": 9.1
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "lake-shore",
+      "nameVi": "Bờ hồ yên bình",
+      "genres": [
+        "nature_rural"
+      ],
+      "isIndoor": false,
+      "meshCount": 118,
+      "triangles": 13678,
+      "lightCount": 4,
+      "practicalNightLights": 1,
+      "shadowCastingLights": 1,
+      "defaultYawRad": 0.15,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 7,
+      "rubric": {
+        "lightingAndShadow": 9,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 9.75
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "beach-coast",
+      "nameVi": "Bãi biển nhiệt đới",
+      "genres": [
+        "nature_rural",
+        "food_leisure"
+      ],
+      "isIndoor": false,
+      "meshCount": 282,
+      "triangles": 9844,
+      "lightCount": 3,
+      "practicalNightLights": 2,
+      "shadowCastingLights": 1,
+      "defaultYawRad": 0.16,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 7,
+      "rubric": {
+        "lightingAndShadow": 9.4,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 9.85
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "forest-camp",
+      "nameVi": "Rừng thông & khu cắm trại",
+      "genres": [
+        "nature_rural"
+      ],
+      "isIndoor": false,
+      "meshCount": 60,
+      "triangles": 4712,
+      "lightCount": 4,
+      "practicalNightLights": 1,
+      "shadowCastingLights": 1,
+      "defaultYawRad": -0.16,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 6,
+      "rubric": {
+        "lightingAndShadow": 9,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 9.75
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "classroom",
+      "nameVi": "Lớp học hiện đại",
+      "genres": [
+        "school",
+        "science_education"
+      ],
+      "isIndoor": true,
+      "meshCount": 27,
+      "triangles": 574,
+      "lightCount": 3,
+      "practicalNightLights": 2,
+      "shadowCastingLights": 1,
+      "defaultYawRad": -0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 5,
+      "rubric": {
+        "lightingAndShadow": 9.4,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 9,
+        "detailAndImperfection": 5.9,
+        "colorHarmony": 10,
+        "total": 9.03
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "hospital-clinic",
+      "nameVi": "Phòng khám & Y tế",
+      "genres": [
+        "medical_public"
+      ],
+      "isIndoor": true,
+      "meshCount": 16,
+      "triangles": 272,
+      "lightCount": 3,
+      "practicalNightLights": 2,
+      "shadowCastingLights": 1,
+      "defaultYawRad": -0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 7,
+      "rubric": {
+        "lightingAndShadow": 9.4,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 8.3,
+        "detailAndImperfection": 3.6,
+        "colorHarmony": 10,
+        "total": 8.55
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "science-lab",
+      "nameVi": "Phòng thí nghiệm công nghệ cao",
+      "genres": [
+        "science_education",
+        "scifi_fantasy"
+      ],
+      "isIndoor": true,
+      "meshCount": 12,
+      "triangles": 2746,
+      "lightCount": 6,
+      "practicalNightLights": 2,
+      "shadowCastingLights": 1,
+      "defaultYawRad": 0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 3,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 8.6,
+        "compositionAndCamera": 8.3,
+        "detailAndImperfection": 4.5,
+        "colorHarmony": 9.5,
+        "total": 8.42
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "space-station",
+      "nameVi": "Trạm vũ trụ ngoài không gian",
+      "genres": [
+        "scifi_fantasy",
+        "science_education"
+      ],
+      "isIndoor": true,
+      "meshCount": 13,
+      "triangles": 1806,
+      "lightCount": 4,
+      "practicalNightLights": 2,
+      "shadowCastingLights": 1,
+      "defaultYawRad": -0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 5,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 8.3,
+        "detailAndImperfection": 4.1,
+        "colorHarmony": 10,
+        "total": 8.78
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "ancient-library",
+      "nameVi": "Thư viện cổ điển & tri thức",
+      "genres": [
+        "historical",
+        "school"
+      ],
+      "isIndoor": true,
+      "meshCount": 133,
+      "triangles": 4090,
+      "lightCount": 7,
+      "practicalNightLights": 3,
+      "shadowCastingLights": 1,
+      "defaultYawRad": 0.24,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 5,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 10
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "home-kitchen",
+      "nameVi": "Nhà bếp gia đình",
+      "genres": [
+        "residential"
+      ],
+      "isIndoor": true,
+      "meshCount": 92,
+      "triangles": 2884,
+      "lightCount": 6,
+      "practicalNightLights": 2,
+      "shadowCastingLights": 1,
+      "defaultYawRad": 0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 7,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 10
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "kids-room",
+      "nameVi": "Phòng trẻ em sáng tạo",
+      "genres": [
+        "residential"
+      ],
+      "isIndoor": true,
+      "meshCount": 78,
+      "triangles": 2326,
+      "lightCount": 6,
+      "practicalNightLights": 2,
+      "shadowCastingLights": 1,
+      "defaultYawRad": -0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 6,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 9.3,
+        "colorHarmony": 10,
+        "total": 9.89
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "school-library",
+      "nameVi": "Thư viện trường học",
+      "genres": [
+        "school",
+        "science_education"
+      ],
+      "isIndoor": true,
+      "meshCount": 113,
+      "triangles": 3516,
+      "lightCount": 6,
+      "practicalNightLights": 2,
+      "shadowCastingLights": 1,
+      "defaultYawRad": 0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 6,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 10
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "meeting-room",
+      "nameVi": "Phòng họp công ty",
+      "genres": [
+        "office_business"
+      ],
+      "isIndoor": true,
+      "meshCount": 90,
+      "triangles": 2944,
+      "lightCount": 6,
+      "practicalNightLights": 2,
+      "shadowCastingLights": 1,
+      "defaultYawRad": -0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 7,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 9.3,
+        "colorHarmony": 10,
+        "total": 9.89
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "retail-shop",
+      "nameVi": "Cửa hàng tiện lợi & bán lẻ",
+      "genres": [
+        "office_business",
+        "food_leisure"
+      ],
+      "isIndoor": true,
+      "meshCount": 76,
+      "triangles": 2278,
+      "lightCount": 6,
+      "practicalNightLights": 2,
+      "shadowCastingLights": 1,
+      "defaultYawRad": 0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 6,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 9.3,
+        "colorHarmony": 10,
+        "total": 9.89
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "bus-stop",
+      "nameVi": "Trạm xe buýt đô thị",
+      "genres": [
+        "urban_street"
+      ],
+      "isIndoor": false,
+      "meshCount": 98,
+      "triangles": 4326,
+      "lightCount": 5,
+      "practicalNightLights": 2,
+      "shadowCastingLights": 1,
+      "defaultYawRad": -0.17,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 8,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 10
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "city-park",
+      "nameVi": "Công viên cây xanh",
+      "genres": [
+        "food_leisure",
+        "nature_rural"
+      ],
+      "isIndoor": false,
+      "meshCount": 58,
+      "triangles": 6436,
+      "lightCount": 5,
+      "practicalNightLights": 2,
+      "shadowCastingLights": 1,
+      "defaultYawRad": 0.16,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 6,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 10
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "family-restaurant",
+      "nameVi": "Nhà hàng ấm cúng",
+      "genres": [
+        "food_leisure"
+      ],
+      "isIndoor": true,
+      "meshCount": 84,
+      "triangles": 2862,
+      "lightCount": 6,
+      "practicalNightLights": 2,
+      "shadowCastingLights": 1,
+      "defaultYawRad": 0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 7,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 10
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "river-bank",
+      "nameVi": "Bến sông quê yên bình",
+      "genres": [
+        "nature_rural"
+      ],
+      "isIndoor": false,
+      "meshCount": 41,
+      "triangles": 5008,
+      "lightCount": 4,
+      "practicalNightLights": 1,
+      "shadowCastingLights": 1,
+      "defaultYawRad": -0.16,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 6,
+      "rubric": {
+        "lightingAndShadow": 9,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 9.3,
+        "colorHarmony": 10,
+        "total": 9.64
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "police-station",
+      "nameVi": "Trụ sở công an & dịch vụ công",
+      "genres": [
+        "medical_public"
+      ],
+      "isIndoor": true,
+      "meshCount": 81,
+      "triangles": 2490,
+      "lightCount": 6,
+      "practicalNightLights": 2,
+      "shadowCastingLights": 1,
+      "defaultYawRad": -0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 6,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 9.3,
+        "colorHarmony": 10,
+        "total": 9.89
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "post-office",
+      "nameVi": "Bưu điện & giao nhận",
+      "genres": [
+        "medical_public",
+        "office_business"
+      ],
+      "isIndoor": true,
+      "meshCount": 61,
+      "triangles": 2154,
+      "lightCount": 6,
+      "practicalNightLights": 2,
+      "shadowCastingLights": 1,
+      "defaultYawRad": -0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 7,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 8.5,
+        "colorHarmony": 10,
+        "total": 9.78
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "science-museum",
+      "nameVi": "Bảo tàng khoa học & lịch sử",
+      "genres": [
+        "science_education",
+        "historical"
+      ],
+      "isIndoor": true,
+      "meshCount": 67,
+      "triangles": 1972,
+      "lightCount": 6,
+      "practicalNightLights": 2,
+      "shadowCastingLights": 1,
+      "defaultYawRad": -0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 6,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 8.5,
+        "colorHarmony": 10,
+        "total": 9.78
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "enchanted-forest",
+      "nameVi": "Khu rừng thần tiên phát sáng",
+      "genres": [
+        "scifi_fantasy",
+        "nature_rural"
+      ],
+      "isIndoor": false,
+      "meshCount": 43,
+      "triangles": 5894,
+      "lightCount": 6,
+      "practicalNightLights": 3,
+      "shadowCastingLights": 1,
+      "defaultYawRad": 0.16,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 5,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 10
+      },
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "id": "fantasy-castle",
+      "nameVi": "Sảnh lâu đài cổ tích",
+      "genres": [
+        "scifi_fantasy",
+        "historical"
+      ],
+      "isIndoor": true,
+      "meshCount": 55,
+      "triangles": 1896,
+      "lightCount": 7,
+      "practicalNightLights": 3,
+      "shadowCastingLights": 1,
+      "defaultYawRad": -0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 6,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 8.5,
+        "colorHarmony": 10,
+        "total": 9.78
+      },
+      "errors": [],
+      "warnings": []
+    }
+  ]
+}

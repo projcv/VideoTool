@@ -1,0 +1,57 @@
+{
+  "id": "wooden_pier",
+  "pack": "nature",
+  "model": "wooden_pier.glb",
+  "relativePath": "assets/models/nature/wooden_pier.glb",
+  "license": {
+    "pack": "Kenney Nature Kit / Quaternius Compatible Starter",
+    "type": "CC0",
+    "url": "https://kenney.nl/assets/nature-kit"
+  },
+  "scale": 1,
+  "pivot": "bottom-center",
+  "category": "nature",
+  "tags": [
+    "pier",
+    "dock",
+    "lake",
+    "water"
+  ],
+  "boundsM": {
+    "w": 2,
+    "h": 1.15,
+    "d": 4.2
+  },
+  "anchors": {
+    "stand_pier": {
+      "pos": [
+        0,
+        0.38,
+        -1.2
+      ],
+      "facing": [
+        0,
+        0,
+        -1
+      ]
+    },
+    "look_at_lake": {
+      "pos": [
+        0,
+        0.38,
+        -2
+      ],
+      "facing": [
+        0,
+        0,
+        -1
+      ]
+    }
+  },
+  "blocker": null,
+  "affordances": [
+    "use",
+    "look_at"
+  ],
+  "grip": null
+}

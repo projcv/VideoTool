@@ -1,0 +1,64 @@
+{
+  "id": "chair_wood_glb",
+  "pack": "furniture",
+  "model": "chair_wood.glb",
+  "relativePath": "assets/models/furniture/chair_wood.glb",
+  "license": {
+    "pack": "Kenney Furniture Kit Compatible Starter",
+    "type": "CC0",
+    "url": "https://kenney.nl/assets/furniture-kit"
+  },
+  "scale": 1,
+  "pivot": "bottom-center",
+  "category": "furniture",
+  "tags": [
+    "chair",
+    "seating",
+    "indoor"
+  ],
+  "boundsM": {
+    "w": 0.48,
+    "h": 0.88,
+    "d": 0.48
+  },
+  "anchors": {
+    "sit": {
+      "pos": [
+        0,
+        0.45,
+        0.05
+      ],
+      "facing": [
+        0,
+        0,
+        1
+      ],
+      "seatHeight": 0.45
+    },
+    "stand": {
+      "pos": [
+        0,
+        0,
+        0.68
+      ],
+      "facing": [
+        0,
+        0,
+        -1
+      ]
+    }
+  },
+  "blocker": {
+    "type": "box",
+    "size": [
+      0.48,
+      0.88,
+      0.48
+    ]
+  },
+  "affordances": [
+    "sit",
+    "lean"
+  ],
+  "grip": null
+}

@@ -1,0 +1,58 @@
+{
+  "id": "coffee_table_glb",
+  "pack": "furniture",
+  "model": "coffee_table.glb",
+  "relativePath": "assets/models/furniture/coffee_table.glb",
+  "license": {
+    "pack": "Kenney Furniture Kit Compatible Starter",
+    "type": "CC0",
+    "url": "https://kenney.nl/assets/furniture-kit"
+  },
+  "scale": 1,
+  "pivot": "bottom-center",
+  "category": "furniture",
+  "tags": [
+    "table",
+    "living_room",
+    "indoor"
+  ],
+  "boundsM": {
+    "w": 1.24,
+    "h": 0.45,
+    "d": 0.66
+  },
+  "anchors": {
+    "place_on": {
+      "pos": [
+        0,
+        0.45,
+        0
+      ]
+    },
+    "stand_front": {
+      "pos": [
+        0,
+        0,
+        0.72
+      ],
+      "facing": [
+        0,
+        0,
+        -1
+      ]
+    }
+  },
+  "blocker": {
+    "type": "box",
+    "size": [
+      1.24,
+      0.45,
+      0.66
+    ]
+  },
+  "affordances": [
+    "place_on",
+    "use"
+  ],
+  "grip": null
+}

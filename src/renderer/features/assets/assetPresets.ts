@@ -1,4 +1,5 @@
-import { BACKGROUND_MANIFEST, PROP_MANIFEST } from '../../../shared/assets';
+import { PROP_MANIFEST } from '../../../shared/assets';
+import { getAllBuiltin3DScenes, getBuiltin3DSceneById } from '../../lib/sceneCatalog';
 import type {
   CustomBackgroundStyle,
   CustomObjectKind,
@@ -383,18 +384,18 @@ export function createCloneFromBuiltinBackground(
   builtinId: string,
   existingIds: ReadonlySet<string>,
 ): NamedCustomBackground {
-  const meta = BACKGROUND_MANIFEST.find((b) => b.id === builtinId) ?? BACKGROUND_MANIFEST[0]!;
+  const meta = getBuiltin3DSceneById(builtinId) ?? getAllBuiltin3DScenes()[0]!;
   return {
     id: makeUniqueAssetId(`${meta.id}-rieng`, existingIds),
     label: `${meta.label} (Tùy biến)`,
-    description: `Biến thể tạo từ bối cảnh gốc "${meta.label}".`,
-    style: BUILTIN_BG_STYLE_MAP[meta.id] ?? 'room',
+    description: `Biến thể tạo từ bối cảnh 3D gốc "${meta.label}".`,
+    style: BUILTIN_BG_STYLE_MAP[meta.id] ?? (meta.isIndoor ? 'room' : 'outdoor'),
     skyTop: meta.palette.skyTop,
     skyBottom: meta.palette.skyBottom,
     wall: meta.palette.wall,
     floor: meta.palette.floor,
     accent: meta.palette.accent,
-    timeOfDay: meta.id === 'bedroom' || meta.id === 'studio-board' || meta.id === 'inventor-workshop' ? 'night' : 'day',
+    timeOfDay: meta.defaultTimeOfDay,
     subtitle: meta.label,
   };
 }

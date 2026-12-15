@@ -1,0 +1,50 @@
+{
+  "id": "trash_bin",
+  "pack": "city-roads",
+  "model": "trash_bin.glb",
+  "relativePath": "assets/models/city-roads/trash_bin.glb",
+  "license": {
+    "pack": "Kenney City Kit (Roads) Compatible Starter",
+    "type": "CC0",
+    "url": "https://kenney.nl/assets/city-kit-roads"
+  },
+  "scale": 1,
+  "pivot": "bottom-center",
+  "category": "urban",
+  "tags": [
+    "bin",
+    "street",
+    "urban"
+  ],
+  "boundsM": {
+    "w": 0.44,
+    "h": 0.92,
+    "d": 0.44
+  },
+  "anchors": {
+    "use_bin": {
+      "pos": [
+        0,
+        0,
+        0.52
+      ],
+      "facing": [
+        0,
+        0,
+        -1
+      ]
+    }
+  },
+  "blocker": {
+    "type": "box",
+    "size": [
+      0.44,
+      0.92,
+      0.44
+    ]
+  },
+  "affordances": [
+    "use"
+  ],
+  "grip": null
+}

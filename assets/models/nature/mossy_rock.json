@@ -1,0 +1,53 @@
+{
+  "id": "mossy_rock",
+  "pack": "nature",
+  "model": "mossy_rock.glb",
+  "relativePath": "assets/models/nature/mossy_rock.glb",
+  "license": {
+    "pack": "Kenney Nature Kit / Quaternius Compatible Starter",
+    "type": "CC0",
+    "url": "https://kenney.nl/assets/nature-kit"
+  },
+  "scale": 1,
+  "pivot": "bottom-center",
+  "category": "nature",
+  "tags": [
+    "rock",
+    "stone",
+    "lake",
+    "nature"
+  ],
+  "boundsM": {
+    "w": 0.75,
+    "h": 0.45,
+    "d": 0.62
+  },
+  "anchors": {
+    "sit_rock": {
+      "pos": [
+        0,
+        0.42,
+        0.05
+      ],
+      "facing": [
+        0,
+        0,
+        1
+      ],
+      "seatHeight": 0.42
+    }
+  },
+  "blocker": {
+    "type": "box",
+    "size": [
+      0.75,
+      0.45,
+      0.62
+    ]
+  },
+  "affordances": [
+    "sit",
+    "look_at"
+  ],
+  "grip": null
+}

@@ -1,0 +1,65 @@
+{
+  "id": "bus_shelter",
+  "pack": "city-roads",
+  "model": "bus_shelter.glb",
+  "relativePath": "assets/models/city-roads/bus_shelter.glb",
+  "license": {
+    "pack": "Kenney City Kit (Roads) Compatible Starter",
+    "type": "CC0",
+    "url": "https://kenney.nl/assets/city-kit-roads"
+  },
+  "scale": 1,
+  "pivot": "bottom-center",
+  "category": "urban",
+  "tags": [
+    "bus_stop",
+    "shelter",
+    "urban",
+    "street"
+  ],
+  "boundsM": {
+    "w": 3.4,
+    "h": 2.55,
+    "d": 1.55
+  },
+  "anchors": {
+    "stand_shelter": {
+      "pos": [
+        0,
+        0,
+        0.35
+      ],
+      "facing": [
+        0,
+        0,
+        1
+      ]
+    },
+    "read_timetable": {
+      "pos": [
+        1.35,
+        0,
+        0.45
+      ],
+      "facing": [
+        0,
+        0,
+        -1
+      ]
+    }
+  },
+  "blocker": {
+    "type": "box",
+    "size": [
+      3.4,
+      2.55,
+      0.5
+    ]
+  },
+  "affordances": [
+    "lean",
+    "look_at",
+    "use"
+  ],
+  "grip": null
+}

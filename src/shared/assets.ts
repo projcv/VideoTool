@@ -910,3 +910,77 @@ export function createStarterProject(id = 'luong-10-trieu-mua-nha', name = 'Lư�
     audioMap: {},
   };
 }
+
+/** Tạo không gian dự án mới sạch hoàn toàn (không kèm kịch bản mẫu) với chế độ 3D mặc định */
+export function createFreshWorkspaceProject(id = 'phien-lam-viec', name = 'Dự án mới'): Project {
+  const now = new Date().toISOString();
+  const baseChar = STARTER_CHARACTERS[0]!;
+  const cleanChar = {
+    ...baseChar,
+    id: 'nhan-vat-1',
+    name: 'Nhân vật 1',
+    parts: { ...baseChar.parts },
+    palette: { ...baseChar.palette },
+    proportions: { ...baseChar.proportions },
+  };
+  const freshStyle = {
+    ...DEFAULT_PROJECT_STYLE,
+    sceneQuality: 'enhanced' as const,
+    allowedLooks: [...DEFAULT_PROJECT_STYLE.allowedLooks],
+    music: { ...DEFAULT_PROJECT_STYLE.music },
+  };
+  const freshScript: Script = {
+    version: '3.2',
+    meta: {
+      topic: 'Dự án video mới',
+      language: 'vi',
+      targetDurationMs: 60000,
+      seed: 2026,
+    },
+    style: freshStyle,
+    customBackgrounds: [],
+    customObjects: [],
+    shots: [
+      {
+        id: 'SH001',
+        title: 'Cảnh mở đầu',
+        backgroundId: 'living-room',
+        characters: [
+          {
+            characterId: cleanChar.id,
+            slot: 'center',
+            facing: 'right',
+            initialPose: 'idle',
+            initialEmotion: 'happy',
+            scale: 1,
+            motion: 'none',
+            startAtMs: 0,
+          },
+        ],
+        props: [],
+        lines: [
+          {
+            speaker: cleanChar.id,
+            text: 'Nhập lời thoại hoặc tải kịch bản JSON mới để bắt đầu dựng video.',
+            emotion: 'happy',
+            pose: 'talk',
+          },
+        ],
+        camera: 'static',
+        transition: 'cut',
+      },
+    ],
+  };
+
+  return {
+    id,
+    name,
+    createdAt: now,
+    updatedAt: now,
+    settings: { ...DEFAULT_SETTINGS },
+    style: freshStyle,
+    characters: [cleanChar],
+    script: freshScript,
+    audioMap: {},
+  };
+}

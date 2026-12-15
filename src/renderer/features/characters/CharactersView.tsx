@@ -46,9 +46,10 @@ import { makeLineKey } from '../../../shared/timeline';
 import { VI } from '../../i18n/vi';
 import { canRedo, canUndo, createHistoryStack, pushHistory, redoHistory, undoHistory } from '../../lib/history';
 import {
-  GEMINI_FALLBACK_VOICES,
+  buildCharacterVoiceOptions,
+  getVoiceDisplayLabel,
+  pickAlternateVoiceForCharacter,
   pickPrioritizedVoice,
-  rankVoicesByPriority,
   type TtsVoiceOption,
 } from '../../services/ttsClient';
 import {
@@ -66,6 +67,7 @@ import {
   StatusPill,
   Switch,
 } from '../../ui';
+import { ModularCharacterCreator } from './ModularCharacterCreator';
 
 const MOUTH_LABELS: Record<MouthShape, string> = {
   closed: 'Khép miệng',
@@ -280,6 +282,7 @@ export function CharactersView({
   const [previewEmotion, setPreviewEmotion] = useState<Emotion>('happy');
   const [previewMouth, setPreviewMouth] = useState<MouthShape>('medium');
   const [mobilePickerOpen, setMobilePickerOpen] = useState(false);
+  const [modularCreatorOpen, setModularCreatorOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [localCast, setLocalCast] = useState<Character[]>([]);
   const [localCastConfigured, setLocalCastConfigured] = useState(false);
@@ -508,6 +511,21 @@ export function CharactersView({
     onNotify('success', `Đã thêm nhân vật "${createdWithVoice.name}".`);
   };
 
+  const handleAddModularCharacter = (created: Character) => {
+    const uniqueId = project.characters.some((c) => c.id === created.id)
+      ? `${created.id}-${project.characters.length + 1}`
+      : created.id;
+    const prioritizedVoice = pickPrioritizedVoice({ gender: created.gender, localVoices, random: false });
+    const withVoice: Character = {
+      ...created,
+      id: uniqueId,
+      voiceId: prioritizedVoice ?? created.voiceId,
+    };
+    commitCharacters([...project.characters, withVoice]);
+    setSelectedId(withVoice.id);
+    onNotify('success', `Đã thêm nhân vật 3D Modular "${withVoice.name}".`);
+  };
+
   const duplicateSelected = () => {
     if (!selectedChar) return;
     const nextIdx = project.characters.length + 1;
@@ -571,38 +589,21 @@ export function CharactersView({
     onNotify('info', 'Đã xóa nhân vật (bấm Ctrl+Z để hoàn tác nếu cần).');
   };
 
-  const rankedLocalVoices = selectedChar
-    ? [
-        ...rankVoicesByPriority(localVoices, selectedChar.gender),
-        ...localVoices.filter(
-          (v) =>
-            v.id !== 'default' &&
-            v.id !== 'auto' &&
-            !rankVoicesByPriority(localVoices, selectedChar.gender).some((r) => r.id === v.id),
-        ),
-      ]
-    : localVoices.filter((v) => v.id !== 'default' && v.id !== 'auto');
-
-  const voiceOptions = [
-    { value: 'auto', label: 'Tự động theo giới tính (Ưu tiên ⭐ · Bắc → Nam → Trung)' },
-    ...rankedLocalVoices.map((v) => ({ value: v.id, label: v.label })),
-    ...GEMINI_FALLBACK_VOICES.map((v) => ({ value: v.id, label: v.label })),
-  ];
+  const voiceOptions = buildCharacterVoiceOptions({
+    character: selectedChar ?? undefined,
+    settings: project.settings,
+    localVoices,
+  });
 
   const randomizeVoiceForSelected = () => {
     if (!selectedChar) return;
-    const picked = pickPrioritizedVoice({
-      gender: selectedChar.gender,
+    const picked = pickAlternateVoiceForCharacter({
+      character: selectedChar,
+      settings: project.settings,
       localVoices,
-      random: true,
     });
-    if (!picked) {
-      updateSelected((c) => ({ ...c, voiceId: 'auto' }));
-      onNotify('info', 'Chưa có danh sách giọng đọc cục bộ — đã đặt Tự động.');
-      return;
-    }
     updateSelected((c) => ({ ...c, voiceId: picked }));
-    onNotify('success', `Đã chọn ngẫu nhiên giọng ưu tiên: ${picked}`);
+    onNotify('success', `Đã chọn ngẫu nhiên giọng: ${getVoiceDisplayLabel(picked, localVoices)}`);
   };
 
   const renderCharListItems = (onPicked?: () => void) => (
@@ -807,6 +808,14 @@ export function CharactersView({
           </p>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
+          <Button
+            variant={modularCreatorOpen ? 'primary' : 'secondary'}
+            size="sm"
+            leftIcon={<Sparkles className="w-4 h-4" />}
+            onClick={() => setModularCreatorOpen((prev) => !prev)}
+          >
+            {modularCreatorOpen ? 'Đóng xưởng 3D' : 'Tạo nhân vật 3D'}
+          </Button>
           <IconButton
             label="Hoàn tác (Ctrl+Z)"
             variant="secondary"
@@ -834,6 +843,15 @@ export function CharactersView({
           </Button>
         </div>
       </div>
+
+      {modularCreatorOpen && (
+        <div className="shrink-0 max-h-[48vh] overflow-y-auto overscroll-contain">
+          <ModularCharacterCreator
+            onAddCharacter={handleAddModularCharacter}
+            onClose={() => setModularCreatorOpen(false)}
+          />
+        </div>
+      )}
 
       {/* Bố cục 3 cột khóa viewport: mỗi cột cuộn độc lập trên desktop, xếp dọc cuộn mượt trên mobile */}
       <div className="flex-1 min-h-0 flex flex-col md:flex-row gap-4 overflow-y-auto overscroll-contain md:overflow-hidden">

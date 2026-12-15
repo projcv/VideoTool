@@ -1,4 +1,5 @@
 import { Container, Graphics, Sprite, Text, TextStyle, type Renderer, type Texture } from 'pixi.js';
+import { getSafeZoneLayout } from '../layout/safeZones';
 import { POSES, type PoseData } from '../character/poses';
 import {
   buildCharacterView,
@@ -55,6 +56,11 @@ import { buildWeatherFxLayer } from '../styles/fx/weather';
 import { buildPaintedDepthStageLayers } from '../styles/looks/paintedDepth';
 import { applyTransitionEffect } from '../styles/transitions';
 import type { ResolvedShotStyle } from '../styles/types';
+import { resolveLookProfile } from '../render/look';
+import {
+  getScenePlacementContract,
+  resolveSafeCharacterPlacement,
+} from '../scene3d/core/PlacementContract';
 
 export const STAGE_W = 1080;
 export const STAGE_H = 1920;
@@ -71,20 +77,15 @@ const SLOT_X: Record<'left' | 'center' | 'right', number> = {
 const CHAR_GROUND_Y = 1410;
 
 function getStageMetrics(stageWidth?: number, stageHeight?: number) {
-  const stageW = Math.max(320, Math.round(stageWidth ?? STAGE_W));
-  const stageH = Math.max(240, Math.round(stageHeight ?? STAGE_H));
-  const isLandscape = stageW > stageH;
-  const safeTop = isLandscape ? Math.round(stageH * 0.08) : SAFE_TOP;
-  const safeBottom = isLandscape ? Math.round(stageH * 0.88) : SAFE_BOTTOM;
-  const slotX: Record<'left' | 'center' | 'right', number> = isLandscape
-    ? {
-        left: Math.round(stageW * 0.25),
-        center: Math.round(stageW * 0.5),
-        right: Math.round(stageW * 0.75),
-      }
-    : SLOT_X;
-  const charGroundY = isLandscape ? Math.round(stageH * 0.84) : CHAR_GROUND_Y;
-  return { stageW, stageH, isLandscape, safeTop, safeBottom, slotX, charGroundY };
+  const safeZone = getSafeZoneLayout(stageWidth ?? STAGE_W, stageHeight ?? STAGE_H);
+  const stageW = safeZone.stageWidth;
+  const stageH = safeZone.stageHeight;
+  const isLandscape = safeZone.isLandscape;
+  const safeTop = safeZone.safeTop;
+  const safeBottom = safeZone.safeBottom;
+  const slotX = safeZone.slotX;
+  const charGroundY = safeZone.characterGroundY;
+  return { stageW, stageH, isLandscape, safeTop, safeBottom, slotX, charGroundY, safeZone };
 }
 
 export interface ComposeSceneOptions {
@@ -621,7 +622,10 @@ function buildCaptionLayer(
   stageW = STAGE_W,
   safeTop = SAFE_TOP,
   safeBottom = SAFE_BOTTOM,
+  stageH = STAGE_H,
 ): { container: Container; overflow: boolean } {
+  const safeZone = getSafeZoneLayout(stageW, stageH);
+
   if (stylePreset === 'karaoke' && words && words.length > 0) {
     return buildKaraokeCaptionContainer({
       text,
@@ -629,13 +633,14 @@ function buildCaptionLayer(
       timeMs,
       stylePreset,
       stageWidth: stageW,
-      safeBottom,
-      safeTop,
+      stageHeight: stageH,
+      safeBottom: Math.min(safeBottom, safeZone.captionBand.y + safeZone.captionBand.height),
+      safeTop: Math.max(safeTop, safeZone.captionBand.y),
     });
   }
 
   const container = new Container();
-  const maxW = Math.round(stageW * (stageW > 1200 ? 0.56 : 0.68));
+  const maxW = safeZone.captionBand.width;
 
   let fontSize = 38;
   let capText: Text | null = null;
@@ -683,10 +688,11 @@ function buildCaptionLayer(
   const finalCap = capText!;
   const boxW = Math.min(maxW, finalCap.width + 52);
   const boxH = finalCap.height + 26;
-  const centerX = stageW / 2;
-  const minBoxY = safeTop + 24;
-  // Neo phần dưới khung phụ đề ngay phía trên vùng UI đáy
-  const boxY = Math.max(minBoxY, safeBottom - boxH - 28);
+  const centerX = safeZone.captionBand.x + safeZone.captionBand.width / 2;
+  const minBoxY = Math.max(safeTop + 24, safeZone.captionBand.y);
+  // Neo phần dưới khung phụ đề gọn trong dải captionBand (62%–80% ở 9:16, 78%–92% ở 16:9)
+  const capBandBottom = Math.min(safeBottom, safeZone.captionBand.y + safeZone.captionBand.height);
+  const boxY = Math.max(minBoxY, capBandBottom - boxH - 12);
 
   if (stylePreset === 'classic-box' || stylePreset === 'minimal-bar') {
     const bg = new Graphics();
@@ -1065,7 +1071,11 @@ export function composeSceneOnStage(
         });
         floorAndHaze.x = -camX * 0.25;
         world.addChildAt(floorAndHaze, Math.min(1, world.children.length));
-        world.addChild(lightMotes);
+        if (state.shot.fx?.dust === true) {
+          world.addChild(lightMotes);
+        } else {
+          lightMotes.destroy({ children: true });
+        }
       }
     }
 
@@ -1099,6 +1109,12 @@ export function composeSceneOnStage(
     const effectiveCameraMove = state.shot.camera !== 'static' ? state.shot.camera : (autoDecision?.cameraMove ?? state.camera);
     const timeOfDay = state.shot.timeOfDay ?? state.customBackground?.timeOfDay ?? sceneRef.defaultTimeOfDay;
     const { profile: lighting } = getSceneLightingProfile(sceneRef, timeOfDay);
+    const lookProfile = resolveLookProfile({
+      sceneId: state.shot.backgroundId,
+      timeOfDay,
+      isIndoor: sceneRef.category === 'indoor',
+      customStyle: state.customBackground?.style,
+    });
     const extBg = state.shot.externalBackground;
     const effectiveBgImagePath = extBg?.imagePath ?? state.customBackground?.imagePath;
     const extTex = effectiveBgImagePath ? options.externalBgTexturesByPath?.get(effectiveBgImagePath) : undefined;
@@ -1120,7 +1136,11 @@ export function composeSceneOnStage(
     const fgOverlayHolder = new Container();
 
     const useThree3D = Boolean(!extTex && !extBg && options.threeBackdropTexture);
-    let groundTopY = Math.round(Math.max(820, Math.min(1440, horizonY + 215)));
+    const heightScaleRatio = stageH / STAGE_H;
+    const scaledHorizonY = metrics.isLandscape ? Math.round(horizonY * heightScaleRatio) : horizonY;
+    let groundTopY = metrics.isLandscape
+      ? Math.round(Math.max(stageH * 0.42, Math.min(stageH * 0.74, scaledHorizonY + Math.round(215 * heightScaleRatio))))
+      : Math.round(Math.max(820, Math.min(1440, horizonY + 215)));
 
     if (extTex) {
       const spr = new Sprite(extTex);
@@ -1195,39 +1215,81 @@ export function composeSceneOnStage(
     const shotTimeSec = state.shotLocalTimeMs / 1000;
 
     const primaryZone = sceneRef.standZones[0]!;
-    const softAmbientTint = computeSoftAmbientTint(lighting.ambientTint, lighting.ambientStrength);
+    const placementContract = getScenePlacementContract(state.shot.backgroundId);
+    const lookTintHexStr = `#${lookProfile.characterTintHex.toString(16).padStart(6, '0')}`;
+    const softAmbientTint = useThree3D
+      ? computeSoftAmbientTint(lookTintHexStr, Math.max(lighting.ambientStrength, lookProfile.characterTintAlpha))
+      : computeSoftAmbientTint(lighting.ambientTint, lighting.ambientStrength);
+    const effectiveShadowAlpha = useThree3D
+      ? Math.max(lighting.shadowAlpha, lookProfile.characterShadowAlpha)
+      : lighting.shadowAlpha;
 
     // 3. Đặt nhân vật chuẩn tỷ lệ + phối cảnh theo độ sâu + bóng đổ định hướng + tương tác vật thể
     let activeSpeakerHeadY = 980;
     const placedCharRecords: Array<{ x: number; yFeet: number; scale: number }> = [];
     const placedRigsEnh = new Map<string, CharacterRigView>();
 
-    for (const chState of state.characters) {
+    // Compute approximate partner X for natural two-person facing
+    const approxCharXList = state.characters.map((cs) => cs.placement.x ?? slotX[cs.placement.slot]);
+
+    for (let charIdx = 0; charIdx < state.characters.length; charIdx += 1) {
+      const chState = state.characters[charIdx]!;
       const rig = buildCharacterView(chState.character);
       const pl = chState.placement;
 
       // Giải mã tọa độ chân nhân vật qua standAt (ưu tiên) hoặc x/y trực tiếp
+      // Trong 3D / chế độ chuẩn safe-zone: đặt bàn chân ở vùng sàn khô của PlacementContract để toàn thân nhân vật
+      // luôn nằm rõ trên sàn, không đứng trên mặt nước, không tụt xuống dưới 1080p ở 16:9 và không chạm dải phụ đề.
+      const effectiveZone = metrics.isLandscape
+        ? {
+            minX: Math.round(primaryZone.minX * (stageW / STAGE_W)),
+            maxX: Math.round(primaryZone.maxX * (stageW / STAGE_W)),
+            minY: Math.round(stageH * 0.56),
+            maxY: metrics.safeZone.characterGroundY,
+          }
+        : primaryZone;
+
       let resolvedBaseX = pl.x ?? slotX[pl.slot];
-      let resolvedBaseY = pl.y ?? (metrics.isLandscape ? charGroundY : REF_GROUND_Y);
+      let resolvedBaseY =
+        pl.y !== undefined
+          ? metrics.isLandscape && pl.y > stageH * 0.86
+            ? Math.round(pl.y * heightScaleRatio)
+            : pl.y
+          : useThree3D || metrics.isLandscape
+            ? metrics.safeZone.characterGroundY
+            : options.captionsEnabled
+              ? metrics.safeZone.characterGroundY
+              : REF_GROUND_Y;
       let perspectiveScale = 1;
 
       if (pl.standAt) {
         const st = resolveStandAtToStage({
           standAt: pl.standAt,
-          zone: primaryZone,
-          horizonY,
+          zone: effectiveZone,
+          horizonY: scaledHorizonY,
           cameraAngle,
         });
         resolvedBaseX = st.x;
-        resolvedBaseY = st.yFeet;
+        resolvedBaseY = metrics.isLandscape
+          ? Math.min(metrics.safeZone.characterGroundY, Math.max(effectiveZone.minY, st.yFeet))
+          : options.captionsEnabled && useThree3D
+            ? Math.min(metrics.safeZone.characterGroundY, st.yFeet)
+            : st.yFeet;
         perspectiveScale = st.perspectiveScale;
       } else {
-        // Giữ chân nhân vật chạm đất hợp lý khi góc máy high-angle/low-angle thay đổi mặt đất
-        if (cameraAngle !== 'top-down' && resolvedBaseY < groundTopY + 40) {
-          resolvedBaseY = Math.max(groundTopY + 55, primaryZone.minY + 60);
+        // Giữ chân nhân vật chạm đất hợp lý trong ranh giới khung hình (không bao giờ đẩy tụt xuống dưới đáy viewport)
+        const minAllowedGroundY = Math.min(
+          metrics.safeZone.characterGroundY,
+          Math.max(groundTopY + Math.round(40 * heightScaleRatio), effectiveZone.minY),
+        );
+        if (cameraAngle !== 'top-down' && resolvedBaseY < minAllowedGroundY) {
+          resolvedBaseY = minAllowedGroundY;
+        }
+        if (resolvedBaseY > metrics.safeZone.characterGroundY && !pl.y) {
+          resolvedBaseY = metrics.safeZone.characterGroundY;
         }
         perspectiveScale = computePerspectiveScaleAtY({
-          yFeet: resolvedBaseY,
+          yFeet: metrics.isLandscape ? Math.round(resolvedBaseY / Math.max(0.25, heightScaleRatio)) : resolvedBaseY,
           horizonY,
           cameraAngle,
         });
@@ -1236,15 +1298,42 @@ export function composeSceneOnStage(
         }
       }
 
+      // Ground & calibrate character via unified ScenePlacementContract in 3D mode
+      const partnerX =
+        state.characters.length === 2 ? approxCharXList[charIdx === 0 ? 1 : 0] : undefined;
+      const safeContractPlacement = useThree3D
+        ? resolveSafeCharacterPlacement({
+            sceneId: state.shot.backgroundId,
+            stageWidth: stageW,
+            stageHeight: stageH,
+            requestedX: resolvedBaseX,
+            requestedY: resolvedBaseY,
+            pose: chState.pose,
+            facing: pl.facing,
+            isSpeaking: chState.isSpeaking,
+            isListening: chState.isListening,
+            partnerX,
+            captionsEnabled: options.captionsEnabled,
+            explicitScriptedPose: pl.initialPose === 'wave',
+            requestedScale: pl.scale,
+          })
+        : null;
+
+      if (safeContractPlacement) {
+        resolvedBaseX = safeContractPlacement.stageX;
+        resolvedBaseY = safeContractPlacement.stageY;
+      }
+
       // Chạy hàm chuyển động nhân vật dựa trên vị trí gốc đã chuẩn hóa
       const placementForMotion: ShotCharacterPlacement = {
         ...pl,
         x: resolvedBaseX,
         y: resolvedBaseY,
+        facing: safeContractPlacement ? safeContractPlacement.facing : pl.facing,
       };
       const trChar = computeCharacterTransform(
         placementForMotion,
-        chState.pose,
+        safeContractPlacement ? safeContractPlacement.resolvedPose : chState.pose,
         state.shotLocalTimeMs,
         state.timelineShot.durationMs,
         stageW,
@@ -1253,8 +1342,18 @@ export function composeSceneOnStage(
       );
 
       // Áp dụng hệ số chuẩn chiều cao thực theo nhóm tuổi (enhancedRigCorrection) & phối cảnh
+      // Đảm bảo ở 9:16 và 16:9 nhân vật 1.70m hiển thị đúng tỷ lệ kiến trúc (~42–48% khung), không quá khổ
       const ageSpec = CHARACTER_HEIGHT_SPECS[chState.character.ageGroup] ?? CHARACTER_HEIGHT_SPECS.adult;
-      const finalScale = trChar.scale * perspectiveScale * ageSpec.enhancedRigCorrection;
+      const viewportFitRatio =
+        useThree3D || metrics.isLandscape
+          ? Math.min(
+              useThree3D ? placementContract.scaleModel.portraitRigScale : 1.18,
+              metrics.safeZone.recommendedCharHeightPx / Math.max(320, RIG_ADULT_BASE_PX),
+            )
+          : 1.0;
+      const metricRatio = safeContractPlacement ? safeContractPlacement.metricScaleFactor : 1.0;
+      const finalScale =
+        trChar.scale * perspectiveScale * ageSpec.enhancedRigCorrection * viewportFitRatio * (useThree3D ? Math.min(1.05, metricRatio / Math.max(0.5, placementContract.scaleModel.portraitRigScale)) : 1.0);
       const liftPx = Math.max(0, resolvedBaseY - trChar.y);
 
       // Bóng tiếp đất định hướng + bóng tiếp xúc đậm ngay sát đế giày để nhân vật bám chặt mặt sàn 3D
@@ -1267,13 +1366,22 @@ export function composeSceneOnStage(
           72 * finalScale,
           19 * finalScale,
           lighting.sunAzimuthDeg,
-          lighting.shadowAlpha,
+          effectiveShadowAlpha,
         );
         if (useThree3D && liftPx < 24) {
           const contactScale = Math.max(0.4, 1 - liftPx / 48);
           groundShadows
-            .ellipse(trChar.x, resolvedBaseY + 2, 46 * finalScale * contactScale, 10 * finalScale * contactScale)
-            .fill({ color: 0x050816, alpha: Math.min(0.42, lighting.shadowAlpha * 1.15) * contactScale });
+            .ellipse(trChar.x, resolvedBaseY + 2, 48 * finalScale * contactScale, 11 * finalScale * contactScale)
+            .fill({
+              color: 0x050816,
+              alpha: Math.min(0.46, effectiveShadowAlpha * 1.18) * contactScale,
+            });
+          groundShadows
+            .ellipse(trChar.x, resolvedBaseY + 1, 28 * finalScale * contactScale, 6 * finalScale * contactScale)
+            .fill({
+              color: 0x040610,
+              alpha: Math.min(0.32, effectiveShadowAlpha * 0.85) * contactScale,
+            });
         }
       }
 
@@ -1677,14 +1785,20 @@ export function composeSceneOnStage(
         timeMs: state.timeMs,
         seed: options.seed,
         shotId: state.shot.id,
-        horizonY,
+        horizonY: scaledHorizonY,
       });
       // Khi đang dùng sàn 3D thật hoặc bối cảnh trừu tượng/vũ trụ, KHÔNG đè tấm sàn giả 2D lên trên
       if (!useThree3D && !isAbstractSceneEnh) {
         floorAndHaze.x = -(moveRes.camX + perspCam.framingOffsetX * 0.35) * 0.22;
         world.addChildAt(floorAndHaze, Math.min(5, world.children.length));
+      } else {
+        floorAndHaze.destroy({ children: true });
       }
-      world.addChild(lightMotes);
+      if (state.shot.fx?.dust === true) {
+        world.addChild(lightMotes);
+      } else {
+        lightMotes.destroy({ children: true });
+      }
     }
 
     const activeWeather = resolvedShot?.weather ?? state.shot.weather ?? 'none';
@@ -1723,7 +1837,7 @@ export function composeSceneOnStage(
   }
 
   // Lớp 5: Đã bỏ bong bóng lời thoại trên nhân vật — chỉ hiển thị phụ đề căn chính giữa khung hình
-  // Lớp 6: Captions (Phụ đề nhúng tiếng Việt căn giữa + Karaoke từng từ)
+  // Lớp 6: Captions (Phụ đề nhúng tiếng Việt căn giữa + Karaoke từng từ trong Safe Zone thống nhất)
   if (options.captionsEnabled && state.activeLine) {
     const cap = buildCaptionLayer(
       state.activeLine.text,
@@ -1734,6 +1848,7 @@ export function composeSceneOnStage(
       stageW,
       safeTop,
       safeBottom,
+      stageH,
     );
     if (cap.overflow) overflowCount += 1;
     stage.addChild(cap.container);
@@ -1781,8 +1896,15 @@ export function composeSceneOnStage(
 
   if (options.showSafeArea) {
     const guides = new Graphics();
+    const { characterBand, captionBand } = metrics.safeZone;
     guides.rect(0, 0, stageW, safeTop).fill({ color: 0xef4444, alpha: 0.18 });
     guides.rect(0, safeBottom, stageW, stageH - safeBottom).fill({ color: 0xef4444, alpha: 0.18 });
+    guides
+      .rect(characterBand.x, characterBand.y, characterBand.width, characterBand.height)
+      .stroke({ width: 3, color: 0x22c55e, alpha: 0.8 });
+    guides
+      .rect(captionBand.x, captionBand.y, captionBand.width, captionBand.height)
+      .stroke({ width: 3, color: 0xfacc15, alpha: 0.85 });
     guides
       .rect(48, safeTop, stageW - 96, safeBottom - safeTop)
       .stroke({ width: 4, color: 0x38bdf8, alpha: 0.85 });

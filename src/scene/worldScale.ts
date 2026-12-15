@@ -830,3 +830,154 @@ export function computePropRenderScale(params: {
     isOverlayCard: true,
   };
 }
+
+// =============================================================================
+// 3D METER-BASED SCALE SPECIFICATION & VALIDATOR (1 unit = 1 meter)
+// =============================================================================
+
+export interface MeterDimensionSpec {
+  id: string;
+  label: string;
+  heightM: number;
+  widthM?: number;
+  depthM?: number;
+  minHeightM?: number;
+  maxHeightM?: number;
+}
+
+/**
+ * Standard architectural & human meter-scale specification (1 Three.js unit = 1 meter).
+ * Used by `validateSceneScale()` to warn when 3D props/characters deviate > 25% from spec.
+ */
+export const METER_SPEC_TABLE: Record<string, MeterDimensionSpec> = {
+  adult: { id: 'adult', label: 'Adult human', heightM: 1.7, widthM: 0.5, depthM: 0.35, minHeightM: 1.5, maxHeightM: 1.95 },
+  kid: { id: 'kid', label: 'Child human', heightM: 1.2, widthM: 0.38, depthM: 0.28, minHeightM: 0.95, maxHeightM: 1.45 },
+  door: { id: 'door', label: 'Interior/exterior door', heightM: 2.1, widthM: 0.9, depthM: 0.08 },
+  ceiling: { id: 'ceiling', label: 'Room ceiling', heightM: 3.0, minHeightM: 2.6, maxHeightM: 4.5 },
+  window: { id: 'window', label: 'Living room window', heightM: 1.8, widthM: 2.0 },
+  sofa: { id: 'sofa', label: '3-seat sofa', heightM: 0.85, widthM: 2.2, depthM: 0.9 },
+  coffee_table: { id: 'coffee_table', label: 'Coffee table', heightM: 0.45, widthM: 1.2, depthM: 0.65 },
+  desk: { id: 'desk', label: 'Work desk / table', heightM: 0.75, widthM: 1.4, depthM: 0.7 },
+  chair: { id: 'chair', label: 'Dining/office chair', heightM: 0.88, widthM: 0.5, depthM: 0.5 },
+  cabinet_low: { id: 'cabinet_low', label: 'Low TV/storage cabinet', heightM: 0.58, widthM: 1.8, depthM: 0.42 },
+  bookshelf: { id: 'bookshelf', label: 'Bookshelf', heightM: 2.1, widthM: 1.1, depthM: 0.4 },
+  wall_clock: { id: 'wall_clock', label: 'Wall clock', heightM: 0.38, widthM: 0.38, depthM: 0.05 },
+  floor_lamp: { id: 'floor_lamp', label: 'Floor lamp', heightM: 1.75, widthM: 0.36, depthM: 0.36 },
+  potted_plant: { id: 'potted_plant', label: 'Indoor potted plant', heightM: 1.15, widthM: 0.55, depthM: 0.55 },
+  car: { id: 'car', label: 'Sedan car', heightM: 1.5, widthM: 1.8, depthM: 4.4 },
+  motorbike: { id: 'motorbike', label: 'Motorbike', heightM: 1.1, widthM: 0.72, depthM: 1.9 },
+  street_tree: { id: 'street_tree', label: 'Street tree', heightM: 6.0, widthM: 4.0, depthM: 4.0 },
+};
+
+export interface SceneScaleObjectInput {
+  id: string;
+  specType: string;
+  actualHeightM: number;
+  actualWidthM?: number;
+  actualDepthM?: number;
+  /** Bottom Y coordinate in meters (optional; if groundBound is true, should be ≈ 0) */
+  bottomYM?: number;
+  groundBound?: boolean;
+}
+
+export interface SceneScaleWarning {
+  objectId: string;
+  specType: string;
+  axis: 'height' | 'width' | 'depth' | 'ground';
+  actualM: number;
+  expectedM: number;
+  deviationRatio: number;
+  message: string;
+}
+
+/**
+ * Validate 3D scene object dimensions against `METER_SPEC_TABLE`.
+ * Emits a warning whenever any measured dimension deviates more than `maxDeviation` (default 0.25 = 25%)
+ * or when a ground-bound prop floats/sinks more than 0.05 m from y = 0.
+ */
+export function validateSceneScale(
+  objects: readonly SceneScaleObjectInput[],
+  maxDeviation = 0.25,
+): SceneScaleWarning[] {
+  const warnings: SceneScaleWarning[] = [];
+
+  for (const obj of objects) {
+    const spec = METER_SPEC_TABLE[obj.specType];
+    if (!spec) continue;
+
+    // Check height against min/max range if specified, otherwise ±maxDeviation of spec.heightM
+    if (spec.minHeightM !== undefined && spec.maxHeightM !== undefined) {
+      if (obj.actualHeightM < spec.minHeightM || obj.actualHeightM > spec.maxHeightM) {
+        const expectedM = spec.heightM;
+        const deviationRatio = Math.abs(obj.actualHeightM - expectedM) / Math.max(0.01, expectedM);
+        warnings.push({
+          objectId: obj.id,
+          specType: obj.specType,
+          axis: 'height',
+          actualM: Number(obj.actualHeightM.toFixed(3)),
+          expectedM,
+          deviationRatio: Number(deviationRatio.toFixed(3)),
+          message: `Object "${obj.id}" (${spec.label}) height ${obj.actualHeightM.toFixed(2)}m outside allowed range ${spec.minHeightM}–${spec.maxHeightM}m.`,
+        });
+      }
+    } else {
+      const devH = Math.abs(obj.actualHeightM - spec.heightM) / Math.max(0.01, spec.heightM);
+      if (devH > maxDeviation) {
+        warnings.push({
+          objectId: obj.id,
+          specType: obj.specType,
+          axis: 'height',
+          actualM: Number(obj.actualHeightM.toFixed(3)),
+          expectedM: spec.heightM,
+          deviationRatio: Number(devH.toFixed(3)),
+          message: `Object "${obj.id}" (${spec.label}) height ${obj.actualHeightM.toFixed(2)}m deviates ${(devH * 100).toFixed(0)}% from spec ${spec.heightM}m.`,
+        });
+      }
+    }
+
+    if (obj.actualWidthM !== undefined && spec.widthM !== undefined) {
+      const devW = Math.abs(obj.actualWidthM - spec.widthM) / Math.max(0.01, spec.widthM);
+      if (devW > maxDeviation) {
+        warnings.push({
+          objectId: obj.id,
+          specType: obj.specType,
+          axis: 'width',
+          actualM: Number(obj.actualWidthM.toFixed(3)),
+          expectedM: spec.widthM,
+          deviationRatio: Number(devW.toFixed(3)),
+          message: `Object "${obj.id}" (${spec.label}) width ${obj.actualWidthM.toFixed(2)}m deviates ${(devW * 100).toFixed(0)}% from spec ${spec.widthM}m.`,
+        });
+      }
+    }
+
+    if (obj.actualDepthM !== undefined && spec.depthM !== undefined) {
+      const devD = Math.abs(obj.actualDepthM - spec.depthM) / Math.max(0.01, spec.depthM);
+      if (devD > maxDeviation) {
+        warnings.push({
+          objectId: obj.id,
+          specType: obj.specType,
+          axis: 'depth',
+          actualM: Number(obj.actualDepthM.toFixed(3)),
+          expectedM: spec.depthM,
+          deviationRatio: Number(devD.toFixed(3)),
+          message: `Object "${obj.id}" (${spec.label}) depth ${obj.actualDepthM.toFixed(2)}m deviates ${(devD * 100).toFixed(0)}% from spec ${spec.depthM}m.`,
+        });
+      }
+    }
+
+    if (obj.groundBound && obj.bottomYM !== undefined && Math.abs(obj.bottomYM) > 0.05) {
+      warnings.push({
+        objectId: obj.id,
+        specType: obj.specType,
+        axis: 'ground',
+        actualM: Number(obj.bottomYM.toFixed(3)),
+        expectedM: 0,
+        deviationRatio: Number(Math.abs(obj.bottomYM).toFixed(3)),
+        message: `Ground-bound object "${obj.id}" has bottom at y=${obj.bottomYM.toFixed(2)}m (expected 0.00m).`,
+      });
+    }
+  }
+
+  return warnings;
+}
+

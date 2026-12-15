@@ -17,7 +17,11 @@ import {
   STARTER_SCRIPT,
 } from '../assets';
 import { createPrng } from '../prng';
-import { resolveVoiceForCharacter } from '../../renderer/services/ttsClient';
+import {
+  buildCharacterVoiceOptions,
+  pickAlternateVoiceForCharacter,
+  resolveVoiceForCharacter,
+} from '../../renderer/services/ttsClient';
 import {
   CharacterSchema,
   CharacterStyleSchema,
@@ -425,6 +429,39 @@ describe('Xuất file yêu cầu .txt, Nạp JSON trọn gói, Đồng bộ SCRI
     expect(['Puck', 'Charon', 'Fenrir']).toContain(maleRes.geminiVoice);
     expect(['Kore', 'Zephyr']).toContain(femaleRes.geminiVoice);
     expect(maleRes.geminiVoice).not.toBe(femaleRes.geminiVoice);
+
+    const maleOptions = buildCharacterVoiceOptions({
+      character: maleChar,
+      settings: DEFAULT_SETTINGS,
+      localVoices,
+    });
+    expect(maleOptions[0]?.value).toBe('auto');
+    expect(maleOptions[0]?.label).toContain('Bình');
+    expect(maleOptions[1]?.value).toBe('Binh');
+
+    // Giữ lại mã giọng tùy chỉnh nếu chưa nằm trong danh sách trả về từ TTS
+    const customChar = { ...maleChar, voiceId: 'my-custom-voice' };
+    const customOptions = buildCharacterVoiceOptions({
+      character: customChar,
+      settings: DEFAULT_SETTINGS,
+      localVoices,
+    });
+    expect(customOptions.some((o) => o.value === 'my-custom-voice')).toBe(true);
+
+    // Đổi ngẫu nhiên sang giọng khác khớp giới tính (không trùng giọng đang chọn)
+    const altLocal = pickAlternateVoiceForCharacter({
+      character: { ...maleChar, voiceId: 'Binh' },
+      settings: DEFAULT_SETTINGS,
+      localVoices,
+    });
+    expect(altLocal).toBe('Tuyen');
+
+    const altGemini = pickAlternateVoiceForCharacter({
+      character: { ...femaleChar, voiceId: 'Kore' },
+      settings: DEFAULT_SETTINGS,
+      localVoices: [],
+    });
+    expect(altGemini).toBe('Zephyr');
   });
 
   it('hỗ trợ tùy biến nâng cao: đồ vật đa hình khối (objects[]), động vật chạy, Trái Đất & quỹ đạo orbit, nền vũ trụ space', () => {

@@ -1,0 +1,52 @@
+{
+  "id": "pine_tree",
+  "pack": "nature",
+  "model": "pine_tree.glb",
+  "relativePath": "assets/models/nature/pine_tree.glb",
+  "license": {
+    "pack": "Kenney Nature Kit / Quaternius Compatible Starter",
+    "type": "CC0",
+    "url": "https://kenney.nl/assets/nature-kit"
+  },
+  "scale": 1,
+  "pivot": "bottom-center",
+  "category": "nature",
+  "tags": [
+    "tree",
+    "pine",
+    "forest",
+    "nature"
+  ],
+  "boundsM": {
+    "w": 2.3,
+    "h": 5.4,
+    "d": 2.3
+  },
+  "anchors": {
+    "lean_trunk": {
+      "pos": [
+        0.4,
+        0,
+        0.1
+      ],
+      "facing": [
+        1,
+        0,
+        0
+      ]
+    }
+  },
+  "blocker": {
+    "type": "box",
+    "size": [
+      0.65,
+      5.4,
+      0.65
+    ]
+  },
+  "affordances": [
+    "lean",
+    "look_at"
+  ],
+  "grip": null
+}

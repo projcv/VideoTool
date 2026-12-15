@@ -1,0 +1,391 @@
+{
+  "totalScenarios": 4,
+  "allPassed": true,
+  "scenarios": [
+    {
+      "id": "demo-1-living-room",
+      "title": "Living Room: Walk -> Sit Sofa -> Drink Tea",
+      "sceneId": "living-room",
+      "timeOfDay": "day",
+      "outputPng": "demo-1-living-room.png",
+      "beats": [
+        {
+          "beatId": "B1_WALK",
+          "timeSec": 0.5,
+          "label": "Walk onto living room rug",
+          "actors": [
+            {
+              "actorId": "minh",
+              "anchorId": "stand_default",
+              "worldPos": [
+                0,
+                0,
+                0.25
+              ],
+              "stageX": 540,
+              "stageY": 1411,
+              "scaleRatio": 1,
+              "pose": "walk-1",
+              "facing": "right",
+              "isSpeaking": false,
+              "depthZIndex": 1411
+            }
+          ],
+          "issues": []
+        },
+        {
+          "beatId": "B2_SIT",
+          "timeSec": 2,
+          "label": "Sit comfortably on sofa left cushion",
+          "actors": [
+            {
+              "actorId": "minh",
+              "anchorId": "sit_sofa_L",
+              "worldPos": [
+                -0.52,
+                0,
+                -2.35
+              ],
+              "stageX": 400,
+              "stageY": 1373,
+              "scaleRatio": 1,
+              "pose": "sit",
+              "facing": "right",
+              "isSpeaking": true,
+              "depthZIndex": 1373
+            }
+          ],
+          "issues": []
+        },
+        {
+          "beatId": "B3_DRINK",
+          "timeSec": 3.8,
+          "label": "Pick up ceramic tea cup & sip",
+          "actors": [
+            {
+              "actorId": "minh",
+              "anchorId": "sit_sofa_L",
+              "worldPos": [
+                -0.52,
+                0,
+                -2.35
+              ],
+              "stageX": 400,
+              "stageY": 1373,
+              "scaleRatio": 1,
+              "pose": "hold",
+              "facing": "right",
+              "isSpeaking": false,
+              "depthZIndex": 1373
+            }
+          ],
+          "issues": []
+        }
+      ],
+      "passed": true
+    },
+    {
+      "id": "demo-2-two-char-dialogue",
+      "title": "Two-Character Dialogue: Enter -> Give Cup -> Turn-Taking Talk",
+      "sceneId": "living-room",
+      "timeOfDay": "sunset",
+      "outputPng": "demo-2-two-char-dialogue.png",
+      "beats": [
+        {
+          "beatId": "B1_ENTER",
+          "timeSec": 0.6,
+          "label": "Lan enters door_entry, Minh waits on right rug",
+          "actors": [
+            {
+              "actorId": "lan",
+              "anchorId": "door_entry",
+              "worldPos": [
+                -2.45,
+                0,
+                0.35
+              ],
+              "stageX": 151,
+              "stageY": 1421,
+              "scaleRatio": 1,
+              "pose": "walk-1",
+              "facing": "right",
+              "isSpeaking": false,
+              "depthZIndex": 1421
+            },
+            {
+              "actorId": "minh",
+              "anchorId": "stand_right_rug",
+              "worldPos": [
+                0.95,
+                0,
+                0.28
+              ],
+              "stageX": 756,
+              "stageY": 1421,
+              "scaleRatio": 1,
+              "pose": "idle",
+              "facing": "left",
+              "isSpeaking": false,
+              "depthZIndex": 1421
+            }
+          ],
+          "issues": [
+            {
+              "code": "DIALOGUE_DISTANCE",
+              "severity": "warning",
+              "sceneId": "living-room",
+              "shotId": "demo-2-two-char-dialogue:B1_ENTER",
+              "messageVi": "Cảnh demo-2-two-char-dialogue:B1_ENTER: Khoảng cách hội thoại giữa \"lan\" và \"minh\" là 3.40m (nên trong khoảng 0.5m–2.5m).",
+              "autoFixable": true
+            }
+          ]
+        },
+        {
+          "beatId": "B2_GIVE",
+          "timeSec": 2.2,
+          "label": "Lan hands warm tea cup to Minh (1.90m spacing, facing)",
+          "actors": [
+            {
+              "actorId": "lan",
+              "anchorId": "stand_left_rug",
+              "worldPos": [
+                -0.95,
+                0,
+                0.28
+              ],
+              "stageX": 324,
+              "stageY": 1421,
+              "scaleRatio": 1,
+              "pose": "hold",
+              "facing": "right",
+              "isSpeaking": true,
+              "depthZIndex": 1421
+            },
+            {
+              "actorId": "minh",
+              "anchorId": "stand_right_rug",
+              "worldPos": [
+                0.95,
+                0,
+                0.28
+              ],
+              "stageX": 756,
+              "stageY": 1421,
+              "scaleRatio": 1,
+              "pose": "idle",
+              "facing": "left",
+              "isSpeaking": false,
+              "depthZIndex": 1421
+            }
+          ],
+          "issues": []
+        },
+        {
+          "beatId": "B3_REPLY",
+          "timeSec": 4,
+          "label": "Minh replies while Lan listens cleanly",
+          "actors": [
+            {
+              "actorId": "lan",
+              "anchorId": "stand_left_rug",
+              "worldPos": [
+                -0.95,
+                0,
+                0.28
+              ],
+              "stageX": 324,
+              "stageY": 1421,
+              "scaleRatio": 1,
+              "pose": "idle",
+              "facing": "right",
+              "isSpeaking": false,
+              "depthZIndex": 1421
+            },
+            {
+              "actorId": "minh",
+              "anchorId": "stand_right_rug",
+              "worldPos": [
+                0.95,
+                0,
+                0.28
+              ],
+              "stageX": 756,
+              "stageY": 1421,
+              "scaleRatio": 1,
+              "pose": "talk",
+              "facing": "left",
+              "isSpeaking": true,
+              "depthZIndex": 1421
+            }
+          ],
+          "issues": []
+        }
+      ],
+      "passed": true
+    },
+    {
+      "id": "demo-3-bus-stop",
+      "title": "Bus Stop: Read Timetable -> Sit Bench -> Board Bus",
+      "sceneId": "bus-stop",
+      "timeOfDay": "sunset",
+      "outputPng": "demo-3-bus-stop.png",
+      "beats": [
+        {
+          "beatId": "B1_TIMETABLE",
+          "timeSec": 0.6,
+          "label": "Inspect backlit bus timetable inside shelter",
+          "actors": [
+            {
+              "actorId": "an",
+              "anchorId": "read_timetable",
+              "worldPos": [
+                1.45,
+                0,
+                0.65
+              ],
+              "stageX": 778,
+              "stageY": 1413,
+              "scaleRatio": 1,
+              "pose": "think",
+              "facing": "right",
+              "isSpeaking": true,
+              "depthZIndex": 1413
+            }
+          ],
+          "issues": []
+        },
+        {
+          "beatId": "B2_BENCH",
+          "timeSec": 2.2,
+          "label": "Wait seated on bus shelter bench",
+          "actors": [
+            {
+              "actorId": "an",
+              "anchorId": "sit_bench_L",
+              "worldPos": [
+                -0.55,
+                0,
+                0.95
+              ],
+              "stageX": 410,
+              "stageY": 1398,
+              "scaleRatio": 1,
+              "pose": "sit",
+              "facing": "left",
+              "isSpeaking": false,
+              "depthZIndex": 1398
+            }
+          ],
+          "issues": []
+        },
+        {
+          "beatId": "B3_BOARD",
+          "timeSec": 4.1,
+          "label": "Step from curb to board city bus door",
+          "actors": [
+            {
+              "actorId": "an",
+              "anchorId": "board_bus",
+              "worldPos": [
+                -0.85,
+                0,
+                -1.25
+              ],
+              "stageX": 410,
+              "stageY": 1390,
+              "scaleRatio": 1,
+              "pose": "walk-1",
+              "facing": "left",
+              "isSpeaking": false,
+              "depthZIndex": 1390
+            }
+          ],
+          "issues": []
+        }
+      ],
+      "passed": true
+    },
+    {
+      "id": "demo-4-lake-shore",
+      "title": "Lake Shore: Dry Grass Path Walk -> Look Across Water -> Skip Stone",
+      "sceneId": "lake-shore",
+      "timeOfDay": "day",
+      "outputPng": "demo-4-lake-shore.png",
+      "beats": [
+        {
+          "beatId": "B1_SHORE_WALK",
+          "timeSec": 0.6,
+          "label": "Walk along dry grassy lakeside shore (zero water standing)",
+          "actors": [
+            {
+              "actorId": "huy",
+              "anchorId": "stand_shore_left",
+              "worldPos": [
+                -1.15,
+                0,
+                0.45
+              ],
+              "stageX": 346,
+              "stageY": 1425,
+              "scaleRatio": 1,
+              "pose": "walk-1",
+              "facing": "right",
+              "isSpeaking": false,
+              "depthZIndex": 1425
+            }
+          ],
+          "issues": []
+        },
+        {
+          "beatId": "B2_LOOK_LAKE",
+          "timeSec": 2.2,
+          "label": "Pause at shore center and gaze toward mountains",
+          "actors": [
+            {
+              "actorId": "huy",
+              "anchorId": "stand_shore_center",
+              "worldPos": [
+                0,
+                0,
+                0.35
+              ],
+              "stageX": 540,
+              "stageY": 1421,
+              "scaleRatio": 1,
+              "pose": "idle",
+              "facing": "right",
+              "isSpeaking": true,
+              "depthZIndex": 1421
+            }
+          ],
+          "issues": []
+        },
+        {
+          "beatId": "B3_SKIP_STONE",
+          "timeSec": 3.9,
+          "label": "Skip flat pebble from dry shore over lake water",
+          "actors": [
+            {
+              "actorId": "huy",
+              "anchorId": "stand_shore_left",
+              "worldPos": [
+                -1.15,
+                0,
+                0.45
+              ],
+              "stageX": 346,
+              "stageY": 1425,
+              "scaleRatio": 1,
+              "pose": "throw",
+              "facing": "right",
+              "isSpeaking": false,
+              "depthZIndex": 1425
+            }
+          ],
+          "issues": []
+        }
+      ],
+      "passed": true
+    }
+  ]
+}

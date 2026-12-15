@@ -1,0 +1,60 @@
+{
+  "id": "city_bus",
+  "pack": "city-roads",
+  "model": "city_bus.glb",
+  "relativePath": "assets/models/city-roads/city_bus.glb",
+  "license": {
+    "pack": "Kenney City Kit (Roads) Compatible Starter",
+    "type": "CC0",
+    "url": "https://kenney.nl/assets/city-kit-roads"
+  },
+  "scale": 1,
+  "pivot": "bottom-center",
+  "category": "vehicle",
+  "tags": [
+    "bus",
+    "vehicle",
+    "transit",
+    "urban"
+  ],
+  "boundsM": {
+    "w": 11.2,
+    "h": 3.15,
+    "d": 2.5
+  },
+  "anchors": {
+    "board_bus": {
+      "pos": [
+        -3.1,
+        0,
+        1.55
+      ],
+      "facing": [
+        0,
+        0,
+        -1
+      ]
+    },
+    "look_at_bus": {
+      "pos": [
+        0,
+        1.5,
+        0
+      ]
+    }
+  },
+  "blocker": {
+    "type": "box",
+    "size": [
+      11.2,
+      3.15,
+      2.5
+    ]
+  },
+  "affordances": [
+    "open",
+    "board",
+    "look_at"
+  ],
+  "grip": null
+}

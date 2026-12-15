@@ -14,11 +14,9 @@ import {
   Trash2,
   Wand2,
 } from 'lucide-react';
-import { Application, Container, Sprite, type Texture } from 'pixi.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { buildBackgroundLayer } from '../../../scene/backgrounds';
+import { ThreeStageRenderer } from '../../../scene/threeStageRenderer';
 import {
-  BACKGROUND_MANIFEST,
   CUSTOM_BG_STYLE_LABELS,
   TIME_OF_DAY_LABELS,
   type BackgroundAssetMeta,
@@ -30,8 +28,9 @@ import type {
   StudioLibrary,
   TimeOfDay,
 } from '../../../shared/schemas';
+import { getAllBuiltin3DScenes } from '../../lib/sceneCatalog';
 import { studioApi } from '../../services/apiClient';
-import { loadImageAsTexture, readFileAsBase64 } from '../../services/externalBgLoader';
+import { readFileAsBase64 } from '../../services/externalBgLoader';
 import {
   Button,
   ColorSwatchPicker,
@@ -76,7 +75,6 @@ interface UnifiedBgItem {
 
 const PREVIEW_W = 288;
 const PREVIEW_H = 512;
-const STAGE_SCALE = PREVIEW_W / 1080;
 
 const SKY_SWATCHES = ['#0284C7', '#38BDF8', '#60A5FA', '#EA580C', '#FB923C', '#FDE68A', '#1E293B', '#090D1F', '#EFF6FF'];
 const WALL_SWATCHES = ['#F5EFE6', '#E2E8F0', '#FEF3C7', '#1E293B', '#0F172A', '#15803D', '#38BDF8', '#9B111E', '#4A553B'];
@@ -91,11 +89,12 @@ export function BackgroundsManager({
   onDeleteFromLibrary,
   onNotify,
 }: BackgroundsManagerProps) {
+  const builtinScenes = useMemo(() => getAllBuiltin3DScenes(), []);
   const [filter, setFilter] = useState<FilterSource>('all');
   const [query, setQuery] = useState('');
   const [selectedKey, setSelectedKey] = useState<string>(() => {
     const firstCustom = project.script.customBackgrounds[0];
-    return firstCustom ? `project:${firstCustom.id}` : `builtin:${BACKGROUND_MANIFEST[0]!.id}`;
+    return firstCustom ? `project:${firstCustom.id}` : `builtin:${getAllBuiltin3DScenes()[0]!.id}`;
   });
   const [previewTimeOfDay, setPreviewTimeOfDay] = useState<TimeOfDay>('day');
   const [isAnimating, setIsAnimating] = useState(true);
@@ -104,11 +103,11 @@ export function BackgroundsManager({
   const [pendingDelete, setPendingDelete] = useState<{ id: string; label: string; source: 'project' | 'library' } | null>(
     null,
   );
-  const [loadedTextures, setLoadedTextures] = useState<Map<string, Texture>>(() => new Map());
 
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
-  const appRef = useRef<Application | null>(null);
-  const [pixiReady, setPixiReady] = useState(false);
+  const displayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const threeRef = useRef<ThreeStageRenderer | null>(null);
+  const [threeReady, setThreeReady] = useState(false);
   const animTimeRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -145,21 +144,21 @@ export function BackgroundsManager({
         custom: bg,
       });
     }
-    for (const meta of BACKGROUND_MANIFEST) {
+    for (const scene of builtinScenes) {
       list.push({
-        key: `builtin:${meta.id}`,
-        id: meta.id,
-        label: meta.label,
+        key: `builtin:${scene.id}`,
+        id: scene.id,
+        label: scene.label,
         source: 'builtin',
-        styleLabel: 'Dựng sẵn',
-        timeOfDay: meta.id === 'bedroom' || meta.id === 'studio-board' || meta.id === 'inventor-workshop' ? 'night' : 'day',
-        palette: meta.palette,
-        tags: [...meta.tags, meta.id],
-        builtin: meta,
+        styleLabel: scene.isIndoor ? '3D Nội thất' : '3D Ngoại cảnh',
+        timeOfDay: scene.defaultTimeOfDay,
+        palette: scene.palette,
+        tags: [...scene.tags, scene.enName],
+        builtin: scene.legacyMeta,
       });
     }
     return list;
-  }, [projectCustomBgs, libraryCustomBgs]);
+  }, [projectCustomBgs, libraryCustomBgs, builtinScenes]);
 
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -191,105 +190,90 @@ export function BackgroundsManager({
     }
   }, [project.script.shots, targetShotId]);
 
-  // Preload uploaded image texture for selected item
+  // Mount exactly 1 Three.js 3D preview renderer
   useEffect(() => {
-    const imgPath = selectedItem?.imagePath;
-    if (!imgPath || loadedTextures.has(imgPath)) return;
-    let cancelled = false;
-    loadImageAsTexture(imgPath).then((tex) => {
-      if (!cancelled && tex) {
-        setLoadedTextures((prev) => {
-          const next = new Map(prev);
-          next.set(imgPath, tex);
-          return next;
-        });
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedItem?.imagePath, loadedTextures]);
-
-  // Mount exactly 1 WebGL PixiJS preview canvas
-  useEffect(() => {
-    let mounted = true;
     const host = canvasHostRef.current;
     if (!host) return;
     host.innerHTML = '';
 
-    const app = new Application();
-    app
-      .init({
-        width: PREVIEW_W,
-        height: PREVIEW_H,
-        backgroundColor: 0x0f172a,
-        antialias: true,
-        resolution: 1,
-        autoDensity: false,
-      })
-      .then(() => {
-        if (!mounted) {
-          app.destroy(true, { children: true });
-          return;
-        }
-        app.canvas.style.width = '100%';
-        app.canvas.style.height = '100%';
-        app.canvas.style.display = 'block';
-        host.appendChild(app.canvas);
-        appRef.current = app;
-        setPixiReady(true);
-      })
-      .catch(() => {});
+    const canvas = document.createElement('canvas');
+    canvas.width = PREVIEW_W;
+    canvas.height = PREVIEW_H;
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    canvas.style.display = 'block';
+    host.appendChild(canvas);
+    displayCanvasRef.current = canvas;
+
+    const three = new ThreeStageRenderer();
+    const ok = three.init(PREVIEW_W, PREVIEW_H);
+    threeRef.current = three;
+    setThreeReady(ok);
 
     return () => {
-      mounted = false;
-      setPixiReady(false);
-      if (appRef.current) {
-        const inst = appRef.current;
-        appRef.current = null;
-        try {
-          const gl = inst.canvas?.getContext?.('webgl2') || inst.canvas?.getContext?.('webgl');
-          inst.destroy(true, { children: true });
-          gl?.getExtension?.('WEBGL_lose_context')?.loseContext();
-        } catch {
-          // ignore
-        }
-      }
+      setThreeReady(false);
+      threeRef.current?.destroy();
+      threeRef.current = null;
+      displayCanvasRef.current = null;
     };
   }, []);
 
-  // Render live 9:16 background on PixiJS canvas
+  // Render live 9:16 3D background preview (or uploaded image if imagePath is set)
   useEffect(() => {
-    const app = appRef.current;
-    if (!app || !pixiReady || !selectedItem) return;
+    const canvas = displayCanvasRef.current;
+    const three = threeRef.current;
+    if (!canvas || !selectedItem) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    if (selectedItem.imagePath) {
+      let cancelled = false;
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        if (cancelled) return;
+        const scale = Math.max(PREVIEW_W / Math.max(1, img.width), PREVIEW_H / Math.max(1, img.height));
+        const dw = img.width * scale;
+        const dh = img.height * scale;
+        ctx.clearRect(0, 0, PREVIEW_W, PREVIEW_H);
+        ctx.drawImage(img, (PREVIEW_W - dw) * 0.5, (PREVIEW_H - dh) * 0.5, dw, dh);
+      };
+      img.src = selectedItem.imagePath;
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (!threeReady || !three) return;
 
     const drawFrame = (timeMs: number) => {
-      const removed = app.stage.removeChildren();
-      for (const child of removed) child.destroy({ children: true });
-
-      const root = new Container();
-      root.scale.set(STAGE_SCALE);
-
-      const imgTex = selectedItem.imagePath ? loadedTextures.get(selectedItem.imagePath) : undefined;
-      if (imgTex) {
-        const spr = new Sprite(imgTex);
-        const coverScale = Math.max(1080 / Math.max(1, imgTex.width), 1920 / Math.max(1, imgTex.height));
-        spr.anchor.set(0.5);
-        spr.position.set(540, 960);
-        spr.scale.set(coverScale);
-        root.addChild(spr);
-      } else if (selectedItem.custom) {
-        const customForPreview: NamedCustomBackground = {
-          ...selectedItem.custom,
-          timeOfDay: previewTimeOfDay,
-        };
-        root.addChild(buildBackgroundLayer(customForPreview.id, customForPreview, timeMs));
-      } else {
-        root.addChild(buildBackgroundLayer(selectedItem.id, undefined, timeMs));
+      const customForPreview = selectedItem.custom
+        ? { ...selectedItem.custom, timeOfDay: previewTimeOfDay }
+        : undefined;
+      const progress = (Math.sin(timeMs * 0.00055) + 1) * 0.5;
+      const rendered = three.renderStage({
+        backgroundId: selectedItem.id,
+        customBackground: customForPreview,
+        timeOfDay: previewTimeOfDay,
+        cameraAngle: 'eye-level',
+        shotSize: 'wide',
+        cameraPreset: 'wide',
+        cameraMove: 'pan-right',
+        shotProgress: progress,
+        shotLocalTimeMs: timeMs,
+        timeMs,
+        seed: project.script.meta.seed || 2026,
+        shotId: 'PREVIEW',
+        focusXNorm: 0.5,
+        includeForegroundDesk: false,
+        enableDust: false,
+      });
+      if (!rendered) return;
+      ctx.clearRect(0, 0, PREVIEW_W, PREVIEW_H);
+      ctx.drawImage(rendered.bgCanvas, 0, 0, PREVIEW_W, PREVIEW_H);
+      if (rendered.fgCanvas) {
+        ctx.drawImage(rendered.fgCanvas, 0, 0, PREVIEW_W, PREVIEW_H);
       }
-
-      app.stage.addChild(root);
-      app.renderer.render(app.stage);
     };
 
     drawFrame(animTimeRef.current);
@@ -306,13 +290,13 @@ export function BackgroundsManager({
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [pixiReady, selectedItem, previewTimeOfDay, isAnimating, loadedTextures]);
+  }, [threeReady, selectedItem, previewTimeOfDay, isAnimating, project.script.meta.seed]);
 
   const allExistingProjectBgIds = useMemo(() => {
-    const set = new Set<string>(BACKGROUND_MANIFEST.map((b) => b.id));
+    const set = new Set<string>(builtinScenes.map((b) => b.id));
     for (const cb of projectCustomBgs) set.add(cb.id);
     return set;
-  }, [projectCustomBgs]);
+  }, [projectCustomBgs, builtinScenes]);
 
   const createNewBackground = (presetIndex = 0) => {
     const preset = CUSTOM_BACKGROUND_PRESETS[presetIndex] ?? CUSTOM_BACKGROUND_PRESETS[0]!;
@@ -508,11 +492,11 @@ export function BackgroundsManager({
           },
         };
       });
-      setSelectedKey(`builtin:${BACKGROUND_MANIFEST[0]!.id}`);
+      setSelectedKey(`builtin:${builtinScenes[0]!.id}`);
       onNotify('info', `Đã xóa bối cảnh "${pendingDelete.label}" khỏi dự án.`);
     } else {
       await onDeleteFromLibrary(pendingDelete.id);
-      setSelectedKey(`builtin:${BACKGROUND_MANIFEST[0]!.id}`);
+      setSelectedKey(`builtin:${builtinScenes[0]!.id}`);
     }
     setPendingDelete(null);
   };
@@ -552,7 +536,7 @@ export function BackgroundsManager({
               [
                 ['all', 'Tất cả'],
                 ['project', `Dự án (${projectCustomBgs.length})`],
-                ['builtin', `Sẵn (${BACKGROUND_MANIFEST.length})`],
+                ['builtin', `3D (${builtinScenes.length})`],
                 ['library', `Kho (${libraryCustomBgs.length})`],
               ] as const
             ).map(([val, lbl]) => (

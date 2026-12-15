@@ -186,6 +186,112 @@ export function resolveVoiceForCharacter(params: {
   return { localVoice, geminiVoice };
 }
 
+/** Lấy nhãn hiển thị gọn cho một mã giọng từ danh sách local hoặc Gemini dự phòng */
+export function getVoiceDisplayLabel(voiceId: string, localVoices: readonly TtsVoiceOption[] = []): string {
+  const localMatch = localVoices.find((v) => v.id === voiceId);
+  if (localMatch) {
+    return localMatch.label.replace(/\s*\(Cục bộ\)\s*$/i, '').trim();
+  }
+  const geminiMatch = GEMINI_FALLBACK_VOICES.find((v) => v.id === voiceId);
+  if (geminiMatch) {
+    return geminiMatch.label;
+  }
+  return voiceId;
+}
+
+/**
+ * Tạo danh sách tùy chọn giọng đọc cho một nhân vật (dùng chung ở tab Kịch bản và tab Nhân vật).
+ * Khi đang ở chế độ `auto`, hiển thị rõ tên giọng thực tế hệ thống sẽ chọn thay vì ẩn.
+ */
+export function buildCharacterVoiceOptions(params: {
+  character?: Character;
+  settings: Project['settings'];
+  localVoices: readonly TtsVoiceOption[];
+}): Array<{ value: string; label: string }> {
+  const { character, settings, localVoices } = params;
+  const autoChar = character ? { ...character, voiceId: 'auto' } : undefined;
+  const autoResolved = resolveVoiceForCharacter({
+    character: autoChar,
+    settings,
+    localVoices,
+  });
+
+  const hasLocalMatch =
+    autoResolved.localVoice !== 'default' &&
+    autoResolved.localVoice !== 'auto' &&
+    (localVoices.some((v) => v.id === autoResolved.localVoice) ||
+      Boolean(
+        character &&
+          ((character.gender === 'female' ? settings.ttsFemaleVoice : settings.ttsMaleVoice) ===
+            autoResolved.localVoice),
+      ));
+
+  const autoPreviewLabel = hasLocalMatch
+    ? getVoiceDisplayLabel(autoResolved.localVoice, localVoices)
+    : `${autoResolved.geminiVoice} (Dự phòng)`;
+
+  const primaryRankedLocal = character
+    ? rankVoicesByPriority(localVoices, character.gender)
+    : rankVoicesByPriority(localVoices);
+  const primaryLocalIds = new Set(primaryRankedLocal.map((v) => v.id));
+  const otherLocal = localVoices.filter(
+    (v) => v.id !== 'default' && v.id !== 'auto' && !primaryLocalIds.has(v.id),
+  );
+
+  const primaryGemini = character
+    ? GEMINI_FALLBACK_VOICES.filter((v) => v.gender === character.gender)
+    : GEMINI_FALLBACK_VOICES;
+  const primaryGeminiIds = new Set(primaryGemini.map((v) => v.id));
+  const otherGemini = GEMINI_FALLBACK_VOICES.filter((v) => !primaryGeminiIds.has(v.id));
+
+  const options: Array<{ value: string; label: string }> = [
+    { value: 'auto', label: `Tự động — ${autoPreviewLabel}` },
+    ...primaryRankedLocal.map((v) => ({ value: v.id, label: v.label })),
+    ...otherLocal.map((v) => ({ value: v.id, label: v.label })),
+    ...primaryGemini.map((v) => ({ value: v.id, label: v.label })),
+    ...otherGemini.map((v) => ({ value: v.id, label: v.label })),
+  ];
+
+  const currentVoiceId = character?.voiceId;
+  if (
+    currentVoiceId &&
+    currentVoiceId !== 'auto' &&
+    currentVoiceId !== 'default' &&
+    !options.some((opt) => opt.value === currentVoiceId)
+  ) {
+    options.splice(1, 0, { value: currentVoiceId, label: `${currentVoiceId} (Đang chọn)` });
+  }
+
+  return options;
+}
+
+/** Chọn ngẫu nhiên một giọng khác khớp giới tính (ưu tiên local, dự phòng Gemini nếu chưa có local) */
+export function pickAlternateVoiceForCharacter(params: {
+  character: Character;
+  settings: Project['settings'];
+  localVoices: readonly TtsVoiceOption[];
+}): string {
+  const { character, settings, localVoices } = params;
+  const resolved = resolveVoiceForCharacter({ character, settings, localVoices });
+  const currentActive =
+    character.voiceId && character.voiceId !== 'auto' && character.voiceId !== 'default'
+      ? character.voiceId
+      : localVoices.length > 0
+        ? resolved.localVoice
+        : resolved.geminiVoice;
+
+  const rankedLocal = rankVoicesByPriority(localVoices, character.gender);
+  const pool =
+    rankedLocal.length > 0
+      ? rankedLocal.map((v) => v.id)
+      : GEMINI_FALLBACK_VOICES.filter((v) => v.gender === character.gender).map((v) => v.id);
+
+  if (pool.length === 0) return 'auto';
+  const alternatives = pool.filter((id) => id !== currentActive);
+  const candidates = alternatives.length > 0 ? alternatives : pool;
+  return candidates[Math.floor(Math.random() * candidates.length)]!;
+}
+
 function cleanBaseUrl(raw: string): string {
   return raw.trim().replace(/\/+$/, '');
 }

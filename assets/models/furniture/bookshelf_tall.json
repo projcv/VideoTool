@@ -1,0 +1,51 @@
+{
+  "id": "bookshelf_tall_glb",
+  "pack": "furniture",
+  "model": "bookshelf_tall.glb",
+  "relativePath": "assets/models/furniture/bookshelf_tall.glb",
+  "license": {
+    "pack": "Kenney Furniture Kit Compatible Starter",
+    "type": "CC0",
+    "url": "https://kenney.nl/assets/furniture-kit"
+  },
+  "scale": 1,
+  "pivot": "bottom-center",
+  "category": "furniture",
+  "tags": [
+    "bookshelf",
+    "library",
+    "indoor"
+  ],
+  "boundsM": {
+    "w": 1.24,
+    "h": 2.15,
+    "d": 0.42
+  },
+  "anchors": {
+    "browse": {
+      "pos": [
+        0,
+        0,
+        0.62
+      ],
+      "facing": [
+        0,
+        0,
+        -1
+      ]
+    }
+  },
+  "blocker": {
+    "type": "box",
+    "size": [
+      1.24,
+      2.15,
+      0.42
+    ]
+  },
+  "affordances": [
+    "use",
+    "look_at"
+  ],
+  "grip": null
+}

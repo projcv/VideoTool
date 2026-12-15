@@ -1,0 +1,56 @@
+{
+  "id": "tea_cup",
+  "pack": "furniture",
+  "model": "tea_cup.glb",
+  "relativePath": "assets/models/furniture/tea_cup.glb",
+  "license": {
+    "pack": "Kenney Furniture Kit Compatible Starter",
+    "type": "CC0",
+    "url": "https://kenney.nl/assets/furniture-kit"
+  },
+  "scale": 1,
+  "pivot": "bottom-center",
+  "category": "handheld",
+  "tags": [
+    "cup",
+    "drink",
+    "kitchen",
+    "living_room"
+  ],
+  "boundsM": {
+    "w": 0.09,
+    "h": 0.1,
+    "d": 0.09
+  },
+  "anchors": {
+    "use_cup": {
+      "pos": [
+        0,
+        0,
+        0.45
+      ],
+      "facing": [
+        0,
+        0,
+        -1
+      ]
+    }
+  },
+  "blocker": null,
+  "affordances": [
+    "hold",
+    "use"
+  ],
+  "grip": {
+    "pos": [
+      0.045,
+      0.055,
+      0
+    ],
+    "rot": [
+      0,
+      0,
+      0
+    ]
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "id": "street_lamp_glb",
+  "pack": "city-roads",
+  "model": "street_lamp.glb",
+  "relativePath": "assets/models/city-roads/street_lamp.glb",
+  "license": {
+    "pack": "Kenney City Kit (Roads) Compatible Starter",
+    "type": "CC0",
+    "url": "https://kenney.nl/assets/city-kit-roads"
+  },
+  "scale": 1,
+  "pivot": "bottom-center",
+  "category": "urban",
+  "tags": [
+    "lamp",
+    "light",
+    "street",
+    "urban"
+  ],
+  "boundsM": {
+    "w": 0.72,
+    "h": 4.1,
+    "d": 0.35
+  },
+  "anchors": {
+    "lean_lamp": {
+      "pos": [
+        0.32,
+        0,
+        0.1
+      ],
+      "facing": [
+        1,
+        0,
+        0
+      ]
+    }
+  },
+  "blocker": {
+    "type": "box",
+    "size": [
+      0.28,
+      4.1,
+      0.28
+    ]
+  },
+  "affordances": [
+    "lean",
+    "use"
+  ],
+  "grip": null
+}

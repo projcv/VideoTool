@@ -1,14 +1,41 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {
+  applySoftwareLookGrade,
+  deterministicFrameNoiseSeed,
+  LookPostPipeline,
+  ProceduralIBLCache,
+  resolveLookProfile,
+  type EnvPresetId,
+} from '../render/look';
 import { hashStringToSeed } from '../shared/prng';
-import type { CameraAngle, CameraMove, CustomBackground, ShotSize, TimeOfDay } from '../shared/schemas';
+import type {
+  CameraAngle,
+  CameraMove,
+  CameraPreset,
+  CustomBackground,
+  ShotSize,
+  TimeOfDay,
+} from '../shared/schemas';
 import { buildThreeScene, type BuiltThreeScene } from './threeScenes';
 import { disposeAllCachedThreeTextures } from './threeTextures';
+import {
+  CharacterFactory,
+  type BuiltThreeCharacter,
+} from '../characters/CharacterFactory';
+import type { CharacterSpec, ProceduralClipId } from '../characters/CharacterSpec';
+
+export interface ThreeInWorldActorSpec {
+  id: string;
+  spec: CharacterSpec;
+  position: [number, number, number];
+  facingRad: number;
+  clip?: ProceduralClipId;
+}
 
 export interface ThreePropGlowLight {
-  /** Tọa độ ngang chuẩn hóa 0..1 trên khung hình 1080px */
+  /** Tọa độ ngang chuẩn hóa 0..1 trên khung hình */
   xNorm: number;
-  /** Tọa độ dọc chuẩn hóa 0..1 trên khung hình 1920px */
+  /** Tọa độ dọc chuẩn hóa 0..1 trên khung hình */
   yNorm: number;
   /** Màu phát sáng dạng hex (#38BDF8...) */
   colorHex: string;
@@ -22,6 +49,8 @@ export interface ThreeStageRenderParams {
   timeOfDay: TimeOfDay;
   cameraAngle: CameraAngle;
   shotSize: ShotSize;
+  /** Extended 3D framing preset (wide, medium, closeup, over_shoulder, two_shot, top_down) */
+  cameraPreset?: CameraPreset;
   cameraMove: CameraMove;
   shotProgress: number;
   shotLocalTimeMs: number;
@@ -32,8 +61,12 @@ export interface ThreeStageRenderParams {
   focusXNorm: number;
   /** Bật lớp bàn tiền cảnh 3D (vd: bàn gỗ xưởng phát minh ở góc trung/cận cảnh) */
   includeForegroundDesk: boolean;
+  /** Opt-in atmospheric dust motes (default false — clean indoor air unless fx.dust: true) */
+  enableDust?: boolean;
   /** Nguồn sáng điểm động từ các đạo cụ phát sáng (bình Leyden, tia lửa điện, pin Volta...) */
   glowLights?: readonly ThreePropGlowLight[];
+  /** Optional 3D characters rendered directly inside the Three.js scene with true depth testing and shadows */
+  inWorldActors?: readonly ThreeInWorldActorSpec[];
 }
 
 export interface ThreeStageRenderOutput {
@@ -41,6 +74,102 @@ export interface ThreeStageRenderOutput {
   fgCanvas: HTMLCanvasElement | null;
   hasForegroundDesk: boolean;
 }
+
+export interface ProjectedScreenPoint {
+  x: number;
+  y: number;
+  ndcX: number;
+  ndcY: number;
+  ndcZ: number;
+  inFront: boolean;
+  insideFrustum: boolean;
+}
+
+export interface CameraPresetConfig {
+  id: CameraPreset;
+  baseZIndoor: number;
+  baseZOutdoor: number;
+  cameraHeightM: number;
+  targetHeightM: number;
+  targetZ: number;
+  fovPortrait: number;
+  fovLandscape: number;
+  yawOffsetRad: number;
+}
+
+/**
+ * Standard 3D camera framing presets (1 unit = 1 meter, human height = 1.70m).
+ * Tuned so an adult standing at z=0 is cleanly visible head-to-toe in `wide`/`medium`/`two_shot`
+ * and framed cleanly above the safe-zone subtitle band on both 9:16 and 16:9.
+ */
+export const CAMERA_FRAMING_PRESETS: Record<CameraPreset, CameraPresetConfig> = {
+  wide: {
+    id: 'wide',
+    baseZIndoor: 5.05,
+    baseZOutdoor: 5.9,
+    cameraHeightM: 1.56, // Natural human eye-level (1.45–1.6m)
+    targetHeightM: 1.24,
+    targetZ: -1.45,
+    fovPortrait: 48, // ~38mm equivalent — zero wide-angle distortion
+    fovLandscape: 42,
+    yawOffsetRad: 0,
+  },
+  medium: {
+    id: 'medium',
+    baseZIndoor: 4.2,
+    baseZOutdoor: 4.75,
+    cameraHeightM: 1.54,
+    targetHeightM: 1.22,
+    targetZ: -1.2,
+    fovPortrait: 44, // ~42mm equivalent
+    fovLandscape: 39,
+    yawOffsetRad: 0,
+  },
+  closeup: {
+    id: 'closeup',
+    baseZIndoor: 3.35,
+    baseZOutdoor: 3.65,
+    cameraHeightM: 1.56,
+    targetHeightM: 1.46,
+    targetZ: -0.6,
+    fovPortrait: 38, // ~50mm portrait lens
+    fovLandscape: 34,
+    yawOffsetRad: 0,
+  },
+  over_shoulder: {
+    id: 'over_shoulder',
+    baseZIndoor: 3.75,
+    baseZOutdoor: 4.15,
+    cameraHeightM: 1.58,
+    targetHeightM: 1.4,
+    targetZ: -1.2,
+    fovPortrait: 43,
+    fovLandscape: 38,
+    yawOffsetRad: 0.24,
+  },
+  two_shot: {
+    id: 'two_shot',
+    baseZIndoor: 4.85,
+    baseZOutdoor: 5.45,
+    cameraHeightM: 1.58,
+    targetHeightM: 1.22,
+    targetZ: -1.35,
+    fovPortrait: 47,
+    fovLandscape: 41,
+    yawOffsetRad: 0,
+  },
+  top_down: {
+    id: 'top_down',
+    baseZIndoor: 2.8,
+    baseZOutdoor: 3.4,
+    cameraHeightM: 4.85,
+    targetHeightM: 0.25,
+    targetZ: 0.1,
+    fovPortrait: 48,
+    fovLandscape: 44,
+    yawOffsetRad: 0,
+  },
+};
 
 interface CachedSceneEntry {
   key: string;
@@ -52,6 +181,76 @@ interface CachedSceneEntry {
 const _camPos = new THREE.Vector3();
 const _camTarget = new THREE.Vector3();
 const _tmpColor = new THREE.Color();
+const _projVec = new THREE.Vector3();
+
+/**
+ * Compute VRAM-safe internal WebGL render dimensions while preserving the EXACT aspect ratio
+ * for both portrait (9:16 -> 540x960) and landscape (16:9 -> 960x540).
+ */
+export function computeSafeThreeTargetSize(
+  width: number,
+  height: number,
+  maxShortSide = 540,
+): { width: number; height: number } {
+  const safeInW = Math.max(240, Math.round(width));
+  const safeInH = Math.max(240, Math.round(height));
+  const aspect = safeInW / safeInH;
+
+  if (safeInW >= safeInH) {
+    // Landscape (e.g. 16:9): cap height at maxShortSide and derive width from aspect
+    const targetH = Math.max(270, Math.min(maxShortSide, safeInH));
+    const targetW = Math.max(320, Math.min(1920, Math.round(targetH * aspect)));
+    return { width: targetW, height: targetH };
+  }
+
+  // Portrait (e.g. 9:16): cap width at maxShortSide and derive height from aspect
+  const targetW = Math.max(270, Math.min(maxShortSide, safeInW));
+  const targetH = Math.max(320, Math.min(1920, Math.round(targetW / aspect)));
+  return { width: targetW, height: targetH };
+}
+
+/**
+ * Project a 3D world-space point (meters) into 2D viewport pixel coordinates (origin top-left).
+ */
+export function projectWorldToScreen(
+  worldPos: THREE.Vector3,
+  camera: THREE.PerspectiveCamera,
+  viewportWidth: number,
+  viewportHeight: number,
+): ProjectedScreenPoint {
+  camera.updateMatrixWorld();
+  _projVec.copy(worldPos).project(camera);
+  const x = (_projVec.x * 0.5 + 0.5) * viewportWidth;
+  const y = (-_projVec.y * 0.5 + 0.5) * viewportHeight;
+  const inFront = _projVec.z >= -1 && _projVec.z <= 1;
+  const insideFrustum =
+    inFront &&
+    _projVec.x >= -1 &&
+    _projVec.x <= 1 &&
+    _projVec.y >= -1 &&
+    _projVec.y <= 1;
+  return {
+    x,
+    y,
+    ndcX: _projVec.x,
+    ndcY: _projVec.y,
+    ndcZ: _projVec.z,
+    inFront,
+    insideFrustum,
+  };
+}
+
+export function resolveEffectiveCameraPreset(
+  cameraPreset: CameraPreset | undefined,
+  shotSize: ShotSize,
+  cameraAngle: CameraAngle,
+): CameraPreset {
+  if (cameraPreset) return cameraPreset;
+  if (cameraAngle === 'top-down') return 'top_down';
+  if (shotSize === 'close-up') return 'closeup';
+  if (shotSize === 'medium') return 'medium';
+  return 'wide';
+}
 
 function parseHexColorInt(hex: string, fallback = 0x38bdf8): number {
   const clean = hex.replace('#', '');
@@ -96,7 +295,7 @@ function buildSceneCacheKey(params: ThreeStageRenderParams): string {
   const customKey = params.customBackground
     ? `${params.customBackground.id ?? ''}:${params.customBackground.subtitle ?? ''}:${params.customBackground.style}:${params.customBackground.skyTop}:${params.customBackground.wall}:${params.customBackground.floor}:${params.customBackground.accent}`
     : 'none';
-  return `${params.backgroundId}|${params.timeOfDay}|${params.includeForegroundDesk ? 'fg1' : 'fg0'}|${customKey}|${params.seed}`;
+  return `${params.backgroundId}|${params.timeOfDay}|${params.includeForegroundDesk ? 'fg1' : 'fg0'}|${params.enableDust ? 'dust1' : 'dust0'}|${customKey}|${params.seed}`;
 }
 
 /**
@@ -110,7 +309,9 @@ export class ThreeStageRenderer {
   private bgScene: THREE.Scene | null = null;
   private fgScene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
-  private envRT: THREE.WebGLRenderTarget | null = null;
+  private iblCache: ProceduralIBLCache | null = null;
+  private activeEnvPreset: EnvPresetId | null = null;
+  private postPipeline: LookPostPipeline | null = null;
 
   private bgOutCanvas: HTMLCanvasElement | null = null;
   private bgOutCtx: CanvasRenderingContext2D | null = null;
@@ -125,6 +326,8 @@ export class ThreeStageRenderer {
   private useCounter = 0;
   private activeBgGroup: THREE.Group | null = null;
   private activeFgGroup: THREE.Group | null = null;
+  private inWorldActorGroup: THREE.Group | null = null;
+  private readonly cachedActors = new Map<string, BuiltThreeCharacter>();
 
   private width = 540;
   private height = 960;
@@ -134,9 +337,13 @@ export class ThreeStageRenderer {
 
   init(width: number, height: number): boolean {
     if (typeof document === 'undefined') return false;
-    // Giới hạn kích thước kết xuất 3D nội bộ tối đa 540×960 để giữ VRAM nhẹ (an toàn cho GPU 4GB khi xuất 1080×1920)
-    const targetW = Math.max(270, Math.min(540, Math.round(width)));
-    const targetH = Math.max(480, Math.min(960, Math.round(height)));
+    const isSw = detectSoftwareWebGl();
+    // Crisp high-resolution rendering on hardware GPU (up to 900x1600 for 1080x1920 export, 720x1280 preview)
+    // while keeping software WebGL safely bounded at 540px short-side.
+    const desiredShortSide = isSw ? 540 : Math.min(width, height) >= 900 ? 900 : 720;
+    const safeTarget = computeSafeThreeTargetSize(width, height, desiredShortSide);
+    const targetW = safeTarget.width;
+    const targetH = safeTarget.height;
     if (this.ready && this.width === targetW && this.height === targetH) return true;
     if (this.ready) {
       this.destroy();
@@ -144,7 +351,7 @@ export class ThreeStageRenderer {
 
     this.width = targetW;
     this.height = targetH;
-    this.isSoftwareGl = detectSoftwareWebGl();
+    this.isSoftwareGl = isSw;
 
     try {
       const renderer = new THREE.WebGLRenderer({
@@ -171,36 +378,42 @@ export class ThreeStageRenderer {
 
       this.maxAnisotropy = this.isSoftwareGl
         ? 1
-        : Math.min(8, renderer.capabilities.getMaxAnisotropy());
+        : Math.min(16, renderer.capabilities.getMaxAnisotropy());
 
-      // Môi trường phản xạ IBL tiết chế để kim loại & kính có ánh phản chiếu sâu nhưng không làm bệt màu tường
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      const roomEnv = new RoomEnvironment();
-      this.envRT = pmrem.fromScene(roomEnv, 0.04);
-      pmrem.dispose();
-      roomEnv.dispose();
+      // Offline procedural PMREM IBL cache (zero network fetches, dedicated preset per mood/time)
+      const iblCache = new ProceduralIBLCache();
+      const initialEnvTex = iblCache.getEnvironmentTexture(renderer, 'indoor_warm');
 
       const bgScene = new THREE.Scene();
-      bgScene.environment = this.envRT.texture;
-      bgScene.environmentIntensity = 0.24;
+      bgScene.environment = initialEnvTex;
+      bgScene.environmentIntensity = 0.3;
 
       const fgScene = new THREE.Scene();
-      fgScene.environment = this.envRT.texture;
-      fgScene.environmentIntensity = 0.34;
+      fgScene.environment = initialEnvTex;
+      fgScene.environmentIntensity = 0.32;
 
       // 2 đèn điểm động cho đạo cụ phát sáng (bình Leyden xanh, tia lửa vàng, pin Volta...)
       this.bgGlowLights = [
-        new THREE.PointLight(0x38bdf8, 0, 9.5, 1.5),
-        new THREE.PointLight(0xfacc15, 0, 9.5, 1.5),
+        new THREE.PointLight(0x38bdf8, 0, 9.5, 2),
+        new THREE.PointLight(0xfacc15, 0, 9.5, 2),
       ];
       this.fgGlowLights = [
-        new THREE.PointLight(0x38bdf8, 0, 7.5, 1.5),
-        new THREE.PointLight(0xfacc15, 0, 7.5, 1.5),
+        new THREE.PointLight(0x38bdf8, 0, 7.5, 2),
+        new THREE.PointLight(0xfacc15, 0, 7.5, 2),
       ];
       for (const l of this.bgGlowLights) bgScene.add(l);
       for (const l of this.fgGlowLights) fgScene.add(l);
 
-      const camera = new THREE.PerspectiveCamera(52, this.width / this.height, 0.1, 140);
+      const camera = new THREE.PerspectiveCamera(48, this.width / this.height, 0.1, 140);
+
+      // Lightweight EffectComposer post-pipeline (selective bloom + split-tone grading + vignette + seeded grain)
+      const postPipeline = new LookPostPipeline();
+      if (!this.isSoftwareGl) {
+        postPipeline.init(renderer, bgScene, camera, this.width, this.height);
+      }
+      this.iblCache = iblCache;
+      this.activeEnvPreset = 'indoor_warm';
+      this.postPipeline = postPipeline;
 
       const bgOutCanvas = document.createElement('canvas');
       bgOutCanvas.width = this.width;
@@ -244,6 +457,49 @@ export class ThreeStageRenderer {
 
   getFgCanvas(): HTMLCanvasElement | null {
     return this.fgOutCanvas;
+  }
+
+  getCamera(): THREE.PerspectiveCamera | null {
+    return this.camera;
+  }
+
+  private syncInWorldActors(actors: readonly ThreeInWorldActorSpec[] | undefined, timeSec: number): void {
+    if (!this.bgScene) return;
+    if (!actors || actors.length === 0) {
+      if (this.inWorldActorGroup) {
+        this.inWorldActorGroup.visible = false;
+      }
+      return;
+    }
+
+    if (!this.inWorldActorGroup) {
+      this.inWorldActorGroup = new THREE.Group();
+      this.inWorldActorGroup.name = 'in_world_actors';
+      this.bgScene.add(this.inWorldActorGroup);
+    }
+    this.inWorldActorGroup.visible = true;
+
+    const activeIds = new Set<string>();
+    for (const spec of actors) {
+      activeIds.add(spec.id);
+      let inst = this.cachedActors.get(spec.id);
+      if (!inst) {
+        inst = CharacterFactory.buildThreeCharacter(spec.spec);
+        inst.root.name = `actor3d_${spec.id}`;
+        this.cachedActors.set(spec.id, inst);
+        this.inWorldActorGroup.add(inst.root);
+      }
+      inst.root.visible = true;
+      inst.root.position.set(spec.position[0], spec.position[1], spec.position[2]);
+      inst.root.rotation.set(0, spec.facingRad, 0);
+      inst.applyClip(spec.clip ?? 'idle', timeSec);
+    }
+
+    for (const [id, inst] of this.cachedActors.entries()) {
+      if (!activeIds.has(id)) {
+        inst.root.visible = false;
+      }
+    }
   }
 
   private getOrBuildScene(params: ThreeStageRenderParams): BuiltThreeScene {
@@ -290,6 +546,7 @@ export class ThreeStageRenderer {
       includeForegroundDesk: params.includeForegroundDesk,
       maxAnisotropy: this.maxAnisotropy,
       enableShadows: !this.isSoftwareGl,
+      enableDust: Boolean(params.enableDust),
     });
     this.useCounter += 1;
     this.sceneCache.set(key, { key, built, lastUsedOrder: this.useCounter });
@@ -302,54 +559,43 @@ export class ThreeStageRenderer {
 
     const p = Math.max(0, Math.min(1, params.shotProgress));
     const tSec = params.shotLocalTimeMs / 1000;
+    const isLandscape = this.width >= this.height;
 
-    // 1. Tham số cơ bản theo cỡ cảnh (shotSize)
-    let baseZ = 5.1;
-    let baseY = 2.05;
-    let targetY = 1.48;
-    let targetZ = -1.6;
-    let baseFov = 52;
+    // 1. Tham số cơ bản theo preset/shotSize (hỗ trợ đủ 6 preset: wide, medium, closeup, over_shoulder, two_shot, top_down)
+    const effectivePreset = resolveEffectiveCameraPreset(params.cameraPreset, params.shotSize, params.cameraAngle);
+    const presetCfg = CAMERA_FRAMING_PRESETS[effectivePreset];
 
-    if (params.shotSize === 'establishing') {
+    let baseZ = built.isIndoor ? presetCfg.baseZIndoor : presetCfg.baseZOutdoor;
+    let baseY = presetCfg.cameraHeightM;
+    let targetY = presetCfg.targetHeightM;
+    let targetZ = presetCfg.targetZ;
+    let baseFov = isLandscape ? presetCfg.fovLandscape : presetCfg.fovPortrait;
+
+    if (!params.cameraPreset && params.shotSize === 'establishing') {
       baseZ = built.isIndoor ? 5.65 : 6.8;
-      baseY = built.isIndoor ? 2.25 : 2.6;
-      targetY = 1.55;
-      baseFov = 56;
-    } else if (params.shotSize === 'wide') {
-      baseZ = built.isIndoor ? 5.15 : 5.75;
-      baseY = 2.05;
-      targetY = 1.48;
-      baseFov = 52;
-    } else if (params.shotSize === 'medium') {
-      baseZ = built.isIndoor ? 4.45 : 4.85;
-      baseY = 1.94;
-      targetY = 1.44;
-      baseFov = 48;
-    } else if (params.shotSize === 'close-up') {
-      baseZ = built.isIndoor ? 3.85 : 4.15;
-      baseY = 1.88;
-      targetY = 1.5;
-      baseFov = 43;
+      baseY = built.isIndoor ? 2.2 : 2.55;
+      targetY = 1.45;
+      baseFov = isLandscape ? 48 : 56;
     }
 
     // 2. Biến thiên chiều cao & góc nhìn thật theo góc máy 3D (cameraAngle)
     if (params.cameraAngle === 'low-angle') {
-      baseY = Math.max(0.82, baseY - 0.92);
-      targetY += 0.62;
+      baseY = Math.max(0.82, baseY - 0.85);
+      targetY += 0.55;
       baseFov += 3;
     } else if (params.cameraAngle === 'high-angle') {
-      baseY += 1.42;
-      targetY -= 0.45;
-    } else if (params.cameraAngle === 'top-down') {
-      baseY += 2.85;
+      baseY += 1.35;
+      targetY -= 0.4;
+    } else if (params.cameraAngle === 'top-down' && effectivePreset !== 'top_down') {
+      baseY += 2.75;
       baseZ = Math.max(2.6, baseZ - 1.25);
       targetY = 0.25;
       targetZ = 0.15;
     }
 
-    // 3. Góc nhìn xiên 3/4 đặc trưng của từng phòng (vd cung điện) + hướng nhẹ về nhân vật đang nói
+    // 3. Góc nhìn xiên 3/4 đặc trưng của từng phòng + preset yaw + hướng nhẹ về nhân vật đang nói
     const focusDelta = (params.focusXNorm - 0.5) * 0.42;
-    let yawRad = built.defaultYawOffsetRad + focusDelta * 0.1;
+    let yawRad = built.defaultYawOffsetRad + presetCfg.yawOffsetRad + focusDelta * 0.1;
     let dollyDelta = 0;
     let panX = focusDelta * 0.3;
     let panY = 0;
@@ -496,20 +742,24 @@ export class ThreeStageRenderer {
         this.bgScene.fog.far = built.fogFar;
       }
       const isSpaceBg = params.customBackground?.style === 'space';
-      this.bgScene.environmentIntensity = isSpaceBg
-        ? 0.08
-        : params.timeOfDay === 'night'
-          ? 0.18
-          : params.timeOfDay === 'sunset'
-            ? 0.28
-            : 0.34;
-      this.renderer.toneMappingExposure = isSpaceBg
-        ? 1.0
-        : params.timeOfDay === 'night'
-          ? 0.96
-          : params.timeOfDay === 'sunset'
-            ? 1.03
-            : 1.08;
+      const lookProfile = resolveLookProfile({
+        sceneId: params.backgroundId,
+        timeOfDay: params.timeOfDay,
+        isIndoor: built.isIndoor,
+        customStyle: params.customBackground?.style,
+      });
+
+      // Switch procedural PMREM IBL map when mood/time preset changes (cached, zero network)
+      if (this.iblCache && this.activeEnvPreset !== lookProfile.envPreset) {
+        const envTex = this.iblCache.getEnvironmentTexture(this.renderer, lookProfile.envPreset);
+        this.bgScene.environment = envTex;
+        this.fgScene.environment = envTex;
+        this.activeEnvPreset = lookProfile.envPreset;
+      }
+
+      this.bgScene.environmentIntensity = isSpaceBg ? 0.1 : lookProfile.lighting.envIntensity;
+      this.fgScene.environmentIntensity = isSpaceBg ? 0.14 : Math.min(0.45, lookProfile.lighting.envIntensity + 0.08);
+      this.renderer.toneMappingExposure = isSpaceBg ? 1.0 : lookProfile.lighting.exposure;
 
       // Cập nhật animation tất định (kim đồng hồ, ánh nến, cánh đồng, mây...)
       const timeSec = params.timeMs / 1000;
@@ -517,16 +767,32 @@ export class ThreeStageRenderer {
         anim.update(timeSec);
       }
 
-      // Cập nhật camera 3D và ánh sáng phát quang từ đạo cụ
+      // Cập nhật camera 3D, nhân vật 3D trong thế giới (nếu có) và ánh sáng phát quang từ đạo cụ
+      this.syncInWorldActors(params.inWorldActors, timeSec);
       this.updateCamera(params, built);
       this.updateGlowLights(params.glowLights, timeSec);
 
-      // Lượt 1: Dựng lớp bối cảnh 3D chính (đục hoàn toàn) và sao chép vào bgOutCanvas ổn định
+      // Lượt 1: Dựng lớp bối cảnh 3D chính qua LookPostPipeline (GPU) hoặc direct + software look grade (SwiftShader)
       this.renderer.setClearColor(built.backgroundHex, 1);
       this.renderer.clear();
-      this.renderer.render(this.bgScene, this.camera);
+      const frameIndex = Math.round(params.timeMs * 0.03);
+      const frameSeed = deterministicFrameNoiseSeed(params.seed, frameIndex);
+      const effectivePreset = resolveEffectiveCameraPreset(params.cameraPreset, params.shotSize, params.cameraAngle);
+      const isCloseup = effectivePreset === 'closeup' || params.shotSize === 'close-up';
+
+      const usedPost =
+        !this.isSoftwareGl && this.postPipeline
+          ? this.postPipeline.render(lookProfile, frameSeed, isCloseup)
+          : false;
+      if (!usedPost) {
+        this.renderer.render(this.bgScene, this.camera);
+      }
+
       this.bgOutCtx.clearRect(0, 0, this.width, this.height);
       this.bgOutCtx.drawImage(this.renderer.domElement, 0, 0, this.width, this.height);
+      if (!usedPost) {
+        applySoftwareLookGrade(this.bgOutCtx, this.width, this.height, lookProfile, params.seed + frameIndex);
+      }
 
       // Lượt 2 (tùy chọn): Dựng lớp tiền cảnh 3D trong suốt (bàn làm việc gỗ) để kẹp nhân vật 2D phía sau
       const hasFg = built.fgGroup.children.length > 0;
@@ -556,6 +822,11 @@ export class ThreeStageRenderer {
     this.sceneCache.clear();
     this.activeBgGroup = null;
     this.activeFgGroup = null;
+    for (const inst of this.cachedActors.values()) {
+      inst.dispose();
+    }
+    this.cachedActors.clear();
+    this.inWorldActorGroup = null;
 
     const wasReady = this.ready;
     this.ready = false;
@@ -563,9 +834,14 @@ export class ThreeStageRenderer {
       activeThreeStageRenderers = Math.max(0, activeThreeStageRenderers - 1);
     }
 
-    if (this.envRT) {
-      this.envRT.dispose();
-      this.envRT = null;
+    if (this.postPipeline) {
+      this.postPipeline.dispose();
+      this.postPipeline = null;
+    }
+    if (this.iblCache) {
+      this.iblCache.dispose();
+      this.iblCache = null;
+      this.activeEnvPreset = null;
     }
     // Chỉ giải phóng bộ nhớ đệm texture dùng chung khi không còn phiên bản ThreeStageRenderer nào hoạt động
     if (activeThreeStageRenderers === 0) {

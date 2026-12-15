@@ -66,6 +66,8 @@ import {
   normalizeStylePackId,
   resolveProjectStyles,
 } from '../styles';
+import { EXPANDED_3D_SCENES } from '../scene3d/scenes/expandedScenes';
+import { buildScenePromptContextSummary } from '../scene3d/core/PlacementContract';
 
 export const SCRIPT_GUIDE_VERSION = '3.2';
 export const SCRIPT_WPM_MIN = 85;
@@ -484,7 +486,14 @@ export function buildScriptGuideMarkdown(): string {
     2026,
   );
 
-  const bgRows = BACKGROUND_MANIFEST.map((b) => `| \`${b.id}\` | ${b.label} |`).join('\n');
+  const allBuiltInBackgrounds: Array<{ id: string; label: string; group: string }> = [
+    ...BACKGROUND_MANIFEST.map((b) => ({ id: b.id, label: b.label, group: 'Cơ bản & Việt Nam' })),
+    ...EXPANDED_3D_SCENES.map((s) => ({ id: s.id, label: s.name.vi, group: 'Mở rộng 3D (10 thể loại)' })),
+  ];
+  const bgRows = allBuiltInBackgrounds.map((b) => `| \`${b.id}\` | ${b.label} | ${b.group} |`).join('\n');
+  const heroPlacementSummaries = ['living-room', 'lake-shore', 'bus-stop', 'ancient-library', 'beach-coast']
+    .map((id) => `- ${buildScenePromptContextSummary(id)}`)
+    .join('\n');
   const propRows = PROP_MANIFEST.map((p) => `| \`${p.id}\` | ${p.label} |`).join('\n');
   const lookRows = defaultStyleRegistry
     .listLooks()
@@ -498,14 +507,14 @@ export function buildScriptGuideMarkdown(): string {
 
   return `# Hướng dẫn tạo file Kịch bản JSON trọn gói — Cartoon Studio (v${SCRIPT_GUIDE_VERSION})
 
-> **Nguồn chuẩn đồng bộ tự động:** Tệp này được sinh trực tiếp từ schema, hệ Style Pack và thư viện tài nguyên hiện hành của ứng dụng. Tương thích ngược **100%** với mọi kịch bản **v3.1** cũ; các trường **v3.2** (phong cách \`style\`, ghi đè \`look\`/\`sceneType\`/\`weather\`/\`sfx\` theo cảnh, kiểm chứng dữ kiện \`claims[]\`) đều là **tùy chọn** và có mặc định an toàn (\`classic\`).
+> **Nguồn chuẩn đồng bộ tự động (cập nhật 40 bối cảnh 3D + Hợp đồng Vị trí & Tương tác tất định):** Tệp này được sinh trực tiếp từ schema, hệ Style Pack, \`SceneRegistry\` (40 bối cảnh 3D), \`PlacementContract\` và thư viện tài nguyên hiện hành của ứng dụng. Tương thích ngược **100%** với mọi kịch bản **v3.1 / v3.2** cũ; toàn bộ các trường mở rộng (\`style\`, \`look\`, \`sceneType\`, \`weather\`, \`sfx\`, \`actions[]\`, \`world\`, \`location\`, \`worldTransition\`, \`claims[]\`) đều là **tùy chọn** và có mặc định an toàn.
 
 > **Chuẩn sản xuất bắt buộc (\`cartoon-studio-production\`):** Xem đầy đủ tại \`.agents/skills/cartoon-studio-production/SKILL.md\`. Mọi kịch bản mới cần tuân thủ **4 Luật Đạo diễn**:
 > 1. **Luật 1 (Hợp đồng hình ảnh theo nhịp):** Mỗi câu thoại đi kèm hình ảnh/đạo cụ/sơ đồ minh họa cụ thể trên màn hình (nhịp 2.5–6 giây/cảnh); không nhắc vật thể hoặc hành động mà không dựng.
-> 2. **Luật 2 (Thế giới sống):** Ưu tiên \`sceneQuality: "enhanced"\` (3D chiều sâu có người nền, chim bay, hạt khí quyển tất định) hoặc bổ sung đạo cụ/thời tiết cho cảnh ngoại cảnh; cấm sân khấu trống tĩnh.
+> 2. **Luật 2 (Thế giới sống):** Ưu tiên \`sceneQuality: "enhanced"\` (3D Stylized Realism sắc nét với ánh sáng vật lý, bóng tiếp xúc, mặt nước shader động) hoặc bổ sung đạo cụ/thời tiết cho cảnh ngoại cảnh; cấm sân khấu trống tĩnh.
 > 3. **Luật 3 (Chiều sâu ba lớp thật):** Tách tiền cảnh (\`layer: "foreground"\` / khung biên 3D), trung cảnh (nhân vật) và hậu cảnh (kiến trúc, vòm trời).
 > 4. **Luật 4 (Nhịp cắt đa góc):** Luân phiên \`shotSize\` (\`establishing/wide/medium/close-up\`), \`cameraAngle\` (\`eye-level/low-angle/high-angle/top-down\`) và \`camera\`; không lặp ≥ 3 cảnh tĩnh cùng bố cục.
-> 5. **Diễn xuất & Bản đồ phát âm:** Chân bám đất, không dùng \`bounce/hop/spin\` ở nhịp buồn/bi kịch, giữ quy tắc 180°; giữ nguyên chính tả gốc trong \`lines[].text\` (bản đồ phát âm TTS như \`Boong → Bong\` chỉ áp dụng tự động khi đọc giọng, không sửa phụ đề).
+> 5. **Diễn xuất, Tiếp đất & Hợp đồng Vị trí (\`PlacementContract\`):** Nhân vật theo chuẩn chiều cao thực \`1.70m\`, chân luôn bám trên sàn khô đi lại được (cấm đứng trên mặt nước ở \`lake-shore\`, \`beach-coast\`, \`river-bank\`), không dùng \`wave\` vô nghĩa khi đứng yên/lắng nghe, không dùng \`bounce/hop/spin\` ở nhịp buồn/bi kịch, giữ quy tắc 180°; giữ nguyên chính tả gốc trong \`lines[].text\` (bản đồ phát âm TTS như \`Boong → Bong\` chỉ áp dụng tự động khi đọc giọng, không sửa phụ đề).
 > 6. **Tốc độ lời thoại chuẩn (${SCRIPT_WPM_MIN}–${SCRIPT_WPM_MAX} từ/phút):** Thiết kế tổng số từ theo thời lượng mục tiêu nằm trọn trong **${SCRIPT_WPM_MIN}–${SCRIPT_WPM_MAX} từ/phút** (vùng vàng **${SCRIPT_WPM_SWEET_MIN}–${SCRIPT_WPM_SWEET_MAX} từ/phút**), viết câu ngắn ~8–18 từ có dấu phẩy/chấm ngắt nghỉ để giọng đọc chậm rãi, rõ chữ.
 > 7. **Cấu trúc Mở đầu & Kết thúc bắt buộc:** Cảnh đầu tiên (\`SH001\`) luôn có **phần mở đầu giới thiệu** ngắn gọn, chào người xem và dẫn nhập vào chủ đề; cảnh cuối cùng kết thúc bằng câu chốt và lời kêu gọi **"đăng ký kênh để đón xem tập mới nhất"**.
 
@@ -517,10 +526,11 @@ Một file kịch bản JSON trọn gói gồm các khối cấp cao nhất sau:
 
 | Trường | Bắt buộc | Mô tả |
 | :--- | :---: | :--- |
-| \`version\` | Tùy chọn | \`"3.2"\` (hoặc \`"3.1"\` / bỏ trống cho kịch bản cũ — giữ nguyên 100% gói \`classic\`). |
+| \`version\` | Tùy chọn | \`"3.2"\` (hoặc \`"3.1"\` / bỏ trống cho kịch bản cũ — giữ nguyên 100% tương thích ngược). |
 | \`meta\` | Có | Thông tin chủ đề (\`topic\`), ngôn ngữ (\`"vi"\`), thời lượng mục tiêu (\`targetDurationMs\`), \`seed\`. |
-| \`style\` | Tùy chọn (v3.2) | Cấu hình phong cách cấp dự án: \`primaryLook\`, \`allowedLooks\`, \`topicPack\`, \`storyFormula\`, \`camera\`, \`caption\`, \`music: { pack, volume, seed }\`, \`sfx\`. |
-| \`claims\` | Tùy chọn (v3.2) | Danh sách dữ kiện/số liệu cần kiểm chứng: \`[{ text, source, verified }]\`. Không tự bịa nguồn; nếu chưa xác minh thì để \`verified: false\`. |
+| \`style\` | Tùy chọn | Cấu hình phong cách cấp dự án: \`primaryLook\`, \`allowedLooks\`, \`topicPack\`, \`storyFormula\`, \`camera\`, \`caption\`, \`music: { pack, volume, seed }\`, \`sfx\`, \`sceneQuality\` (\`"enhanced"\` khuyên dùng cho 3D), \`autoDirect\`. |
+| \`world\` | Tùy chọn | Liên kết các cảnh trong một thế giới thống nhất (vd \`"coastal_valley_01"\`) để giữ mạch không gian & chuyển cảnh giữa các vùng. |
+| \`claims\` | Tùy chọn | Danh sách dữ kiện/số liệu cần kiểm chứng: \`[{ text, source, verified }]\`. Không tự bịa nguồn; nếu chưa xác minh thì để \`verified: false\`. |
 | \`characters\` | Khuyến nghị | Khai báo dàn nhân vật cần dùng (tự tạo mới theo lứa tuổi, râu ria, quần áo, giày dép Việt Nam + tự gắn giọng TTS theo \`gender\`). Nếu bỏ qua, hệ thống vẫn tự sinh nhân vật mới khi gặp ID lạ trong \`shots\`. |
 | \`backgrounds\` | Tùy chọn | Danh sách bối cảnh tùy biến theo màu sắc, phong cách (\`room\`, \`outdoor\`, \`studio\`, \`minimal\`, \`tech\`, \`nature\`, \`space\`) và tiêu đề bảng nền (\`subtitle\`). |
 | \`objects\` | Tùy chọn | **Bộ tạo đồ vật, động vật, hành tinh, phương tiện tùy biến không giới hạn** bằng mẫu có sẵn (\`animal\`, \`planet\`, \`vehicle\`) hoặc lắp ghép tự do nhiều hình khối vector (\`parts[]\`) có chuyển động riêng cho từng bộ phận (\`partMotion\`)! |
@@ -537,17 +547,27 @@ ${lookRows}
 - **\`caption\`**: ${formatPackInline('caption')}
 - **\`music.pack\`**: ${formatPackInline('music')}
 
-### 1.2. Loại cảnh (\`shots[].sceneType\`), Thời tiết (\`shots[].weather\`) & Hệ bối cảnh nâng cao (tùy chọn v3.2)
-- **\`style.sceneQuality\`**: ${formatEnumInline(SCENE_QUALITY_LABELS)} (mặc định \`"standard"\` giữ nguyên 100% khung hình cũ; chọn \`"enhanced"\` để bật bối cảnh đa lớp, ánh sáng ngày/hoàng hôn/đêm, tỷ lệ mét thực và góc máy phối cảnh).
+### 1.2. Loại cảnh (\`shots[].sceneType\`), Thời tiết (\`shots[].weather\`) & Hệ bối cảnh 3D nâng cao
+- **\`style.sceneQuality\`**: ${formatEnumInline(SCENE_QUALITY_LABELS)} (mặc định \`"standard"\` giữ nguyên 100% khung hình cũ; chọn \`"enhanced"\` để bật động cơ 3D Stylized Realism 40 bối cảnh, ánh sáng ngày/hoàng hôn/đêm, bóng tiếp xúc, mặt nước shader động và tự động tiếp đất theo \`PlacementContract\`).
 - **\`style.autoDirect\`**: \`true\` / \`false\` — tự động chọn góc máy & cỡ cảnh theo nội dung hội thoại/cảm xúc (luôn tôn trọng ghi đè thủ công từng cảnh).
 - **\`sceneType\`**: ${formatEnumInline(SCENE_TYPE_LABELS)} (nếu bỏ trống, hệ thống tự suy luận từ \`explainer\` và số nhân vật).
 - **\`weather\`**: ${formatEnumInline(WEATHER_FX_LABELS)}
 - **\`timeOfDay\`** *(tùy chọn theo từng cảnh)*: ${formatEnumInline(TIME_OF_DAY_LABELS)}
 - **\`cameraAngle\`** *(tùy chọn)*: ${formatEnumInline(CAMERA_ANGLE_LABELS)}
 - **\`shotSize\`** *(tùy chọn)*: ${formatEnumInline(SHOT_SIZE_LABELS)}
+- **\`cameraPreset\`** *(tùy chọn)*: \`"wide"\`, \`"medium"\`, \`"closeup"\`, \`"two_shot"\`, \`"over_shoulder"\`, \`"low_angle"\`, \`"high_angle"\`, \`"dutch"\`.
 - **\`cameraHeightM\`** *(tùy chọn, \`0.3..12\` mét)*: Chiều cao máy quay thực tế (mặc định ~1.55m ở góc ngang tầm mắt).
+- **\`fx\`** *(tùy chọn)*: \`{ "dust": false, "fog": true, "sunbeams": false }\` — kiểm soát bụi khí quyển (tắt mặc định trong nội cảnh), sương mù chiều sâu và tia nắng.
 - **\`sfx[]\`** *(tùy chọn, tối đa 8 cue/cảnh)*: \`[{ "cue": "swoosh", "atMs": 0, "volume": 0.8 }]\`.
 - **\`showSpeechBubble\`** *(tùy chọn)*: \`true\` / \`false\` để bật/tắt bong bóng thoại riêng từng cảnh.
+
+### 1.3. Chuỗi hành động tương tác tất định (\`shots[].actions[]\`), Thế giới liên kết & Điểm neo (\`PlacementContract\`)
+- **\`shots[].actions[]\`** *(tùy chọn, tối đa 40 hành động/cảnh)*: Mô tả nhịp tương tác tự nhiên giữa nhân vật, vật thể và điểm neo (anchor) trong bối cảnh 3D:
+  \`{ "t": 0.5, "durationSec": 1.8, "actor": "minh", "do": "walk_to" | "sit_on" | "stand_up" | "pick_up" | "put_down" | "give_to" | "open" | "close" | "use" | "look_at" | "gesture" | "react", "target": "sit_sofa_L", "item": "tea_cup_ceramic", "sync": "handoff_1", "mode": "walk" | "run" | "bus" | "boat", "reaction": "nod" | "laugh" | "surprise" | "shrug" }\`.
+- **\`shots[].location\`** *(tùy chọn)*: \`{ "region": "downtown_bus_hub", "landmark": "bus-stop" }\` khi kịch bản gắn với thế giới liên kết \`world: "coastal_valley_01"\`.
+- **\`shots[].worldTransition\`** *(tùy chọn)*: \`{ "from": "living-room", "to": "bus-stop", "mode": "walk" | "bus" | "boat" }\`.
+- **Điểm neo & vùng an toàn cho các bối cảnh 3D trọng điểm** (hệ thống tự kẹp nhân vật vào vùng khô hợp lệ và kiểm tra bằng lệnh \`npm run logic:lint\`):
+${heroPlacementSummaries}
 
 ---
 
@@ -616,9 +636,9 @@ ${formatEnumTable(ACCESSORY_LABELS)}
 
 ## 3. Bối cảnh dựng sẵn & Bối cảnh tùy biến (\`backgrounds[]\` / \`shot.customBackground\`)
 
-### 3.1. ${BACKGROUND_MANIFEST.length} bối cảnh có sẵn (\`backgroundId\`)
-| Mã \`backgroundId\` | Mô tả |
-| :--- | :--- |
+### 3.1. ${allBuiltInBackgrounds.length} bối cảnh 3D dựng sẵn (\`backgroundId\`)
+| Mã \`backgroundId\` | Mô tả | Nhóm |
+| :--- | :--- | :--- |
 ${bgRows}
 
 ### 3.2. Tự tạo bối cảnh tùy biến bất kỳ (hỗ trợ nền Vũ trụ \`space\`)
@@ -866,8 +886,14 @@ ${existingCharacters}
 - footwearStyle hợp lệ: ${formatEnumInline(FOOTWEAR_STYLE_LABELS)}
 - accessory hợp lệ: ${formatEnumInline(ACCESSORY_LABELS)}
 
-[3. BỐI CẢNH — DÙNG SẴN HOẶC TỰ TẠO TRONG MẢNG "backgrounds" (HỖ TRỢ NỀN VŨ TRỤ "space")]
-- ${BACKGROUND_MANIFEST.length} mã bối cảnh sẵn: ${BACKGROUND_MANIFEST.map((b) => `"${b.id}"`).join(', ')}
+[3. BỐI CẢNH — 40 BỐI CẢNH 3D DỰNG SẴN HOẶC TỰ TẠO TRONG MẢNG "backgrounds" (HỖ TRỢ NỀN VŨ TRỤ "space")]
+- ${BACKGROUND_MANIFEST.length + EXPANDED_3D_SCENES.length} mã bối cảnh 3D dựng sẵn: ${[...BACKGROUND_MANIFEST.map((b) => `"${b.id}"`), ...EXPANDED_3D_SCENES.map((s) => `"${s.id}"`)].join(', ')}
+- Điểm neo & vùng an toàn (PlacementContract — nhân vật cao chuẩn 1.70m, chân luôn đứng trên sàn khô, KHÔNG đứng trên mặt nước ở lake-shore/beach-coast/river-bank, KHÔNG dùng pose "wave" khi đứng yên/lắng nghe):
+  * ${buildScenePromptContextSummary('living-room')}
+  * ${buildScenePromptContextSummary('lake-shore')}
+  * ${buildScenePromptContextSummary('bus-stop')}
+  * ${buildScenePromptContextSummary('ancient-library')}
+- Hỗ trợ tùy chọn "actions": [{ t, durationSec, actor, do: "walk_to"|"sit_on"|"pick_up"|"give_to"|"use"|"look_at", target, item, sync }] và "world": "coastal_valley_01".
 - Hoặc khai báo bối cảnh mới trong "backgrounds": [{ id, label, style, skyTop, skyBottom, wall, floor, accent, timeOfDay, subtitle }]
 - style hợp lệ: ${formatEnumInline(CUSTOM_BG_STYLE_LABELS)}
 - timeOfDay hợp lệ: "day", "sunset", "night"

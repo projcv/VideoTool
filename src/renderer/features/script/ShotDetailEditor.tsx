@@ -44,8 +44,10 @@ import { defaultStyleRegistry } from '../../../styles';
 import { VI } from '../../i18n/vi';
 import type { ErrorTargetSection } from '../../lib/errorMapper';
 import { formatDurationVietnamese } from '../../lib/formatters';
+import { getAllBuiltin3DScenes } from '../../lib/sceneCatalog';
 import { studioApi } from '../../services/apiClient';
 import { readFileAsBase64 } from '../../services/externalBgLoader';
+import { buildCharacterVoiceOptions, type TtsVoiceOption } from '../../services/ttsClient';
 import {
   Accordion,
   Button,
@@ -62,9 +64,11 @@ export interface ShotDetailEditorProps {
   project: Project;
   shot: Shot;
   shotDurationMs: number;
+  localVoices: readonly TtsVoiceOption[];
   activeSectionHint?: ErrorTargetSection;
   synthesizingKey: string | null;
   onChangeShot: (nextShot: Shot) => void;
+  onChangeCharacterVoice: (characterId: string, nextVoiceId: string) => void;
   onDuplicateShot: () => void;
   onRequestDeleteShot: () => void;
   onSynthesizeLine: (shotId: string, lineIndex: number) => Promise<void>;
@@ -77,9 +81,11 @@ export function ShotDetailEditor({
   project,
   shot,
   shotDurationMs,
+  localVoices,
   activeSectionHint,
   synthesizingKey,
   onChangeShot,
+  onChangeCharacterVoice,
   onDuplicateShot,
   onRequestDeleteShot,
   onSynthesizeLine,
@@ -160,8 +166,10 @@ export function ShotDetailEditor({
     setOpenGroups((prev) => ({ ...prev, [key]: next }));
   };
 
+  const builtinScenes = useMemo(() => getAllBuiltin3DScenes(), []);
+
   const bgOptions = [
-    ...BACKGROUND_MANIFEST.map((b) => ({ value: b.id, label: b.label })),
+    ...builtinScenes.map((b) => ({ value: b.id, label: b.label })),
     ...(project.script.customBackgrounds ?? []).map((cb) => ({
       value: cb.id,
       label: `★ ${cb.label} (Tùy biến)`,
@@ -374,42 +382,69 @@ export function ShotDetailEditor({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <FormField label="Người nói">
-                    {({ id }) => (
-                      <Select
-                        id={id}
-                        value={line.speaker}
-                        onChange={(e) => updateLine(idx, { speaker: e.target.value })}
-                        options={
-                          charOptions.some((c) => c.value === line.speaker)
-                            ? charOptions
-                            : [{ value: line.speaker, label: `⚠ ${line.speaker} (Chưa có)` }, ...charOptions]
-                        }
-                      />
-                    )}
-                  </FormField>
-                  <FormField label="Cảm xúc">
-                    {({ id }) => (
-                      <Select
-                        id={id}
-                        value={line.emotion}
-                        onChange={(e) => updateLine(idx, { emotion: e.target.value as Emotion })}
-                        options={Object.entries(EMOTION_LABELS).map(([value, label]) => ({ value, label }))}
-                      />
-                    )}
-                  </FormField>
-                  <FormField label="Tư thế">
-                    {({ id }) => (
-                      <Select
-                        id={id}
-                        value={line.pose}
-                        onChange={(e) => updateLine(idx, { pose: e.target.value as Pose })}
-                        options={Object.entries(POSE_LABELS).map(([value, label]) => ({ value, label }))}
-                      />
-                    )}
-                  </FormField>
-                </div>
+                {(() => {
+                  const speakerChar = project.characters.find((c) => c.id === line.speaker);
+                  const speakerVoiceOptions = speakerChar
+                    ? buildCharacterVoiceOptions({
+                        character: speakerChar,
+                        settings: project.settings,
+                        localVoices,
+                      })
+                    : [{ value: 'auto', label: 'Chưa có nhân vật' }];
+                  return (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                      <FormField label="Người nói">
+                        {({ id }) => (
+                          <Select
+                            id={id}
+                            value={line.speaker}
+                            onChange={(e) => updateLine(idx, { speaker: e.target.value })}
+                            options={
+                              charOptions.some((c) => c.value === line.speaker)
+                                ? charOptions
+                                : [{ value: line.speaker, label: `⚠ ${line.speaker} (Chưa có)` }, ...charOptions]
+                            }
+                          />
+                        )}
+                      </FormField>
+                      <FormField label="Giọng đọc nhân vật">
+                        {({ id }) => (
+                          <Select
+                            id={id}
+                            disabled={!speakerChar}
+                            value={speakerChar ? speakerChar.voiceId || 'auto' : 'auto'}
+                            onChange={(e) => {
+                              if (speakerChar) {
+                                onChangeCharacterVoice(speakerChar.id, e.target.value);
+                              }
+                            }}
+                            options={speakerVoiceOptions}
+                          />
+                        )}
+                      </FormField>
+                      <FormField label="Cảm xúc">
+                        {({ id }) => (
+                          <Select
+                            id={id}
+                            value={line.emotion}
+                            onChange={(e) => updateLine(idx, { emotion: e.target.value as Emotion })}
+                            options={Object.entries(EMOTION_LABELS).map(([value, label]) => ({ value, label }))}
+                          />
+                        )}
+                      </FormField>
+                      <FormField label="Tư thế">
+                        {({ id }) => (
+                          <Select
+                            id={id}
+                            value={line.pose}
+                            onChange={(e) => updateLine(idx, { pose: e.target.value as Pose })}
+                            options={Object.entries(POSE_LABELS).map(([value, label]) => ({ value, label }))}
+                          />
+                        )}
+                      </FormField>
+                    </div>
+                  );
+                })()}
 
                 <FormField
                   label="Nội dung câu thoại"
@@ -845,7 +880,7 @@ export function ShotDetailEditor({
       >
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-            <FormField label={`Bối cảnh (${BACKGROUND_MANIFEST.length} chuẩn + tùy biến)`}>
+            <FormField label={`Bối cảnh 3D (${builtinScenes.length} chuẩn + tùy biến)`}>
               {({ id }) => (
                 <Select
                   id={id}

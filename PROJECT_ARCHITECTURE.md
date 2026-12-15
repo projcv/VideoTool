@@ -147,3 +147,19 @@ RenderVideoTool/
   - Tách riêng Preview HUD (`showShotCodeHud`) và Export HUD (`exportShowShotCodeHud: false`) để video xuất ra luôn sạch mã debug `SH001`.
 - **9 Chủ đề, 5 Công thức kể chuyện, Kiểm duyệt `claims[]` & 3 Kịch bản mẫu ≥ 60s**: nạp 1-chạm từ tab Kịch bản, kiểm duyệt nguồn số liệu ngay trên UI và xuất báo cáo QA mở rộng (nhịp đọc WPM, dữ kiện chưa xác minh, nhất quán đa Look, auto-ducking, logic bối cảnh & sạch HUD xuất).
 - **Kiểm chứng kỹ thuật tích hợp trong tab Xuất video**: Kiểm chứng tất định RGBA, Golden Frames WebGL (lưu GPU/driver + so sai số pixel), và Đo hiệu năng 6 Look tại `540×960` theo ngân sách GPU 4GB VRAM.
+
+---
+
+## 5. Kiến trúc Nâng cấp 3D, Nhân vật Modular, Tương tác & Thế giới Liên kết (v4.0)
+
+- **Safe Zones thống nhất 9:16 & 16:9 (`src/layout/safeZones.ts`)**: nguồn chuẩn duy nhất chia sẻ giữa PixiJS export (`composer.ts`, `captions.ts`) và Remotion preview (`RemotionCaptionOverlay.tsx`), bảo đảm nhân vật đứng gọn trên sàn, không bị cắt hay chồng phụ đề ở cả khung dọc `1080×1920` lẫn ngang `1920×1080`.
+- **Kiến trúc Bối cảnh 3D Modular (`src/scene3d/`)**:
+  - `SceneRegistry` quản lý **40 bối cảnh 3D chuẩn mét** phủ đủ **10 thể loại** (`≥ 3` cảnh mỗi thể loại) kèm `Anchors`, `WalkableMap` A*, `CameraRigs`, `LightingPresets` (8 preset ánh sáng 3 điểm), `ScaleValidator`, `Quality` budget checker và `migrator` 2D → 3D.
+  - Bộ kit tái sử dụng: `MaterialLibrary` (seeded micro-texture), `RoomShellGenerator` (vỏ phòng tham số hóa có cửa sổ/cửa ra vào/chân tường/AO), `PropKit` (13+ vật thể tái sử dụng + `scatterPropsInArea`), `SceneBuilder` & CLI `npm run scene:validate | scene:catalog | scene:new` (tự sinh `docs/SCENE_CATALOG.md`).
+- **Hệ thống Nhân vật 3D Modular (`src/characters/`)**:
+  - `CharacterSpec` (Zod schema) + `PartRegistry` + `ProceduralRig` (13 hoạt ảnh procedural + lip-sync viseme tất định) + **10 vai trò Việt Nam** (`ROLE_PRESETS`) + `CharacterFactory` (`fromSeed`, `fromPreset`, `buildThreeCharacter`, `toLegacyStudioCharacter`) tích hợp trực tiếp trong tab Nhân vật (`ModularCharacterCreator.tsx`).
+- **Hệ thống Tương tác Tất định (`src/interaction/`)**:
+  - `evaluateInteractionsAtTime` (100% tất định theo thời gian), điều hướng A* tránh vật cản, quản lý ghế/anchor có fallback tự động, `solveTwoBoneIK`, `GazeController`, `PropStateMachine` (`open`/`close`/`turn_on`/`turn_off`), nhóm đồng bộ `sync` (trao-nhận vật phẩm `give`/`receive`), suy diễn tương tác từ thoại và validator kịch bản (`docs/INTERACTION_GUIDE.md`).
+- **Thế giới Liên kết & Liên tục (`src/world/`)**:
+  - `WorldDefinition`, `Biomes`, `WorldHeightmap`, `InstancedMesh` scatter, cổng 2 chiều nội/ngoại thất (`Portal`), lập lộ trình đa vùng (`Route` Dijkstra), `Transitions`, kiểm tra liên tục `WorldState` (trang phục, vật cầm tay, đồng hồ) và thế giới mẫu `coastal_valley_01` (5 vùng: Làng – Biển – Rừng – Núi – Thành phố) cùng CLI `npm run world:validate | world:catalog | world:new | region:new` (tự sinh `docs/WORLD_CATALOG.md`).
+

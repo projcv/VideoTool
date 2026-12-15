@@ -17,7 +17,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BACKGROUND_MANIFEST } from '../../../shared/assets';
+import { getBuiltin3DSceneById } from '../../lib/sceneCatalog';
 import { DEFAULT_PROJECT_STYLE, type Project, type Script, type Shot } from '../../../shared/schemas';
 import { parseAndValidateScriptJson } from '../../../shared/scriptSpec';
 import { buildTimeline, makeLineKey } from '../../../shared/timeline';
@@ -30,7 +30,8 @@ import {
 } from '../../lib/errorMapper';
 import { formatDurationVietnamese } from '../../lib/formatters';
 import { canRedo, canUndo, createHistoryStack, pushHistory, redoHistory, undoHistory } from '../../lib/history';
-import { synthesizeSingleLine, type TtsVoiceOption } from '../../services/ttsClient';
+import { studioApi } from '../../services/apiClient';
+import { getVoiceDisplayLabel, synthesizeSingleLine, type TtsVoiceOption } from '../../services/ttsClient';
 import {
   BottomSheet,
   Button,
@@ -45,6 +46,7 @@ import {
   Textarea,
 } from '../../ui';
 import { ClaimsDialog } from './ClaimsDialog';
+import { ScriptCharacterVoicesPanel } from './ScriptCharacterVoicesPanel';
 import { ShotDetailEditor } from './ShotDetailEditor';
 
 export interface ScriptViewProps {
@@ -78,6 +80,7 @@ export function ScriptView({
   const [samplesOpen, setSamplesOpen] = useState(false);
   const [pendingDeleteShotId, setPendingDeleteShotId] = useState<string | null>(null);
   const [synthesizingKey, setSynthesizingKey] = useState<string | null>(null);
+  const [previewingCharacterId, setPreviewingCharacterId] = useState<string | null>(null);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
 
   // Undo/Redo stack cục bộ đồng bộ với project.script
@@ -85,6 +88,16 @@ export function ScriptView({
   const lastCommittedRef = useRef<Script>(project.script);
   const shotListScrollRef = useRef<HTMLDivElement | null>(null);
   const detailScrollRef = useRef<HTMLDivElement | null>(null);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (previewAudioRef.current) {
+        previewAudioRef.current.pause();
+        previewAudioRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (project.script !== lastCommittedRef.current) {
@@ -372,6 +385,101 @@ export function ScriptView({
     }
   };
 
+  const handleChangeCharacterVoice = useCallback(
+    (characterId: string, nextVoiceId: string) => {
+      const targetChar = project.characters.find((c) => c.id === characterId);
+      if (!targetChar || targetChar.voiceId === nextVoiceId) return;
+
+      onUpdateProject((prev) => {
+        const nextCharacters = prev.characters.map((c) =>
+          c.id === characterId ? { ...c, voiceId: nextVoiceId } : c,
+        );
+        const nextAudioMap = { ...prev.audioMap };
+        for (const shot of prev.script.shots) {
+          shot.lines.forEach((line, idx) => {
+            if (line.speaker === characterId) {
+              delete nextAudioMap[makeLineKey(shot.id, idx)];
+            }
+          });
+        }
+        return { ...prev, characters: nextCharacters, audioMap: nextAudioMap };
+      });
+
+      const voiceLabel =
+        nextVoiceId === 'auto' ? 'Tự động theo giới tính' : getVoiceDisplayLabel(nextVoiceId, localVoices);
+      onNotify(
+        'success',
+        `Đã đổi giọng cho "${targetChar.name}" sang ${voiceLabel}. Bấm Nghe thử hoặc Tạo giọng đọc để cập nhật WAV.`,
+      );
+    },
+    [project.characters, localVoices, onUpdateProject, onNotify],
+  );
+
+  const handlePreviewCharacterVoice = useCallback(
+    async (characterId: string) => {
+      let targetShotId: string | null = null;
+      let targetLineIndex = -1;
+      let targetLine: Shot['lines'][number] | null = null;
+
+      for (const shot of project.script.shots) {
+        const idx = shot.lines.findIndex((l) => l.speaker === characterId && l.text.trim().length > 0);
+        if (idx >= 0) {
+          targetShotId = shot.id;
+          targetLineIndex = idx;
+          targetLine = shot.lines[idx]!;
+          break;
+        }
+      }
+
+      const speakerChar = project.characters.find((c) => c.id === characterId);
+      if (!targetShotId || targetLineIndex < 0 || !targetLine) {
+        onNotify('warning', `"${speakerChar?.name ?? characterId}" chưa có câu thoại nào trong kịch bản để nghe thử.`);
+        return;
+      }
+
+      const playWavFile = (fileName: string) => {
+        if (previewAudioRef.current) {
+          previewAudioRef.current.pause();
+        }
+        const audio = new Audio(studioApi.audioUrl(project.id, fileName));
+        previewAudioRef.current = audio;
+        void audio.play().catch(() => {});
+      };
+
+      const existingMeta = project.audioMap[makeLineKey(targetShotId, targetLineIndex)];
+      if (existingMeta) {
+        playWavFile(existingMeta.fileName);
+        return;
+      }
+
+      setPreviewingCharacterId(characterId);
+      try {
+        const res = await synthesizeSingleLine({
+          project,
+          shotId: targetShotId,
+          lineIndex: targetLineIndex,
+          text: targetLine.text,
+          emotion: targetLine.emotion,
+          speakerId: characterId,
+          localVoices,
+        });
+        onUpdateProject((prev) => ({
+          ...prev,
+          audioMap: {
+            ...prev.audioMap,
+            [makeLineKey(targetShotId!, targetLineIndex)]: res.meta,
+          },
+        }));
+        playWavFile(res.meta.fileName);
+      } catch (err) {
+        onNotify('error', mapRuntimeErrorToFriendly(err, 'nghe thử giọng đọc nhân vật').message);
+      } finally {
+        setPreviewingCharacterId(null);
+      }
+    },
+    [project, localVoices, onUpdateProject, onNotify],
+  );
+
   const handleLoadSample = (sampleId: string) => {
     const sample = SAMPLE_SCRIPTS_V32.find((s) => s.id === sampleId);
     if (!sample) return;
@@ -489,7 +597,7 @@ export function ScriptView({
         const realIndex = project.script.shots.findIndex((s) => s.id === shot.id);
         const active = shot.id === selectedShot?.id;
         const warnCount = getShotWarningCount(shot);
-        const bgMeta = BACKGROUND_MANIFEST.find((b) => b.id === shot.backgroundId);
+        const bgMeta = getBuiltin3DSceneById(shot.backgroundId);
         const durMs = shotDurationMap.get(shot.id) ?? 0;
 
         return (
@@ -689,66 +797,79 @@ export function ScriptView({
             />
           </div>
         ) : (
-          <div className="flex-1 min-h-0 flex flex-col min-[900px]:flex-row gap-3.5 overflow-hidden">
-            {/* Thanh chọn cảnh cho màn hình hẹp (<900px) — mở Drawer hoặc BottomSheet */}
-            <div className="flex min-[900px]:hidden shrink-0 items-center justify-between gap-2 p-2.5 rounded-[var(--radius-md)] bg-surface border border-border">
-              <Button
-                variant="secondary"
-                size="sm"
-                className="shrink-0"
-                leftIcon={<List className="w-4 h-4" />}
-                onClick={() => {
-                  if (window.innerWidth < 640) setMobileListOpen(true);
-                  else setTabletDrawerOpen(true);
-                }}
-              >
-                Danh sách ({project.script.shots.length})
-              </Button>
-              {selectedShot && (
-                <span className="text-xs font-medium text-text truncate min-w-0">
-                  <strong className="font-mono">{selectedShot.id}</strong> — {selectedShot.title}
-                </span>
-              )}
-              <Button
-                variant="primary"
-                size="sm"
-                className="shrink-0 whitespace-nowrap"
-                leftIcon={<Plus className="w-3.5 h-3.5" />}
-                onClick={addNewShot}
-              >
-                Thêm
-              </Button>
-            </div>
+          <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
+            {/* Bảng chọn & nghe thử giọng đọc cho từng nhân vật ngay trong phần Kịch bản */}
+            <ScriptCharacterVoicesPanel
+              project={project}
+              localVoices={localVoices}
+              previewingCharacterId={previewingCharacterId}
+              onChangeCharacterVoice={handleChangeCharacterVoice}
+              onPreviewCharacterVoice={(charId) => void handlePreviewCharacterVoice(charId)}
+            />
 
-            {/* Cột danh sách cảnh (>=900px): header tìm kiếm/lọc/Thêm cố định, list cuộn độc lập */}
-            <aside className="hidden min-[900px]:flex flex-col w-[296px] xl:w-[316px] shrink-0 min-h-0 overflow-hidden rounded-[var(--radius-lg)] bg-surface border border-border">
-              <div className="shrink-0 p-3 border-b border-border">{renderShotListHeader()}</div>
-              <div ref={shotListScrollRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2.5">
-                {renderShotListItems()}
+            <div className="flex-1 min-h-0 flex flex-col min-[900px]:flex-row gap-3.5 overflow-hidden">
+              {/* Thanh chọn cảnh cho màn hình hẹp (<900px) — mở Drawer hoặc BottomSheet */}
+              <div className="flex min-[900px]:hidden shrink-0 items-center justify-between gap-2 p-2.5 rounded-[var(--radius-md)] bg-surface border border-border">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="shrink-0"
+                  leftIcon={<List className="w-4 h-4" />}
+                  onClick={() => {
+                    if (window.innerWidth < 640) setMobileListOpen(true);
+                    else setTabletDrawerOpen(true);
+                  }}
+                >
+                  Danh sách ({project.script.shots.length})
+                </Button>
+                {selectedShot && (
+                  <span className="text-xs font-medium text-text truncate min-w-0">
+                    <strong className="font-mono">{selectedShot.id}</strong> — {selectedShot.title}
+                  </span>
+                )}
+                <Button
+                  variant="primary"
+                  size="sm"
+                  className="shrink-0 whitespace-nowrap"
+                  leftIcon={<Plus className="w-3.5 h-3.5" />}
+                  onClick={addNewShot}
+                >
+                  Thêm
+                </Button>
               </div>
-            </aside>
 
-            {/* Cột Form chi tiết cảnh: chiếm phần còn lại và cuộn độc lập hoàn toàn */}
-            <div ref={detailScrollRef} className="flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain pr-1 pb-2">
-              {selectedShot && (
-                <ShotDetailEditor
-                  project={project}
-                  shot={selectedShot}
-                  shotDurationMs={shotDurationMap.get(selectedShot.id) ?? 0}
-                  activeSectionHint={focusTarget?.section}
-                  synthesizingKey={synthesizingKey}
-                  onChangeShot={(nextShot) =>
-                    commitScript({
-                      ...project.script,
-                      shots: project.script.shots.map((s) => (s.id === nextShot.id ? nextShot : s)),
-                    })
-                  }
-                  onDuplicateShot={() => duplicateShot(selectedShot)}
-                  onRequestDeleteShot={() => setPendingDeleteShotId(selectedShot.id)}
-                  onSynthesizeLine={handleSynthesizeSingleLine}
-                  onOpenAssetsStudio={onOpenAssetsStudio}
-                />
-              )}
+              {/* Cột danh sách cảnh (>=900px): header tìm kiếm/lọc/Thêm cố định, list cuộn độc lập */}
+              <aside className="hidden min-[900px]:flex flex-col w-[296px] xl:w-[316px] shrink-0 min-h-0 overflow-hidden rounded-[var(--radius-lg)] bg-surface border border-border">
+                <div className="shrink-0 p-3 border-b border-border">{renderShotListHeader()}</div>
+                <div ref={shotListScrollRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2.5">
+                  {renderShotListItems()}
+                </div>
+              </aside>
+
+              {/* Cột Form chi tiết cảnh: chiếm phần còn lại và cuộn độc lập hoàn toàn */}
+              <div ref={detailScrollRef} className="flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain pr-1 pb-2">
+                {selectedShot && (
+                  <ShotDetailEditor
+                    project={project}
+                    shot={selectedShot}
+                    shotDurationMs={shotDurationMap.get(selectedShot.id) ?? 0}
+                    localVoices={localVoices}
+                    activeSectionHint={focusTarget?.section}
+                    synthesizingKey={synthesizingKey}
+                    onChangeShot={(nextShot) =>
+                      commitScript({
+                        ...project.script,
+                        shots: project.script.shots.map((s) => (s.id === nextShot.id ? nextShot : s)),
+                      })
+                    }
+                    onChangeCharacterVoice={handleChangeCharacterVoice}
+                    onDuplicateShot={() => duplicateShot(selectedShot)}
+                    onRequestDeleteShot={() => setPendingDeleteShotId(selectedShot.id)}
+                    onSynthesizeLine={handleSynthesizeSingleLine}
+                    onOpenAssetsStudio={onOpenAssetsStudio}
+                  />
+                )}
+              </div>
             </div>
           </div>
         )

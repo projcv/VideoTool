@@ -3,10 +3,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { DeterministicFrameRenderer } from '../../../render/frameRenderer';
 import { getSceneLightingProfile, getSceneReference } from '../../../scene/refs';
 import {
-  BACKGROUND_MANIFEST,
   DEFAULT_SETTINGS,
   STARTER_CHARACTERS,
 } from '../../../shared/assets';
+import { getAllBuiltin3DScenes } from '../../lib/sceneCatalog';
 import {
   DEFAULT_PROJECT_STYLE,
   type CameraAngle,
@@ -61,7 +61,8 @@ export function SceneGalleryDialog({
   initialLookId,
   characters,
 }: SceneGalleryDialogProps) {
-  const [backgroundId, setBackgroundId] = useState<string>(initialBackgroundId || BACKGROUND_MANIFEST[0]!.id);
+  const builtinScenes = useMemo(() => getAllBuiltin3DScenes(), []);
+  const [backgroundId, setBackgroundId] = useState<string>(initialBackgroundId || getAllBuiltin3DScenes()[0]!.id);
   const [sceneQuality, setSceneQuality] = useState<SceneQuality>('enhanced');
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('day');
   const [cameraAngle, setCameraAngle] = useState<CameraAngle>('eye-level');
@@ -86,7 +87,7 @@ export function SceneGalleryDialog({
 
   useEffect(() => {
     if (!open) return;
-    if (initialBackgroundId && BACKGROUND_MANIFEST.some((b) => b.id === initialBackgroundId)) {
+    if (initialBackgroundId && builtinScenes.some((b) => b.id === initialBackgroundId)) {
       setBackgroundId(initialBackgroundId);
     }
     if (initialLookId) {
@@ -251,13 +252,13 @@ export function SceneGalleryDialog({
     a.click();
   };
 
-  const sceneCount = BACKGROUND_MANIFEST.length;
+  const sceneCount = builtinScenes.length;
 
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      title={`Thư viện bối cảnh & Kiểm định góc máy (${sceneCount} bối cảnh chuẩn)`}
+      title={`Thư viện bối cảnh 3D & Kiểm định góc máy (${sceneCount} bối cảnh 3D)`}
       description="So sánh trực tiếp chế độ 2D Chuẩn ↔ 3D Chiều sâu, 3 thời điểm ngày/đêm, 4 góc máy, 4 cỡ cảnh và 6 phong cách Look."
       size="xl"
       footer={
@@ -280,9 +281,9 @@ export function SceneGalleryDialog({
         {/* Cột trái: Danh sách bối cảnh */}
         <div className="lg:col-span-3 min-w-0 space-y-1.5 max-h-[60dvh] overflow-y-auto pr-1">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-text-subtle px-1 pb-1">
-            {sceneCount} Bối cảnh dựng sẵn
+            {sceneCount} Bối cảnh 3D dựng sẵn
           </div>
-          {BACKGROUND_MANIFEST.map((bg) => {
+          {builtinScenes.map((bg) => {
             const active = bg.id === backgroundId;
             return (
               <button

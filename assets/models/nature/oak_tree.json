@@ -1,0 +1,52 @@
+{
+  "id": "oak_tree",
+  "pack": "nature",
+  "model": "oak_tree.glb",
+  "relativePath": "assets/models/nature/oak_tree.glb",
+  "license": {
+    "pack": "Kenney Nature Kit / Quaternius Compatible Starter",
+    "type": "CC0",
+    "url": "https://kenney.nl/assets/nature-kit"
+  },
+  "scale": 1,
+  "pivot": "bottom-center",
+  "category": "nature",
+  "tags": [
+    "tree",
+    "nature",
+    "lake",
+    "park"
+  ],
+  "boundsM": {
+    "w": 2.8,
+    "h": 4.8,
+    "d": 2.8
+  },
+  "anchors": {
+    "lean_trunk": {
+      "pos": [
+        0.42,
+        0,
+        0.12
+      ],
+      "facing": [
+        1,
+        0,
+        0
+      ]
+    }
+  },
+  "blocker": {
+    "type": "box",
+    "size": [
+      0.7,
+      4.8,
+      0.7
+    ]
+  },
+  "affordances": [
+    "lean",
+    "look_at"
+  ],
+  "grip": null
+}

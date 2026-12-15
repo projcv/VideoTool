@@ -1,0 +1,62 @@
+{
+  "version": "3.2",
+  "meta": {
+    "topic": "Kiểm thử hiển thị nhân vật trong phòng khách 3D (P0 Reproduction Fixture)",
+    "language": "vi",
+    "targetDurationMs": 15000,
+    "seed": 2026
+  },
+  "style": {
+    "primaryLook": "classic",
+    "allowedLooks": ["classic"],
+    "maxLooks": 1,
+    "topicPack": "personal-finance",
+    "storyFormula": "problem-agitate-solve",
+    "camera": "camera-static-clean",
+    "caption": "caption-bold-outline",
+    "music": {
+      "pack": "music-lofi-daily",
+      "volume": 0.15,
+      "seed": 2026
+    },
+    "sfx": false,
+    "paletteHarmony": "inherit-primary",
+    "sceneQuality": "enhanced",
+    "autoDirect": false
+  },
+  "customBackgrounds": [],
+  "customObjects": [],
+  "shots": [
+    {
+      "id": "SH001",
+      "title": "Nhân vật đứng trong phòng khách chung cư 3D",
+      "backgroundId": "living-room",
+      "timeOfDay": "day",
+      "cameraAngle": "eye-level",
+      "shotSize": "medium",
+      "camera": "static",
+      "transition": "cut",
+      "characters": [
+        {
+          "characterId": "minh-an",
+          "slot": "center",
+          "facing": "right",
+          "initialPose": "talk",
+          "initialEmotion": "happy",
+          "scale": 1,
+          "motion": "none",
+          "startAtMs": 0
+        }
+      ],
+      "props": [],
+      "lines": [
+        {
+          "speaker": "minh-an",
+          "text": "Chào bạn! Nhân vật đứng trọn vẹn trên sàn phòng khách 3D, không bị cắt cạnh và không chạm phụ đề.",
+          "emotion": "happy",
+          "pose": "talk"
+        }
+      ]
+    }
+  ]
+}

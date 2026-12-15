@@ -3,7 +3,18 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Component,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
 import { AppShell, type SaveIndicatorState } from './renderer/layout/AppShell';
 import { GuideDialog } from './renderer/layout/GuideDialog';
 import { OnboardingView } from './renderer/layout/OnboardingView';
@@ -31,28 +42,101 @@ import {
   type TtsVoiceOption,
 } from './renderer/services/ttsClient';
 import { Button, Skeleton, type StepperItem, type ToastItem } from './renderer/ui';
+import { createFreshWorkspaceProject } from './shared/assets';
 import { DEFAULT_PROJECT_STYLE, type Project, type Script } from './shared/schemas';
 import { buildScriptGuideMarkdown, type ScriptImportValidationResult } from './shared/scriptSpec';
 import { buildTimeline, formatTimecode } from './shared/timeline';
 import { normalizeProjectStyleConfig, SAMPLE_SCRIPTS_V32, syncSettingsWithStyle } from './styles';
 
-// Tải lười từng màn hình để tối ưu tốc độ mở ban đầu
-const CreateView = lazy(() =>
+function lazyWithRetry<T extends ComponentType<any>>(
+  loader: () => Promise<{ default: T }>,
+) {
+  return lazy(async () => {
+    try {
+      return await loader();
+    } catch (firstErr) {
+      await new Promise((r) => window.setTimeout(r, 400));
+      try {
+        return await loader();
+      } catch (secondErr) {
+        const msg = secondErr instanceof Error ? secondErr.message : String(secondErr);
+        const isChunkFetchErr =
+          msg.includes('Failed to fetch dynamically imported module') ||
+          msg.includes('Importing a module script failed') ||
+          msg.includes('Outdated Optimize Dep');
+        if (isChunkFetchErr && typeof window !== 'undefined') {
+          const reloadKey = 'cs_chunk_retry_once';
+          const lastReload = Number(window.sessionStorage.getItem(reloadKey) ?? '0');
+          if (Date.now() - lastReload > 15_000) {
+            window.sessionStorage.setItem(reloadKey, String(Date.now()));
+            window.location.reload();
+            return await new Promise<{ default: T }>(() => {});
+          }
+        }
+        throw firstErr;
+      }
+    }
+  });
+}
+
+class ScreenErrorBoundary extends Component<
+  { resetKey: string; children: ReactNode },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidUpdate(prevProps: { resetKey: string }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.error) {
+      this.setState({ error: null });
+    }
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-3">
+          <div className="text-base font-semibold text-[var(--text-primary)]">
+            Không thể tải màn hình này
+          </div>
+          <p className="text-sm text-[var(--text-secondary)]">
+            Kết nối tới máy chủ phát triển tạm thời bị gián đoạn khi nạp mô-đun giao diện. Nhấn tải lại để tiếp tục.
+          </p>
+          <div className="flex items-center gap-2 pt-1">
+            <Button variant="primary" size="sm" onClick={() => window.location.reload()}>
+              Tải lại trang
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => this.setState({ error: null })}>
+              Thử lại
+            </Button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+// Tải lười từng màn hình để tối ưu tốc độ mở ban đầu (có cơ chế tự thử lại khi đứt kết nối)
+const CreateView = lazyWithRetry(() =>
   import('./renderer/features/create/CreateView').then((m) => ({ default: m.CreateView })),
 );
-const ScriptView = lazy(() =>
+const ScriptView = lazyWithRetry(() =>
   import('./renderer/features/script/ScriptView').then((m) => ({ default: m.ScriptView })),
 );
-const AssetsStudioView = lazy(() =>
+const AssetsStudioView = lazyWithRetry(() =>
   import('./renderer/features/assets/AssetsStudioView').then((m) => ({ default: m.AssetsStudioView })),
 );
-const PreviewView = lazy(() =>
+const PreviewView = lazyWithRetry(() =>
   import('./renderer/features/preview/PreviewView').then((m) => ({ default: m.PreviewView })),
 );
-const ExportView = lazy(() =>
+const ExportView = lazyWithRetry(() =>
   import('./renderer/features/export/ExportView').then((m) => ({ default: m.ExportView })),
 );
-const UiKitPage = lazy(() =>
+const UiKitPage = lazyWithRetry(() =>
   import('./renderer/features/ui-kit/UiKitPage').then((m) => ({ default: m.UiKitPage })),
 );
 
@@ -67,18 +151,6 @@ function createInitialStages(): StepperItem[] {
     { id: 'render', label: 'Kết xuất', detail: 'Đồ họa 2D/3D + 48kHz', status: 'pending' },
     { id: 'qa', label: 'Kiểm thử QA', detail: 'Chuẩn dọc 9:16', status: 'pending' },
   ];
-}
-
-function readInitialTab(): TabId {
-  try {
-    const saved = window.sessionStorage.getItem(LAST_TAB_KEY);
-    if (saved === 'studio' || saved === 'script' || saved === 'characters' || saved === 'preview' || saved === 'export') {
-      return saved;
-    }
-  } catch {
-    // ignore
-  }
-  return 'studio';
 }
 
 function ScreenSkeleton() {
@@ -103,16 +175,10 @@ export default function App() {
     return new URLSearchParams(window.location.search).has('ui-kit');
   });
 
-  const [activeTab, setActiveTabState] = useState<TabId>(readInitialTab);
+  const [activeTab, setActiveTabState] = useState<TabId>('studio');
   const [assetSubTab, setAssetSubTab] = useState<'characters' | 'backgrounds' | 'props'>('characters');
   const [assetSubTabNonce, setAssetSubTabNonce] = useState(0);
-  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(ONBOARD_KEY) !== '1';
-    } catch {
-      return false;
-    }
-  });
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
 
   const [project, setProject] = useState<Project | null>(null);
   const [loadingInit, setLoadingInit] = useState(true);
@@ -236,14 +302,11 @@ export default function App() {
         return;
       }
 
-      const list = await studioApi.listProjects();
-      const activeProject =
-        list.length > 0
-          ? await studioApi.openProject(list[0]!.id)
-          : await studioApi.createProject('Xưởng video chính');
-      setProject(activeProject);
+      // Mỗi lần mở luôn khởi tạo dự án mới sạch (không nạp lại lịch sử dự án cũ; chỉ giữ Kho dùng chung cho nhân vật/bối cảnh/vật thể)
+      const freshProject = createFreshWorkspaceProject();
+      setProject(freshProject);
       setSaveState('saved');
-      void refreshLocalTts(activeProject.settings.ttsBaseUrl);
+      void refreshLocalTts(freshProject.settings.ttsBaseUrl);
     } catch (err) {
       setInitError(mapRuntimeErrorToFriendly(err, 'khởi động không gian làm việc').message);
     } finally {
@@ -279,40 +342,25 @@ export default function App() {
     [notify],
   );
 
-  const scheduleAutosave = useCallback(
-    (nextProject: Project) => {
-      setSaveState('unsaved');
-      if (autosaveTimerRef.current) window.clearTimeout(autosaveTimerRef.current);
-      autosaveTimerRef.current = window.setTimeout(() => {
-        void saveProjectNow(nextProject, true).catch(() => {});
-      }, 1200);
-    },
-    [saveProjectNow],
-  );
+  // Cập nhật dự án trong bộ nhớ phiên hiện tại (không tự lưu lịch sử dự án nháp ra đĩa)
+  const updateProject = useCallback((updater: (prev: Project) => Project) => {
+    setProject((prev) => {
+      if (!prev) return prev;
+      return updater(prev);
+    });
+  }, []);
 
-  const updateProject = useCallback(
-    (updater: (prev: Project) => Project) => {
-      setProject((prev) => {
-        if (!prev) return prev;
-        const next = updater(prev);
-        scheduleAutosave(next);
-        return next;
-      });
-    },
-    [scheduleAutosave],
-  );
-
-  // Cảnh báo nếu rời trang khi đang có thay đổi chưa lưu
+  // Chỉ cảnh báo nếu rời trang khi đang tạo giọng đọc hoặc đang xuất video
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (saveState === 'unsaved' || saveState === 'saving' || pipelineRunning || exporting) {
+      if (pipelineRunning || exporting) {
         e.preventDefault();
         e.returnValue = '';
       }
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [saveState, pipelineRunning, exporting]);
+  }, [pipelineRunning, exporting]);
 
   // Phím tắt toàn cục: ? (bảng phím tắt) và Ctrl+S (lưu ngay)
   useEffect(() => {
@@ -426,7 +474,6 @@ export default function App() {
       audioMap: {},
     };
     setProject(nextProject);
-    await saveProjectNow(nextProject, true);
     setPipelineStages(createInitialStages());
     setPipelineError(null);
     setExportResult(null);
@@ -715,7 +762,8 @@ export default function App() {
             onLoadSampleV32={handleLoadSampleFromOnboarding}
           />
         ) : (
-          <Suspense fallback={<ScreenSkeleton />}>
+          <ScreenErrorBoundary resetKey={activeTab}>
+            <Suspense fallback={<ScreenSkeleton />}>
             {activeTab === 'studio' && (
               <CreateView
                 project={project}
@@ -791,7 +839,8 @@ export default function App() {
                 onJumpTo={handleJumpTo}
               />
             )}
-          </Suspense>
+            </Suspense>
+          </ScreenErrorBoundary>
         )}
       </AppShell>
 

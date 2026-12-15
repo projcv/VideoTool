@@ -1,6 +1,6 @@
 import { Box, Image, Users } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { BACKGROUND_MANIFEST, PROP_MANIFEST } from '../../../shared/assets';
+import { PROP_MANIFEST } from '../../../shared/assets';
 import type {
   Character,
   NamedCustomBackground,
@@ -8,6 +8,7 @@ import type {
   Project,
   StudioLibrary,
 } from '../../../shared/schemas';
+import { getAllBuiltin3DScenes } from '../../lib/sceneCatalog';
 import { studioApi } from '../../services/apiClient';
 import type { TtsVoiceOption } from '../../services/ttsClient';
 import { CharactersView } from '../characters/CharactersView';
@@ -159,7 +160,7 @@ export function AssetsStudioView({
   );
 
   const charCount = project.characters.length;
-  const bgCount = BACKGROUND_MANIFEST.length + (project.script.customBackgrounds?.length ?? 0);
+  const bgCount = getAllBuiltin3DScenes().length + (project.script.customBackgrounds?.length ?? 0);
   const propCount = PROP_MANIFEST.length + (project.script.customObjects?.length ?? 0);
 
   return (
@@ -215,8 +216,8 @@ export function AssetsStudioView({
           })}
         </div>
 
-        <p className="text-xs text-text-muted hidden sm:block font-mono tabular-nums">
-          Kho dùng chung: {library.characters.length} nhân vật · {library.customBackgrounds.length} bối cảnh ·{' '}
+        <p className="text-xs text-text-muted hidden sm:block font-mono tabular-nums" title="Kho dùng chung được lưu lâu dài trên máy để dùng lại qua các dự án mới">
+          Kho lưu lâu dài: {library.characters.length} nhân vật · {library.customBackgrounds.length} bối cảnh ·{' '}
           {library.customObjects.length} vật thể
         </p>
       </div>

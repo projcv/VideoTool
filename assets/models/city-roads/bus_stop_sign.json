@@ -1,0 +1,64 @@
+{
+  "id": "bus_stop_sign",
+  "pack": "city-roads",
+  "model": "bus_stop_sign.glb",
+  "relativePath": "assets/models/city-roads/bus_stop_sign.glb",
+  "license": {
+    "pack": "Kenney City Kit (Roads) Compatible Starter",
+    "type": "CC0",
+    "url": "https://kenney.nl/assets/city-kit-roads"
+  },
+  "scale": 1,
+  "pivot": "bottom-center",
+  "category": "urban",
+  "tags": [
+    "bus_stop",
+    "sign",
+    "pole",
+    "street"
+  ],
+  "boundsM": {
+    "w": 0.55,
+    "h": 2.65,
+    "d": 0.16
+  },
+  "anchors": {
+    "lean_pole": {
+      "pos": [
+        0.35,
+        0,
+        0.12
+      ],
+      "facing": [
+        -1,
+        0,
+        0
+      ]
+    },
+    "read_sign": {
+      "pos": [
+        0,
+        0,
+        0.65
+      ],
+      "facing": [
+        0,
+        0,
+        -1
+      ]
+    }
+  },
+  "blocker": {
+    "type": "box",
+    "size": [
+      0.22,
+      2.65,
+      0.22
+    ]
+  },
+  "affordances": [
+    "lean",
+    "look_at"
+  ],
+  "grip": null
+}

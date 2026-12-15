@@ -13,6 +13,8 @@ import {
   type Script,
 } from '../shared/schemas';
 import { estimateLineDurationMs } from '../shared/timeline';
+import { defaultSceneRegistry, buildScenePromptContextSummary } from '../scene3d';
+import { defaultWorldRegistry } from '../world';
 
 const DEFAULT_SCRIPT_MODEL = 'gemini-4-hydrogen';
 const DEFAULT_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
@@ -84,7 +86,7 @@ function buildGeminiScriptResponseSchema(characterIds: string[]) {
           properties: {
             id: { type: Type.STRING, description: 'Mã cảnh dạng SH001, SH002...' },
             title: { type: Type.STRING },
-            backgroundId: { type: Type.STRING, enum: BACKGROUND_IDS },
+            backgroundId: { type: Type.STRING, enum: Array.from(new Set([...BACKGROUND_IDS, ...defaultSceneRegistry.listIds()])) },
             camera: { type: Type.STRING, enum: CameraMoveSchema.options },
             transition: { type: Type.STRING, enum: TransitionSchema.options },
             characters: {
@@ -169,7 +171,7 @@ export function validateScriptAgainstLibrary(
   minTargetSeconds: number,
 ): string[] {
   const errors: string[] = [];
-  const bgSet = new Set(BACKGROUND_IDS);
+  const bgSet = new Set([...BACKGROUND_IDS, ...defaultSceneRegistry.listIds()]);
   const propSet = new Set(PROP_IDS);
   const charSet = new Set(allowedCharacterIds);
 
@@ -256,14 +258,34 @@ export async function generateScriptWithGemini(params: GenerateScriptParams): Pr
   const charDescriptions = params.characters.map((c) => `- ${c.id}: ${c.name}`).join('\n');
   const wordBudgetMin = Math.round(params.targetSeconds * 2.9);
   const wordBudgetMax = Math.round(params.targetSeconds * 3.4);
+  const all3DSceneIds = defaultSceneRegistry.listIds();
+  const defaultWorld = defaultWorldRegistry.get('coastal_valley_01');
+  const worldSummary = defaultWorld
+    ? `Thế giới liên kết sẵn có "${defaultWorld.id}" gồm các vùng: ${defaultWorld.regions
+        .map((r) => `${r.id} (landmarks: ${r.landmarks.map((l) => l.id).join(', ')})`)
+        .join('; ')}; portals: ${defaultWorld.portals.map((p) => p.id).join(', ')}.`
+    : '';
+
+  const heroAnchorSummaries = [
+    'living-room',
+    'lake-shore',
+    'bus-stop',
+    'ancient-library',
+    'cafe',
+    'office',
+  ]
+    .map((id) => `- ${buildScenePromptContextSummary(id)}`)
+    .join('\n');
 
   const systemInstruction = [
-    'Bạn là biên kịch hoạt hình dọc 2D & video giải thích nguyên lý tiếng Việt theo phong cách gần gũi, trực quan, dễ hiểu.',
+    'Bạn là biên kịch hoạt hình 3D/2.5D & video giải thích nguyên lý tiếng Việt theo phong cách gần gũi, trực quan, dễ hiểu.',
     'Cấu trúc kịch bản bắt buộc: (1) Hook gây chú ý trong 3 giây đầu, (2) Giải thích nguyên lý / phân tích con số cụ thể, (3) So sánh trực quan, (4) Cơ chế vận hành / giải pháp từng bước, (5) Kết luận và lời kêu gọi bình luận.',
     'Quy tắc viết thoại: mỗi câu 10 đến 20 từ tự nhiên để TTS đọc trôi chảy; viết số tiền/phần trăm rõ ràng bằng chữ tiếng Việt (ví dụ: "mười triệu", "hai mươi phần trăm").',
-    'Kết hợp linh hoạt giữa cảnh có nhân vật và cảnh bảng giải thích nguyên lý: có thể để characters: [] cùng backgroundId: "studio-board" và thêm trường explainer (type: "counter" | "bar-chart" | "flow-steps" | "compare") khi cần minh họa số liệu, quy trình hoặc cơ chế hoạt động.',
-    'Với đạo cụ (props), hãy dùng chuyển động motion ("float", "spin", "bounce", "pulse", "move-to" kèm toX/toY) để minh họa vật thể tương tác sống động (ví dụ bánh răng gear xoay "spin", dòng tiền coin-stack chạy "move-to", bóng đèn lightbulb "pulse").',
-    'Chỉ được sử dụng đúng các backgroundId, propId, characterId, emotion, pose được liệt kê trong schema. Nếu mảng characters có nhân vật thì người nói (speaker) phải nằm trong characters; nếu characters rỗng [] thì speaker vẫn phải là một characterId hợp lệ để lồng tiếng thuyết minh.',
+    'Kết hợp linh hoạt giữa cảnh 3D có nhân vật và cảnh bảng giải thích nguyên lý 2.5D: có thể để characters: [] cùng backgroundId: "studio-board" và thêm trường explainer (type: "counter" | "bar-chart" | "flow-steps" | "compare") khi cần minh họa số liệu, quy trình hoặc cơ chế hoạt động.',
+    'Với đạo cụ (props), hãy dùng chuyển động motion ("float", "spin", "bounce", "pulse", "move-to" kèm toX/toY) để minh họa vật thể tương tác sống động.',
+    'Chỉ được sử dụng đúng các backgroundId 3D, propId, characterId, emotion, pose hợp lệ trong thư viện 3D (không dùng mã cảnh 2D cũ). Nếu mảng characters có nhân vật thì người nói (speaker) phải nằm trong characters; nếu characters rỗng [] thì speaker vẫn phải là một characterId hợp lệ để lồng tiếng thuyết minh.',
+    'Quy tắc vật lý & ngữ cảnh nhân vật: luôn đặt nhân vật trên bề mặt đi được khô ráo (không bao giờ đứng trên mặt hồ/biển hay lòng đường xe chạy); chỉ dùng pose "wave" khi nhân vật thực sự chào hỏi, ưu tiên "idle", "talk", "listen", "sit", "read", "hold-prop"; khi 2 nhân vật hội thoại phải xoay mặt nhìn nhau và luân phiên từng lượt thoại.',
+    'Nếu bối cảnh có nhiều cảnh nối tiếp trong thế giới mở, hãy giữ logic di chuyển hợp lý giữa các vùng và không dịch chuyển tức thời bất hợp lý.',
     'Đặt tọa độ đạo cụ (props) trong khung an toàn: x từ 180 đến 900, y từ 720 đến 1280.',
   ].join('\n');
 
@@ -272,10 +294,14 @@ export async function generateScriptWithGemini(params: GenerateScriptParams): Pr
     `Số cảnh cần tạo: đúng ${params.shotCount} cảnh (mã từ SH001 đến SH${String(params.shotCount).padStart(3, '0')}).`,
     `Thời lượng mục tiêu: tối thiểu ${params.targetSeconds} giây (ngân sách tổng từ lời thoại từ ${wordBudgetMin} đến ${wordBudgetMax} từ tiếng Việt).`,
     `Danh sách nhân vật được phép dùng:\n${charDescriptions}`,
-    `Danh sách backgroundId hợp lệ: ${BACKGROUND_IDS.join(', ')}`,
+    `Danh sách backgroundId 3D hợp lệ (${all3DSceneIds.length} cảnh): ${all3DSceneIds.join(', ')}`,
+    `Điểm neo (anchors) & tương tác (affordances) tiêu biểu:\n${heroAnchorSummaries}`,
     `Danh sách propId hợp lệ: ${PROP_IDS.join(', ')}`,
+    worldSummary,
     'Hãy trả về duy nhất JSON hợp lệ theo schema đã chỉ định.',
-  ].join('\n\n');
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 
   const responseSchema = buildGeminiScriptResponseSchema(characterIds);
   let lastErrors: string[] = [];

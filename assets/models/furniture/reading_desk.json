@@ -1,0 +1,60 @@
+{
+  "id": "reading_desk_glb",
+  "pack": "furniture",
+  "model": "reading_desk.glb",
+  "relativePath": "assets/models/furniture/reading_desk.glb",
+  "license": {
+    "pack": "Kenney Furniture Kit Compatible Starter",
+    "type": "CC0",
+    "url": "https://kenney.nl/assets/furniture-kit"
+  },
+  "scale": 1,
+  "pivot": "bottom-center",
+  "category": "furniture",
+  "tags": [
+    "desk",
+    "library",
+    "office",
+    "indoor"
+  ],
+  "boundsM": {
+    "w": 1.48,
+    "h": 0.76,
+    "d": 0.76
+  },
+  "anchors": {
+    "use_desk": {
+      "pos": [
+        0,
+        0,
+        0.68
+      ],
+      "facing": [
+        0,
+        0,
+        -1
+      ]
+    },
+    "place_on": {
+      "pos": [
+        0,
+        0.76,
+        0
+      ]
+    }
+  },
+  "blocker": {
+    "type": "box",
+    "size": [
+      1.48,
+      0.76,
+      0.76
+    ]
+  },
+  "affordances": [
+    "place_on",
+    "use",
+    "lean"
+  ],
+  "grip": null
+}

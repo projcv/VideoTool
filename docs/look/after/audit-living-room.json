@@ -1,0 +1,35 @@
+{
+  "totalScenes": 1,
+  "passingCount": 1,
+  "avgRubric": 9.55,
+  "audits": [
+    {
+      "id": "living-room",
+      "nameVi": "Phòng khách chung cư",
+      "genres": [
+        "residential"
+      ],
+      "isIndoor": true,
+      "meshCount": 97,
+      "triangles": 2838,
+      "lightCount": 5,
+      "practicalNightLights": 1,
+      "shadowCastingLights": 1,
+      "defaultYawRad": -0.2,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 8,
+      "rubric": {
+        "lightingAndShadow": 9,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 9,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 9.55
+      },
+      "errors": [],
+      "warnings": []
+    }
+  ]
+}

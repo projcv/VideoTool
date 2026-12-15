@@ -142,6 +142,20 @@ export const CameraAngleSchema = z.enum(['eye-level', 'low-angle', 'high-angle',
 
 export const ShotSizeSchema = z.enum(['establishing', 'wide', 'medium', 'close-up']);
 
+export const CameraPresetSchema = z.enum([
+  'wide',
+  'medium',
+  'closeup',
+  'over_shoulder',
+  'two_shot',
+  'top_down',
+]);
+
+export const ShotFxSchema = z.object({
+  dust: z.boolean().optional(),
+  fogDensity: z.number().min(0).max(1).optional(),
+});
+
 export const TimeOfDaySchema = z.enum(['day', 'sunset', 'night']);
 
 export const PropScaleModeSchema = z.enum(['legacy', 'world', 'handheld', 'tabletop', 'overlay']);
@@ -578,8 +592,40 @@ export const ShotSchema = z.object({
   timeOfDay: TimeOfDaySchema.optional(),
   cameraAngle: CameraAngleSchema.optional(),
   shotSize: ShotSizeSchema.optional(),
+  cameraPreset: CameraPresetSchema.optional(),
   cameraHeightM: z.number().min(0.3).max(12).optional(),
   externalBackground: ExternalBackgroundSchema.optional(),
+  fx: ShotFxSchema.optional(),
+  // Optional v3.2/v4.0 declarative interactions & linked world location
+  actions: z
+    .array(
+      z.object({
+        t: z.number().min(0),
+        durationSec: z.number().positive().max(60).optional(),
+        actor: z.string().min(1),
+        do: z.string().min(1),
+        target: z.string().min(1).optional(),
+        item: z.string().optional(),
+        from: z.string().optional(),
+        sync: z.string().optional(),
+        mode: z.enum(['walk', 'run', 'bicycle', 'motorbike', 'bus', 'boat', 'train']).optional(),
+        reaction: z.enum(['surprise', 'laugh', 'cry', 'nod', 'shake_head', 'shrug']).optional(),
+      }),
+    )
+    .max(40)
+    .optional(),
+  location: z
+    .object({
+      region: z.string().min(1),
+      landmark: z.string().min(1).optional(),
+    })
+    .optional(),
+  worldTransition: z
+    .object({
+      type: z.enum(['cut', 'fade', 'wipe', 'door_open', 'camera_fly', 'time_lapse', 'iris']),
+      duration: z.number().min(0).max(5).optional(),
+    })
+    .optional(),
 });
 
 export const ScriptSchema = z.object({
@@ -590,6 +636,12 @@ export const ScriptSchema = z.object({
     targetDurationMs: z.number().int().min(15000).max(300000).default(62000),
     seed: z.number().int().min(1).default(1024),
   }),
+  world: z
+    .object({
+      id: z.string().min(1),
+      mode: z.enum(['continuous', 'linked']).default('continuous'),
+    })
+    .optional(),
   style: ProjectStyleConfigSchema.optional(),
   claims: z.array(ClaimSchema).max(60).optional(),
   customBackgrounds: z.array(CustomBackgroundSchema.extend({ id: KebabIdSchema })).max(30).default([]),
@@ -800,6 +852,8 @@ export type CaptionStyle = z.infer<typeof CaptionStyleSchema>;
 export type SceneQuality = z.infer<typeof SceneQualitySchema>;
 export type CameraAngle = z.infer<typeof CameraAngleSchema>;
 export type ShotSize = z.infer<typeof ShotSizeSchema>;
+export type CameraPreset = z.infer<typeof CameraPresetSchema>;
+export type ShotFx = z.infer<typeof ShotFxSchema>;
 export type TimeOfDay = z.infer<typeof TimeOfDaySchema>;
 export type PropScaleMode = z.infer<typeof PropScaleModeSchema>;
 export type StandAt = z.infer<typeof StandAtSchema>;

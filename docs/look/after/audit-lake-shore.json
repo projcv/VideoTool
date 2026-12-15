@@ -1,0 +1,35 @@
+{
+  "totalScenes": 1,
+  "passingCount": 1,
+  "avgRubric": 9.75,
+  "audits": [
+    {
+      "id": "lake-shore",
+      "nameVi": "Bờ hồ yên bình",
+      "genres": [
+        "nature_rural"
+      ],
+      "isIndoor": false,
+      "meshCount": 118,
+      "triangles": 13678,
+      "lightCount": 4,
+      "practicalNightLights": 1,
+      "shadowCastingLights": 1,
+      "defaultYawRad": 0.15,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 7,
+      "rubric": {
+        "lightingAndShadow": 9,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 9.75
+      },
+      "errors": [],
+      "warnings": []
+    }
+  ]
+}

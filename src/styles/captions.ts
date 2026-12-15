@@ -1,4 +1,5 @@
 import { Container, Graphics, Text, TextStyle } from 'pixi.js';
+import { getSafeZoneLayout } from '../layout/safeZones';
 import type { CaptionStyle, TimelineWord } from '../shared/schemas';
 
 export interface KaraokeCaptionParams {
@@ -7,6 +8,7 @@ export interface KaraokeCaptionParams {
   timeMs: number;
   stylePreset: CaptionStyle;
   stageWidth: number;
+  stageHeight?: number;
   safeBottom: number;
   /** Tâm dọc mục tiêu cho phụ đề hiển thị ở chính giữa khung hình */
   centerY?: number;
@@ -109,17 +111,20 @@ export function partitionKaraokePages(
 }
 
 /**
- * Tính vùng ngang an toàn cho phụ đề dọc 9:16 (tránh dải nút bên phải 16% của Shorts/TikTok/Reels).
+ * Tính vùng ngang an toàn cho phụ đề (9:16 lề 16% hai bên tránh nút Shorts/TikTok; 16:9 lề 12%).
  */
-export function getCaptionSafeHorizontalBounds(stageWidth: number): {
+export function getCaptionSafeHorizontalBounds(
+  stageWidth: number,
+  stageHeight = 1920,
+): {
   leftX: number;
   rightX: number;
   maxBoxW: number;
   centerX: number;
 } {
-  // Căn đều hai bên theo lề an toàn 16% để phụ đề nằm chính giữa tuyệt đối trên khung dọc 9:16
-  const leftX = Math.round(stageWidth * 0.16);
-  const rightX = Math.round(stageWidth * 0.84);
+  const layout = getSafeZoneLayout(stageWidth, stageHeight);
+  const leftX = layout.captionBand.x;
+  const rightX = layout.captionBand.x + layout.captionBand.width;
   const maxBoxW = Math.max(320, rightX - leftX);
   const centerX = Math.round((leftX + rightX) / 2);
   return { leftX, rightX, maxBoxW, centerX };
@@ -224,14 +229,16 @@ export function buildKaraokeCaptionContainer(
     return Math.max(best, rowW);
   }, 240);
 
+  const safeLayout = getSafeZoneLayout(params.stageWidth, params.stageHeight ?? 1920);
   const boxW = Math.min(maxBoxW, maxRowW + 60);
   const boxH = laidOutRows.length * rowHeight + 32;
-  const minBoxY = (params.safeTop ?? 160) + 20;
-  const maxBoxY = params.safeBottom - boxH - 28;
+  const minBoxY = Math.max((params.safeTop ?? safeLayout.safeTop) + 20, safeLayout.captionBand.y);
+  const maxBoxY = Math.min(params.safeBottom, safeLayout.captionBand.y + safeLayout.captionBand.height) - boxH - 12;
+  const clampedMaxBoxY = Math.max(minBoxY, maxBoxY);
   const boxY =
     typeof params.centerY === 'number'
-      ? Math.max(minBoxY, Math.min(maxBoxY, Math.round(params.centerY - boxH / 2)))
-      : Math.max(minBoxY, maxBoxY);
+      ? Math.max(minBoxY, Math.min(clampedMaxBoxY, Math.round(params.centerY - boxH / 2)))
+      : clampedMaxBoxY;
 
   // Khung nền bán trong suốt giữ tương phản cao trên mọi nền sáng/tối
   const bg = new Graphics();

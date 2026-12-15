@@ -213,6 +213,7 @@ export class DeterministicFrameRenderer {
         timeOfDay,
         cameraAngle,
         shotSize,
+        cameraPreset: state.shot.cameraPreset,
         cameraMove: effectiveCameraMove,
         shotProgress: state.shotProgress,
         shotLocalTimeMs: state.shotLocalTimeMs,
@@ -221,6 +222,7 @@ export class DeterministicFrameRenderer {
         shotId: state.shot.id,
         focusXNorm,
         includeForegroundDesk,
+        enableDust: Boolean(state.shot.fx?.dust),
         glowLights,
       });
 

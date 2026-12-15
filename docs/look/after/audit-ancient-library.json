@@ -1,0 +1,36 @@
+{
+  "totalScenes": 1,
+  "passingCount": 1,
+  "avgRubric": 10,
+  "audits": [
+    {
+      "id": "ancient-library",
+      "nameVi": "Thư viện cổ điển & tri thức",
+      "genres": [
+        "historical",
+        "school"
+      ],
+      "isIndoor": true,
+      "meshCount": 133,
+      "triangles": 4090,
+      "lightCount": 7,
+      "practicalNightLights": 3,
+      "shadowCastingLights": 1,
+      "defaultYawRad": 0.24,
+      "oversaturatedMaterialCount": 0,
+      "untexturedLargeMeshCount": 0,
+      "hasContactAoOrShadow": true,
+      "uniqueRoughnessLevels": 5,
+      "rubric": {
+        "lightingAndShadow": 10,
+        "materialsAndTexture": 10,
+        "compositionAndCamera": 10,
+        "detailAndImperfection": 10,
+        "colorHarmony": 10,
+        "total": 10
+      },
+      "errors": [],
+      "warnings": []
+    }
+  ]
+}

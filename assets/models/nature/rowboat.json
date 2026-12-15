@@ -1,0 +1,54 @@
+{
+  "id": "rowboat",
+  "pack": "nature",
+  "model": "rowboat.glb",
+  "relativePath": "assets/models/nature/rowboat.glb",
+  "license": {
+    "pack": "Kenney Nature Kit / Quaternius Compatible Starter",
+    "type": "CC0",
+    "url": "https://kenney.nl/assets/nature-kit"
+  },
+  "scale": 1,
+  "pivot": "bottom-center",
+  "category": "vehicle",
+  "tags": [
+    "boat",
+    "lake",
+    "river",
+    "nature"
+  ],
+  "boundsM": {
+    "w": 1.35,
+    "h": 0.56,
+    "d": 3.1
+  },
+  "anchors": {
+    "sit_boat": {
+      "pos": [
+        0,
+        0.34,
+        0
+      ],
+      "facing": [
+        0,
+        0,
+        -1
+      ],
+      "seatHeight": 0.34
+    }
+  },
+  "blocker": {
+    "type": "box",
+    "size": [
+      1.35,
+      0.56,
+      3.1
+    ]
+  },
+  "affordances": [
+    "sit",
+    "board",
+    "look_at"
+  ],
+  "grip": null
+}

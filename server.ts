@@ -22,7 +22,6 @@ import {
 import { synthesizeWithGeminiTts } from './src/server/geminiService';
 import { computeContentHash, ProjectStore } from './src/server/projectStore';
 import { StudioLibraryStore } from './src/server/libraryStore';
-import { seedBoongAssetsIntoLibrary } from './src/server/boongSeeder';
 import {
   deleteLocalCharacter,
   loadLocalCharacters,
@@ -100,9 +99,7 @@ async function createApp() {
     defaultJsonParser(req, res, next);
   });
 
-  // Khởi tạo sẵn dự án mẫu nếu thư mục projects/ còn trống và dọn tệp tạm cũ quá 2 giờ
-  store.ensureStarterProject();
-  seedBoongAssetsIntoLibrary(libraryStore);
+  // Dọn tệp tạm cũ quá 2 giờ (không tự tạo dự án mẫu để mỗi lần mở ứng dụng là một dự án mới)
   const sweptTempCount = sweepStaleExportTempFiles();
   if (sweptTempCount > 0) {
     console.log(`Đã dọn ${sweptTempCount} tệp tạm xuất video bị bỏ rơi.`);

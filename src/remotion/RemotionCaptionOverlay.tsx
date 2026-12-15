@@ -1,5 +1,6 @@
 import React from 'react';
 import { spring, useVideoConfig } from 'remotion';
+import { getRemotionCaptionBoxStyle } from '../layout/safeZones';
 import type { CaptionStyle, TimelineLine } from '../shared/schemas';
 import { partitionKaraokePages } from '../styles/captions';
 
@@ -13,10 +14,9 @@ export interface RemotionCaptionOverlayProps {
 }
 
 /**
- * Phụ đề đặt ở phần dưới vùng an toàn YouTube Shorts / TikTok (ngay trên dải UI 20% đáy màn hình)
- * dựng bằng React/CSS + vật lý lò xo Remotion `spring()`.
- * - Không che khuất nhân vật và bối cảnh chính ở giữa khung hình 9:16.
- * - Căn đối xứng 16% hai bên để không đụng dải nút Like/Comment/Share bên phải của Shorts/TikTok/Reels.
+ * Phụ đề đặt trong dải Safe Zone thống nhất (`src/layout/safeZones.ts`):
+ * - 9:16: 62%–80% chiều cao khung hình, tránh hẳn nhân vật (20%–60%) và dải UI 20% đáy Shorts/TikTok.
+ * - 16:9: 78%–92% chiều cao khung hình, tránh che nhân vật & thanh tiến độ YouTube.
  */
 export const RemotionCaptionOverlay: React.FC<RemotionCaptionOverlayProps> = ({
   activeLine,
@@ -27,7 +27,6 @@ export const RemotionCaptionOverlay: React.FC<RemotionCaptionOverlayProps> = ({
   stageHeight = 1920,
 }) => {
   const { fps } = useVideoConfig();
-  const isLandscape = stageWidth > stageHeight;
 
   if (!activeLine || !activeLine.text.trim()) {
     return null;
@@ -50,13 +49,14 @@ export const RemotionCaptionOverlay: React.FC<RemotionCaptionOverlayProps> = ({
   const isBoldOutline = stylePreset === 'bold-outline';
   const isMinimalBar = stylePreset === 'minimal-bar';
 
-  // Neo đáy ở 21.5% từ mép dưới (y ≈ 1507px trên khung 1920px): vừa thoáng hẳn giữa hình,
-  // vừa nằm trọn phía trên thanh tiêu đề/mô tả 20% của YouTube Shorts & TikTok.
+  const safeCaptionStyle = getRemotionCaptionBoxStyle(stageWidth, stageHeight);
+
   const wrapperStyle: React.CSSProperties = {
     position: 'absolute',
-    left: isLandscape ? '14%' : '16%',
-    right: isLandscape ? '14%' : '16%',
-    bottom: isLandscape ? '8%' : '21.5%',
+    left: safeCaptionStyle.leftPct,
+    right: safeCaptionStyle.rightPct,
+    bottom: safeCaptionStyle.bottomPct,
+    maxHeight: safeCaptionStyle.maxHeightPx,
     transform: `translateY(${translateYOffset.toFixed(2)}px) scale(${(0.96 + 0.04 * enterSpring).toFixed(4)})`,
     transformOrigin: 'center bottom',
     opacity: containerOpacity,

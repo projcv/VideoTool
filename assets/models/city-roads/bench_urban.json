@@ -1,0 +1,66 @@
+{
+  "id": "bench_urban",
+  "pack": "city-roads",
+  "model": "bench_urban.glb",
+  "relativePath": "assets/models/city-roads/bench_urban.glb",
+  "license": {
+    "pack": "Kenney City Kit (Roads) Compatible Starter",
+    "type": "CC0",
+    "url": "https://kenney.nl/assets/city-kit-roads"
+  },
+  "scale": 1,
+  "pivot": "bottom-center",
+  "category": "urban",
+  "tags": [
+    "bench",
+    "seat",
+    "park",
+    "bus_stop"
+  ],
+  "boundsM": {
+    "w": 1.8,
+    "h": 0.85,
+    "d": 0.62
+  },
+  "anchors": {
+    "sit_bench_L": {
+      "pos": [
+        -0.46,
+        0.44,
+        0.08
+      ],
+      "facing": [
+        0,
+        0,
+        1
+      ],
+      "seatHeight": 0.44
+    },
+    "sit_bench_R": {
+      "pos": [
+        0.46,
+        0.44,
+        0.08
+      ],
+      "facing": [
+        0,
+        0,
+        1
+      ],
+      "seatHeight": 0.44
+    }
+  },
+  "blocker": {
+    "type": "box",
+    "size": [
+      1.8,
+      0.85,
+      0.62
+    ]
+  },
+  "affordances": [
+    "sit",
+    "lean"
+  ],
+  "grip": null
+}
