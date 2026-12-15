@@ -1,13 +1,13 @@
 # Hướng dẫn tạo file Kịch bản JSON trọn gói — Cartoon Studio (v3.2)
 
-> **Nguồn chuẩn đồng bộ tự động:** Tệp này được sinh trực tiếp từ schema, hệ Style Pack và thư viện tài nguyên hiện hành của ứng dụng. Tương thích ngược **100%** với mọi kịch bản **v3.1** cũ; các trường **v3.2** (phong cách `style`, ghi đè `look`/`sceneType`/`weather`/`sfx` theo cảnh, kiểm chứng dữ kiện `claims[]`) đều là **tùy chọn** và có mặc định an toàn (`classic`).
+> **Nguồn chuẩn đồng bộ tự động (cập nhật 40 bối cảnh 3D + Hợp đồng Vị trí & Tương tác tất định):** Tệp này được sinh trực tiếp từ schema, hệ Style Pack, `SceneRegistry` (40 bối cảnh 3D), `PlacementContract` và thư viện tài nguyên hiện hành của ứng dụng. Tương thích ngược **100%** với mọi kịch bản **v3.1 / v3.2** cũ; toàn bộ các trường mở rộng (`style`, `look`, `sceneType`, `weather`, `sfx`, `actions[]`, `world`, `location`, `worldTransition`, `claims[]`) đều là **tùy chọn** và có mặc định an toàn.
 
 > **Chuẩn sản xuất bắt buộc (`cartoon-studio-production`):** Xem đầy đủ tại `.agents/skills/cartoon-studio-production/SKILL.md`. Mọi kịch bản mới cần tuân thủ **4 Luật Đạo diễn**:
 > 1. **Luật 1 (Hợp đồng hình ảnh theo nhịp):** Mỗi câu thoại đi kèm hình ảnh/đạo cụ/sơ đồ minh họa cụ thể trên màn hình (nhịp 2.5–6 giây/cảnh); không nhắc vật thể hoặc hành động mà không dựng.
-> 2. **Luật 2 (Thế giới sống):** Ưu tiên `sceneQuality: "enhanced"` (3D chiều sâu có người nền, chim bay, hạt khí quyển tất định) hoặc bổ sung đạo cụ/thời tiết cho cảnh ngoại cảnh; cấm sân khấu trống tĩnh.
+> 2. **Luật 2 (Thế giới sống):** Ưu tiên `sceneQuality: "enhanced"` (3D Stylized Realism sắc nét với ánh sáng vật lý, bóng tiếp xúc, mặt nước shader động) hoặc bổ sung đạo cụ/thời tiết cho cảnh ngoại cảnh; cấm sân khấu trống tĩnh.
 > 3. **Luật 3 (Chiều sâu ba lớp thật):** Tách tiền cảnh (`layer: "foreground"` / khung biên 3D), trung cảnh (nhân vật) và hậu cảnh (kiến trúc, vòm trời).
 > 4. **Luật 4 (Nhịp cắt đa góc):** Luân phiên `shotSize` (`establishing/wide/medium/close-up`), `cameraAngle` (`eye-level/low-angle/high-angle/top-down`) và `camera`; không lặp ≥ 3 cảnh tĩnh cùng bố cục.
-> 5. **Diễn xuất & Bản đồ phát âm:** Chân bám đất, không dùng `bounce/hop/spin` ở nhịp buồn/bi kịch, giữ quy tắc 180°; giữ nguyên chính tả gốc trong `lines[].text` (bản đồ phát âm TTS như `Boong → Bong` chỉ áp dụng tự động khi đọc giọng, không sửa phụ đề).
+> 5. **Diễn xuất, Tiếp đất & Hợp đồng Vị trí (`PlacementContract`):** Nhân vật theo chuẩn chiều cao thực `1.70m`, chân luôn bám trên sàn khô đi lại được (cấm đứng trên mặt nước ở `lake-shore`, `beach-coast`, `river-bank`), không dùng `wave` vô nghĩa khi đứng yên/lắng nghe, không dùng `bounce/hop/spin` ở nhịp buồn/bi kịch, giữ quy tắc 180°; giữ nguyên chính tả gốc trong `lines[].text` (bản đồ phát âm TTS như `Boong → Bong` chỉ áp dụng tự động khi đọc giọng, không sửa phụ đề).
 > 6. **Tốc độ lời thoại chuẩn (85–220 từ/phút):** Thiết kế tổng số từ theo thời lượng mục tiêu nằm trọn trong **85–220 từ/phút** (vùng vàng **120–165 từ/phút**), viết câu ngắn ~8–18 từ có dấu phẩy/chấm ngắt nghỉ để giọng đọc chậm rãi, rõ chữ.
 > 7. **Cấu trúc Mở đầu & Kết thúc bắt buộc:** Cảnh đầu tiên (`SH001`) luôn có **phần mở đầu giới thiệu** ngắn gọn, chào người xem và dẫn nhập vào chủ đề; cảnh cuối cùng kết thúc bằng câu chốt và lời kêu gọi **"đăng ký kênh để đón xem tập mới nhất"**.
 
@@ -19,10 +19,11 @@ Một file kịch bản JSON trọn gói gồm các khối cấp cao nhất sau:
 
 | Trường | Bắt buộc | Mô tả |
 | :--- | :---: | :--- |
-| `version` | Tùy chọn | `"3.2"` (hoặc `"3.1"` / bỏ trống cho kịch bản cũ — giữ nguyên 100% gói `classic`). |
+| `version` | Tùy chọn | `"3.2"` (hoặc `"3.1"` / bỏ trống cho kịch bản cũ — giữ nguyên 100% tương thích ngược). |
 | `meta` | Có | Thông tin chủ đề (`topic`), ngôn ngữ (`"vi"`), thời lượng mục tiêu (`targetDurationMs`), `seed`. |
-| `style` | Tùy chọn (v3.2) | Cấu hình phong cách cấp dự án: `primaryLook`, `allowedLooks`, `topicPack`, `storyFormula`, `camera`, `caption`, `music: { pack, volume, seed }`, `sfx`. |
-| `claims` | Tùy chọn (v3.2) | Danh sách dữ kiện/số liệu cần kiểm chứng: `[{ text, source, verified }]`. Không tự bịa nguồn; nếu chưa xác minh thì để `verified: false`. |
+| `style` | Tùy chọn | Cấu hình phong cách cấp dự án: `primaryLook`, `allowedLooks`, `topicPack`, `storyFormula`, `camera`, `caption`, `music: { pack, volume, seed }`, `sfx`, `sceneQuality` (`"enhanced"` khuyên dùng cho 3D), `autoDirect`. |
+| `world` | Tùy chọn | Liên kết các cảnh trong một thế giới thống nhất (vd `"coastal_valley_01"`) để giữ mạch không gian & chuyển cảnh giữa các vùng. |
+| `claims` | Tùy chọn | Danh sách dữ kiện/số liệu cần kiểm chứng: `[{ text, source, verified }]`. Không tự bịa nguồn; nếu chưa xác minh thì để `verified: false`. |
 | `characters` | Khuyến nghị | Khai báo dàn nhân vật cần dùng (tự tạo mới theo lứa tuổi, râu ria, quần áo, giày dép Việt Nam + tự gắn giọng TTS theo `gender`). Nếu bỏ qua, hệ thống vẫn tự sinh nhân vật mới khi gặp ID lạ trong `shots`. |
 | `backgrounds` | Tùy chọn | Danh sách bối cảnh tùy biến theo màu sắc, phong cách (`room`, `outdoor`, `studio`, `minimal`, `tech`, `nature`, `space`) và tiêu đề bảng nền (`subtitle`). |
 | `objects` | Tùy chọn | **Bộ tạo đồ vật, động vật, hành tinh, phương tiện tùy biến không giới hạn** bằng mẫu có sẵn (`animal`, `planet`, `vehicle`) hoặc lắp ghép tự do nhiều hình khối vector (`parts[]`) có chuyển động riêng cho từng bộ phận (`partMotion`)! |
@@ -44,17 +45,31 @@ Một file kịch bản JSON trọn gói gồm các khối cấp cao nhất sau:
 - **`caption`**: `"caption-bold-outline"` (Chữ vàng viền đậm), `"caption-classic-box"` (Hộp nền tối bo tròn), `"caption-minimal-bar"` (Dải chữ tối giản), `"caption-karaoke"` (Karaoke từng từ (Tiếng Việt)), `"caption-paper-tag"` (Nhãn giấy thủ công), `"caption-math-plate"` (Bảng chữ giải thích)
 - **`music.pack`**: `"music-none"` (Không dùng nhạc nền), `"music-lofi-daily"` (Nhịp đời sống nhẹ (Lo-fi)), `"music-upbeat-story"` (Năng lượng tươi sáng), `"music-warm-ambient"` (Trầm ấm phân tích), `"music-minimal-pulse"` (Nhịp tối giản công nghệ (Pulse)), `"music-dramatic-tension"` (Kịch tính & Bí ẩn)
 
-### 1.2. Loại cảnh (`shots[].sceneType`), Thời tiết (`shots[].weather`) & Hệ bối cảnh nâng cao (tùy chọn v3.2)
-- **`style.sceneQuality`**: "standard" (2D Tiêu chuẩn (tương thích dự án cũ)), "enhanced" (Không gian 3D chiều sâu (Ánh sáng & Phối cảnh thực)) (mặc định `"standard"` giữ nguyên 100% khung hình cũ; chọn `"enhanced"` để bật bối cảnh đa lớp, ánh sáng ngày/hoàng hôn/đêm, tỷ lệ mét thực và góc máy phối cảnh).
+### 1.2. Loại cảnh (`shots[].sceneType`), Thời tiết (`shots[].weather`) & Hệ bối cảnh 3D nâng cao
+- **`style.sceneQuality`**: "standard" (2D Tiêu chuẩn (tương thích dự án cũ)), "enhanced" (Không gian 3D chiều sâu (Ánh sáng & Phối cảnh thực)) (mặc định `"standard"` giữ nguyên 100% khung hình cũ; chọn `"enhanced"` để bật động cơ 3D Stylized Realism 40 bối cảnh, ánh sáng ngày/hoàng hôn/đêm, bóng tiếp xúc, mặt nước shader động và tự động tiếp đất theo `PlacementContract`).
 - **`style.autoDirect`**: `true` / `false` — tự động chọn góc máy & cỡ cảnh theo nội dung hội thoại/cảm xúc (luôn tôn trọng ghi đè thủ công từng cảnh).
 - **`sceneType`**: "story" (Kể chuyện / Hội thoại), "explainer" (Giải thích nguyên lý), "data" (Biểu đồ / Số liệu), "title" (Mở đầu / Chuyển chương), "transition" (Chuyển nhịp ngắn) (nếu bỏ trống, hệ thống tự suy luận từ `explainer` và số nhân vật).
 - **`weather`**: "none" (Không hiệu ứng thời tiết), "rain" (Mưa rơi), "snow" (Tuyết rơi nhẹ), "leaves" (Lá bay theo gió), "sunbeams" (Tia nắng ấm), "fireworks" (Pháo hoa lễ hội), "night-vignette" (Bóng đêm & ánh đèn ấm)
 - **`timeOfDay`** *(tùy chọn theo từng cảnh)*: "day" (Ban ngày (ánh sáng trong)), "sunset" (Hoàng hôn (nắng vàng ấm)), "night" (Buổi tối (đèn phố & ánh đèn ấm))
 - **`cameraAngle`** *(tùy chọn)*: "eye-level" (Ngang tầm mắt (Eye-level)), "low-angle" (Góc thấp hất lên (Low-angle)), "high-angle" (Góc cao nhìn xuống (High-angle)), "top-down" (Nhìn thẳng từ trên xuống (Top-down))
 - **`shotSize`** *(tùy chọn)*: "establishing" (Toàn cảnh rộng thiết lập (Establishing)), "wide" (Toàn cảnh (Wide)), "medium" (Trung cảnh đối thoại (Medium)), "close-up" (Cận cảnh biểu cảm (Close-up))
+- **`cameraPreset`** *(tùy chọn)*: `"wide"`, `"medium"`, `"closeup"`, `"two_shot"`, `"over_shoulder"`, `"low_angle"`, `"high_angle"`, `"dutch"`.
 - **`cameraHeightM`** *(tùy chọn, `0.3..12` mét)*: Chiều cao máy quay thực tế (mặc định ~1.55m ở góc ngang tầm mắt).
+- **`fx`** *(tùy chọn)*: `{ "dust": false, "fog": true, "sunbeams": false }` — kiểm soát bụi khí quyển (tắt mặc định trong nội cảnh), sương mù chiều sâu và tia nắng.
 - **`sfx[]`** *(tùy chọn, tối đa 8 cue/cảnh)*: `[{ "cue": "swoosh", "atMs": 0, "volume": 0.8 }]`.
 - **`showSpeechBubble`** *(tùy chọn)*: `true` / `false` để bật/tắt bong bóng thoại riêng từng cảnh.
+
+### 1.3. Chuỗi hành động tương tác tất định (`shots[].actions[]`), Thế giới liên kết & Điểm neo (`PlacementContract`)
+- **`shots[].actions[]`** *(tùy chọn, tối đa 40 hành động/cảnh)*: Mô tả nhịp tương tác tự nhiên giữa nhân vật, vật thể và điểm neo (anchor) trong bối cảnh 3D:
+  `{ "t": 0.5, "durationSec": 1.8, "actor": "minh", "do": "walk_to" | "sit_on" | "stand_up" | "pick_up" | "put_down" | "give_to" | "open" | "close" | "use" | "look_at" | "gesture" | "react", "target": "sit_sofa_L", "item": "tea_cup_ceramic", "sync": "handoff_1", "mode": "walk" | "run" | "bus" | "boat", "reaction": "nod" | "laugh" | "surprise" | "shrug" }`.
+- **`shots[].location`** *(tùy chọn)*: `{ "region": "downtown_bus_hub", "landmark": "bus-stop" }` khi kịch bản gắn với thế giới liên kết `world: "coastal_valley_01"`.
+- **`shots[].worldTransition`** *(tùy chọn)*: `{ "from": "living-room", "to": "bus-stop", "mode": "walk" | "bus" | "boat" }`.
+- **Điểm neo & vùng an toàn cho các bối cảnh 3D trọng điểm** (hệ thống tự kẹp nhân vật vào vùng khô hợp lệ và kiểm tra bằng lệnh `npm run logic:lint`):
+- Scene "living-room" (indoor): anchors=[stand_default(stand), stand_left_rug(stand), stand_right_rug(stand), sit_sofa_L(sit), sit_sofa_R(sit), use_coffee_table(use), door_entry(enter), look_at_window(look_at)]; affordances=[sit:sofa_3seat@sit_sofa_L, sit:sofa_3seat@sit_sofa_R, drink:tea_cup_ceramic@use_coffee_table, place_on:coffee_table_tray@use_coffee_table, give:tea_cup_ceramic@stand_left_rug, look_at:living_window@look_at_window]
+- Scene "lake-shore" (outdoor): anchors=[stand_shore_center(stand), stand_shore_left(stand), stand_shore_right(stand), sit_bench_lake(sit), stand_pier_head(stand), look_at_lake(look_at)]; affordances=[look_at:lake_horizon@look_at_lake, sit:shore_bench@sit_bench_lake, use:flat_pebble@stand_shore_left]
+- Scene "bus-stop" (outdoor): anchors=[stand_curb(stand), stand_shelter(stand), sit_bench_L(sit), sit_bench_R(sit), lean_pole(lean), read_timetable(read), board_bus(board), look_road(look_at)]; affordances=[read:bus_timetable_board@read_timetable, sit:bus_shelter_bench@sit_bench_L, sit:bus_shelter_bench@sit_bench_R, lean:bus_route_pole@lean_pole, board:city_bus_door@board_bus, look_at:bus_approach_lane@look_road]
+- Scene "ancient-library" (indoor): anchors=[stand_default(stand), sit_reading_L(sit), sit_reading_R(sit), look_at_globe(look_at)]; affordances=[read:open_leather_tome@sit_reading_L, look_at:antique_brass_globe@look_at_globe]
+- Scene "beach-coast" (outdoor): anchors=[stand_beach_center(stand), look_at_ocean(look_at)]; affordances=[look_at:ocean_horizon@look_at_ocean]
 
 ---
 
@@ -177,35 +192,49 @@ Mỗi nhân vật chỉ cần viết gọn các trường quan trọng ngay ở 
 
 ## 3. Bối cảnh dựng sẵn & Bối cảnh tùy biến (`backgrounds[]` / `shot.customBackground`)
 
-### 3.1. 26 bối cảnh có sẵn (`backgroundId`)
-| Mã `backgroundId` | Mô tả |
-| :--- | :--- |
-| `living-room` | Phòng khách chung cư |
-| `office` | Văn phòng làm việc |
-| `street` | Phố phường Sài Gòn |
-| `bank` | Quầy giao dịch ngân hàng |
-| `apartment` | Khu chung cư cao tầng |
-| `cafe` | Quán cà phê góc phố |
-| `bedroom` | Phòng trọ buổi tối |
-| `market` | Chợ dân sinh |
-| `studio-board` | Bảng giải thích nguyên lý |
-| `nha-cap-4` | Nhà cấp 4 mái ngói đỏ |
-| `cho-que` | Chợ quê buổi sáng |
-| `tra-da-via-he` | Quán trà đá vỉa hè |
-| `cong-truong` | Cổng trường học Việt Nam |
-| `canh-dong-lua` | Cánh đồng lúa chín |
-| `pho-co` | Phố cổ mái ngói rêu |
-| `phong-tro` | Phòng trọ sinh viên / công nhân |
-| `palace-hall` | Đại sảnh cung điện thảm đỏ |
-| `inventor-workshop` | Phòng thí nghiệm nhà phát minh |
-| `lake-shore` | Bờ hồ yên bình |
-| `beach-coast` | Bãi biển nhiệt đới |
-| `forest-camp` | Rừng thông & khu cắm trại |
-| `classroom` | Lớp học hiện đại |
-| `hospital-clinic` | Phòng khám & Y tế |
-| `science-lab` | Phòng thí nghiệm công nghệ cao |
-| `space-station` | Trạm vũ trụ ngoài không gian |
-| `ancient-library` | Thư viện cổ điển & tri thức |
+### 3.1. 40 bối cảnh 3D dựng sẵn (`backgroundId`)
+| Mã `backgroundId` | Mô tả | Nhóm |
+| :--- | :--- | :--- |
+| `living-room` | Phòng khách chung cư | Cơ bản & Việt Nam |
+| `office` | Văn phòng làm việc | Cơ bản & Việt Nam |
+| `street` | Phố phường Sài Gòn | Cơ bản & Việt Nam |
+| `bank` | Quầy giao dịch ngân hàng | Cơ bản & Việt Nam |
+| `apartment` | Khu chung cư cao tầng | Cơ bản & Việt Nam |
+| `cafe` | Quán cà phê góc phố | Cơ bản & Việt Nam |
+| `bedroom` | Phòng trọ buổi tối | Cơ bản & Việt Nam |
+| `market` | Chợ dân sinh | Cơ bản & Việt Nam |
+| `studio-board` | Bảng giải thích nguyên lý | Cơ bản & Việt Nam |
+| `nha-cap-4` | Nhà cấp 4 mái ngói đỏ | Cơ bản & Việt Nam |
+| `cho-que` | Chợ quê buổi sáng | Cơ bản & Việt Nam |
+| `tra-da-via-he` | Quán trà đá vỉa hè | Cơ bản & Việt Nam |
+| `cong-truong` | Cổng trường học Việt Nam | Cơ bản & Việt Nam |
+| `canh-dong-lua` | Cánh đồng lúa chín | Cơ bản & Việt Nam |
+| `pho-co` | Phố cổ mái ngói rêu | Cơ bản & Việt Nam |
+| `phong-tro` | Phòng trọ sinh viên / công nhân | Cơ bản & Việt Nam |
+| `palace-hall` | Đại sảnh cung điện thảm đỏ | Cơ bản & Việt Nam |
+| `inventor-workshop` | Phòng thí nghiệm nhà phát minh | Cơ bản & Việt Nam |
+| `lake-shore` | Bờ hồ yên bình | Cơ bản & Việt Nam |
+| `beach-coast` | Bãi biển nhiệt đới | Cơ bản & Việt Nam |
+| `forest-camp` | Rừng thông & khu cắm trại | Cơ bản & Việt Nam |
+| `classroom` | Lớp học hiện đại | Cơ bản & Việt Nam |
+| `hospital-clinic` | Phòng khám & Y tế | Cơ bản & Việt Nam |
+| `science-lab` | Phòng thí nghiệm công nghệ cao | Cơ bản & Việt Nam |
+| `space-station` | Trạm vũ trụ ngoài không gian | Cơ bản & Việt Nam |
+| `ancient-library` | Thư viện cổ điển & tri thức | Cơ bản & Việt Nam |
+| `home-kitchen` | Nhà bếp gia đình | Mở rộng 3D (10 thể loại) |
+| `kids-room` | Phòng trẻ em sáng tạo | Mở rộng 3D (10 thể loại) |
+| `school-library` | Thư viện trường học | Mở rộng 3D (10 thể loại) |
+| `meeting-room` | Phòng họp công ty | Mở rộng 3D (10 thể loại) |
+| `retail-shop` | Cửa hàng tiện lợi & bán lẻ | Mở rộng 3D (10 thể loại) |
+| `bus-stop` | Trạm xe buýt đô thị | Mở rộng 3D (10 thể loại) |
+| `city-park` | Công viên cây xanh | Mở rộng 3D (10 thể loại) |
+| `family-restaurant` | Nhà hàng ấm cúng | Mở rộng 3D (10 thể loại) |
+| `river-bank` | Bến sông quê yên bình | Mở rộng 3D (10 thể loại) |
+| `police-station` | Trụ sở công an & dịch vụ công | Mở rộng 3D (10 thể loại) |
+| `post-office` | Bưu điện & giao nhận | Mở rộng 3D (10 thể loại) |
+| `science-museum` | Bảo tàng khoa học & lịch sử | Mở rộng 3D (10 thể loại) |
+| `enchanted-forest` | Khu rừng thần tiên phát sáng | Mở rộng 3D (10 thể loại) |
+| `fantasy-castle` | Sảnh lâu đài cổ tích | Mở rộng 3D (10 thể loại) |
 
 ### 3.2. Tự tạo bối cảnh tùy biến bất kỳ (hỗ trợ nền Vũ trụ `space`)
 Bạn có thể khai báo trong mảng `backgrounds[]` ở đầu file (dùng lại cho nhiều cảnh) hoặc gắn trực tiếp `customBackground` trong từng cảnh:

@@ -903,8 +903,8 @@ describe('Giai đoạn 9 — Look Tầng 2–3 (painted-depth, crosshatch), 7 b�
     expect(crosshatch.manifest.license.spdx).toBe('MIT');
   });
 
-  it('đủ 18 bối cảnh dựng sẵn (9 cũ + 7 bối cảnh Việt Nam + 2 bối cảnh lịch sử/phòng chế tạo) và vẽ sạch không lỗi', () => {
-    expect(BACKGROUND_MANIFEST).toHaveLength(18);
+  it('đủ 26 bối cảnh dựng sẵn (bao gồm 7 bối cảnh Việt Nam + các bối cảnh mở rộng) và vẽ sạch không lỗi', () => {
+    expect(BACKGROUND_MANIFEST).toHaveLength(26);
     const vnIds = [
       'nha-cap-4',
       'cho-que',
@@ -1049,10 +1049,10 @@ describe('Giai đoạn 10 — QA mở rộng (Nhịp đọc WPM & Kiểm duyệt
     expect(bounds.centerX + bounds.maxBoxW / 2).toBeLessThanOrEqual(bounds.rightX);
   });
 
-  it('buildScriptPromptSpec nhúng dàn nhịp công thức kể chuyện, hướng dẫn chủ đề và đủ 18 bối cảnh', () => {
+  it('buildScriptPromptSpec nhúng dàn nhịp công thức kể chuyện, hướng dẫn chủ đề và đủ 40 bối cảnh', () => {
     const project = createStarterProject();
     const spec = buildScriptPromptSpec(project, { shotCount: 8 });
-    expect(spec).toContain('18 mã bối cảnh sẵn');
+    expect(spec).toContain('40 mã bối cảnh 3D dựng sẵn');
     expect(spec).toContain('Dàn nhịp công thức kể chuyện');
     expect(spec).toContain('Định hướng triển khai chủ đề');
     expect(spec).toContain('tra-da-via-he');

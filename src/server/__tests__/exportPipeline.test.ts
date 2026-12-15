@@ -1,7 +1,20 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return {
+    ...actual,
+    spawn: (cmd: string, args: readonly string[] = [], opts?: Record<string, unknown>) => {
+      if (process.platform === 'win32' && typeof cmd === 'string' && cmd.endsWith('.cjs')) {
+        return actual.spawn(process.execPath, [cmd, ...args], opts as never);
+      }
+      return actual.spawn(cmd, [...args], opts as never);
+    },
+  };
+});
 import { createStarterProject } from '../../shared/assets';
 import { CustomBackgroundSchema, CustomObjectSchema, ScriptSchema } from '../../shared/schemas';
 import {
@@ -252,7 +265,7 @@ describe('Export pipeline hardening & reliability', () => {
         crf: 20,
         encoder: 'libx264',
       }),
-    ).rejects.toThrow(/Không tìm thấy chương trình FFmpeg|ENOENT/i);
+    ).rejects.toThrow(/Không tìm thấy (?:chương trình FFmpeg|bộ mã hóa MP4)|ENOENT/i);
 
     expect(getActiveFfmpegSessionCountForTests()).toBe(0);
     expect(getActiveExportJobs()).toHaveLength(0);
