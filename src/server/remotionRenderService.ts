@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { getPackById } from '../packs';
 import type { CartoonVideoCompositionProps } from '../remotion/CartoonVideoComposition';
 import { CARTOON_VIDEO_COMPOSITION_ID } from '../remotion/Root';
 import { mixProjectAudioPcm48k, SHARED_AUDIO_SAMPLE_RATE, type VoiceClipInput } from '../shared/audio';
@@ -59,6 +60,7 @@ const REMOTION_WATCH_DIRS = [
   'src/character',
   'src/styles',
   'src/shared',
+  'src/packs',
   'public/fonts',
 ];
 
@@ -333,6 +335,9 @@ async function runRemotionJobInBackground(
     const caps = await detectCapabilities();
     const useSystemFfmpegAudioMux = caps.ffmpegAvailable;
 
+    const activePackId = params.project.packId ?? params.project.script.packId;
+    const activePack = activePackId ? getPackById(activePackId) : undefined;
+
     // Nếu máy thiếu FFmpeg hệ thống, trộn trước 48kHz WAV và nhúng trực tiếp qua <Audio> để Remotion tự mã hóa AAC
     let embeddedAudioUrl: string | null = null;
     if (!useSystemFfmpegAudioMux) {
@@ -363,7 +368,11 @@ async function runRemotionJobInBackground(
           ? 'none'
           : localMusicFile
             ? params.project.settings.musicId
-            : (projectStyle.music?.pack ?? params.project.settings.musicId);
+            : (projectStyle.music?.pack ??
+              (params.project.settings.musicId && params.project.settings.musicId !== 'auto'
+                ? params.project.settings.musicId
+                : activePack?.audio.bgmMood) ??
+              params.project.settings.musicId);
       const mixed = mixProjectAudioPcm48k({
         script: params.project.script,
         timeline: params.timeline,
@@ -371,10 +380,12 @@ async function runRemotionJobInBackground(
         musicPackId,
         musicVolume: params.project.settings.musicVolume,
         musicSeed: projectStyle.music?.seed ?? params.project.script.meta.seed,
-        sfxEnabled: Boolean(projectStyle.sfx),
+        sfxEnabled: Boolean(projectStyle.sfx || activePack?.audio.sfxPackId),
         resolvedShots: resolvedStyles.shots,
         sampleRate: SHARED_AUDIO_SAMPLE_RATE,
         customMusicWavBytes,
+        trimSilenceMs: activePack?.audio.trimSilenceMs,
+        sfxPackId: activePack?.audio.sfxPackId,
       });
       if (mixed.hasVoice || mixed.hasMusic || mixed.sfxEvents.length > 0) {
         writeFileAtomic(tempEmbeddedWavPath, Buffer.from(mixed.wavBytes));
@@ -383,14 +394,19 @@ async function runRemotionJobInBackground(
     }
 
     const scriptForRender = absolutizeExternalBgPaths(params.project.script, params.serverBaseUrl);
+    const effectiveSceneQuality = activePack
+      ? activePack.engine.stageMode === 'three-25d'
+        ? 'enhanced'
+        : 'standard'
+      : (params.project.style?.sceneQuality ?? 'standard');
     const inputProps: CartoonVideoCompositionProps = {
       script: scriptForRender,
       characters: params.project.characters,
       timeline: params.timeline,
       style: params.project.style ?? DEFAULT_PROJECT_STYLE,
-      sceneQuality: params.project.style?.sceneQuality ?? 'standard',
+      sceneQuality: effectiveSceneQuality,
       captionsEnabled: params.project.settings.captionsEnabled,
-      captionStyle: params.project.settings.captionStyle,
+      captionStyle: activePack?.captions.presetId ?? params.project.settings.captionStyle,
       showSafeArea: false,
       showShotCodeHud: Boolean(params.project.settings.exportShowShotCodeHud),
       quickLookOverride: null,

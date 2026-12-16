@@ -64,3 +64,52 @@ export function transitionPropState(
       };
   }
 }
+
+export type PropVisualLightState = 'idle' | 'active' | 'on' | 'off' | 'powered' | 'open' | 'closed' | PropRuntimeState['state'];
+
+const EMITTING_STATES = new Set<string>(['active', 'on', 'powered']);
+
+/**
+ * Returns true when a prop's logical state or explicit glow flag should emit light
+ * into the surrounding 3D diorama scene (e.g. lamp switched on, screen powered, plasma active).
+ */
+export function isPropEmittingLight(
+  state?: PropVisualLightState,
+  explicitGlow?: boolean,
+): boolean {
+  if (state === 'off' || state === 'closed') return false;
+  if (state && EMITTING_STATES.has(state)) return true;
+  return Boolean(explicitGlow);
+}
+
+/**
+ * Compute deterministic dynamic PointLight intensity & selective bloom boost
+ * coupled to active/powered prop states when `pack.engine.dynamicPropLight` is enabled.
+ */
+export function computeDynamicPropLightIntensity(params: {
+  state?: PropVisualLightState;
+  explicitGlow?: boolean;
+  dynamicPropLightEnabled: boolean;
+  timeSec?: number;
+}): { emitting: boolean; lightIntensity: number; bloomBoost: number } {
+  const emitting = isPropEmittingLight(params.state, params.explicitGlow);
+  if (!emitting) {
+    return { emitting: false, lightIntensity: 0, bloomBoost: 0 };
+  }
+  const t = params.timeSec ?? 0;
+  const breathe = 0.94 + 0.08 * Math.sin(t * 4.5);
+  const stateBoost = params.state === 'powered' ? 1.45 : params.state === 'active' || params.state === 'on' ? 1.3 : 1.15;
+  if (!params.dynamicPropLightEnabled) {
+    return {
+      emitting: true,
+      lightIntensity: Number((0.95 * breathe).toFixed(3)),
+      bloomBoost: 0,
+    };
+  }
+  return {
+    emitting: true,
+    lightIntensity: Number((stateBoost * breathe).toFixed(3)),
+    bloomBoost: params.state === 'powered' ? 0.24 : 0.16,
+  };
+}
+

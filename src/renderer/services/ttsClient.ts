@@ -1,3 +1,4 @@
+import { getPackById, type PackAudioPreset } from '../../packs';
 import { hashStringToSeed } from '../../shared/prng';
 import type { AudioLineMeta, Character, Gender, Project } from '../../shared/schemas';
 import { makeLineKey } from '../../shared/timeline';
@@ -132,13 +133,14 @@ export function pickPrioritizedVoice(params: {
   return candidates[0]!.id;
 }
 
-/** Tự động chọn giọng cục bộ chuẩn giới tính (Nam/Nữ) của nhân vật */
+/** Tự động chọn giọng cục bộ chuẩn giới tính (Nam/Nữ) của nhân vật, có ưu tiên pack.audio.defaultVoiceId */
 export function resolveVoiceForCharacter(params: {
   character?: Character;
   settings: Project['settings'];
   localVoices?: readonly TtsVoiceOption[];
+  packAudio?: Pick<PackAudioPreset, 'defaultVoiceId'>;
 }): { localVoice: string } {
-  const { character, settings, localVoices = [] } = params;
+  const { character, settings, localVoices = [], packAudio } = params;
   const gender: Gender = character?.gender ?? 'male';
   const explicitVoice = character?.voiceId && character.voiceId !== 'default' && character.voiceId !== 'auto'
     ? character.voiceId
@@ -149,8 +151,17 @@ export function resolveVoiceForCharacter(params: {
     localVoice = explicitVoice;
   } else {
     const genderDefault = gender === 'female' ? settings.ttsFemaleVoice : settings.ttsMaleVoice;
+    const packVoice =
+      packAudio?.defaultVoiceId && packAudio.defaultVoiceId !== 'auto' && packAudio.defaultVoiceId !== 'default'
+        ? packAudio.defaultVoiceId
+        : null;
+    const packVoiceAvailable =
+      packVoice && (localVoices.length === 0 || localVoices.some((v) => v.id === packVoice));
+
     if (genderDefault && genderDefault !== 'auto' && genderDefault !== 'default') {
       localVoice = genderDefault;
+    } else if (packVoice && packVoiceAvailable) {
+      localVoice = packVoice;
     } else if (localVoices.length > 0) {
       const seedKey = character ? `${character.id}:${character.seed}` : undefined;
       const picked = pickPrioritizedVoice({ gender, localVoices, seedKey });
@@ -461,11 +472,14 @@ export async function synthesizeSingleLine(params: {
     throw new Error('Chưa cấu hình địa chỉ máy chủ giọng đọc cục bộ.');
   }
 
+  const activePackId = project.packId ?? project.script.packId;
+  const activePack = activePackId ? getPackById(activePackId) : undefined;
   const speakerChar = speakerId ? project.characters.find((c) => c.id === speakerId) : undefined;
   const resolved = resolveVoiceForCharacter({
     character: speakerChar,
     settings,
     localVoices,
+    packAudio: activePack?.audio,
   });
   const voice = params.voiceOverride && params.voiceOverride !== 'auto' ? params.voiceOverride : resolved.localVoice;
   const speed = settings.ttsSpeed || 1.0;

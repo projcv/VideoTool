@@ -23,6 +23,8 @@ import {
   type BuiltThreeCharacter,
 } from '../characters/CharacterFactory';
 import type { CharacterSpec, ProceduralClipId } from '../characters/CharacterSpec';
+import type { PackLightingPreset } from '../packs/types';
+import { resolvePackLightingPreset } from '../scene3d/core/LightingPresets';
 
 export interface ThreeInWorldActorSpec {
   id: string;
@@ -41,6 +43,8 @@ export interface ThreePropGlowLight {
   colorHex: string;
   /** Cường độ tương đối 0.5..2 */
   intensity?: number;
+  /** Mức cộng thêm cho selective bloom khi đèn/đạo cụ bật sáng */
+  bloomBoost?: number;
 }
 
 export interface ThreeStageRenderParams {
@@ -49,7 +53,7 @@ export interface ThreeStageRenderParams {
   timeOfDay: TimeOfDay;
   cameraAngle: CameraAngle;
   shotSize: ShotSize;
-  /** Extended 3D framing preset (wide, medium, closeup, over_shoulder, two_shot, top_down) */
+  /** Extended 3D framing preset (wide, medium, closeup, over_shoulder, two_shot, top_down, desk_medium, reaction_closeup, cutaway_overview) */
   cameraPreset?: CameraPreset;
   cameraMove: CameraMove;
   shotProgress: number;
@@ -63,6 +67,10 @@ export interface ThreeStageRenderParams {
   includeForegroundDesk: boolean;
   /** Opt-in atmospheric dust motes (default false — clean indoor air unless fx.dust: true) */
   enableDust?: boolean;
+  /** Pack-level lighting preset override (indoor_warm, candlelight, studio, neon, day, dusk, night) */
+  lightingPreset?: PackLightingPreset;
+  /** Couple active/powered props to dynamic PointLight intensity + selective bloom boost */
+  dynamicPropLight?: boolean;
   /** Nguồn sáng điểm động từ các đạo cụ phát sáng (bình Leyden, tia lửa điện, pin Volta...) */
   glowLights?: readonly ThreePropGlowLight[];
   /** Optional 3D characters rendered directly inside the Three.js scene with true depth testing and shadows */
@@ -168,6 +176,39 @@ export const CAMERA_FRAMING_PRESETS: Record<CameraPreset, CameraPresetConfig> = 
     fovPortrait: 48,
     fovLandscape: 44,
     yawOffsetRad: 0,
+  },
+  desk_medium: {
+    id: 'desk_medium',
+    baseZIndoor: 3.95,
+    baseZOutdoor: 4.45,
+    cameraHeightM: 1.52,
+    targetHeightM: 1.24,
+    targetZ: -1.1,
+    fovPortrait: 43,
+    fovLandscape: 38,
+    yawOffsetRad: 0.08,
+  },
+  reaction_closeup: {
+    id: 'reaction_closeup',
+    baseZIndoor: 3.15,
+    baseZOutdoor: 3.45,
+    cameraHeightM: 1.58,
+    targetHeightM: 1.48,
+    targetZ: -0.55,
+    fovPortrait: 36,
+    fovLandscape: 32,
+    yawOffsetRad: 0.04,
+  },
+  cutaway_overview: {
+    id: 'cutaway_overview',
+    baseZIndoor: 5.45,
+    baseZOutdoor: 6.35,
+    cameraHeightM: 2.35,
+    targetHeightM: 1.15,
+    targetZ: -1.3,
+    fovPortrait: 49,
+    fovLandscape: 43,
+    yawOffsetRad: 0.18,
   },
 };
 
@@ -748,18 +789,34 @@ export class ThreeStageRenderer {
         isIndoor: built.isIndoor,
         customStyle: params.customBackground?.style,
       });
+      const packLightCfg = params.lightingPreset
+        ? resolvePackLightingPreset(params.lightingPreset, params.timeOfDay, built.isIndoor)
+        : null;
 
       // Switch procedural PMREM IBL map when mood/time preset changes (cached, zero network)
-      if (this.iblCache && this.activeEnvPreset !== lookProfile.envPreset) {
-        const envTex = this.iblCache.getEnvironmentTexture(this.renderer, lookProfile.envPreset);
+      const desiredEnvPreset: EnvPresetId =
+        params.lightingPreset === 'candlelight'
+          ? 'candlelight'
+          : params.lightingPreset === 'neon'
+            ? 'neon'
+            : params.lightingPreset === 'night'
+              ? 'night'
+              : params.lightingPreset === 'dusk'
+                ? 'dusk'
+                : params.lightingPreset === 'indoor_warm'
+                  ? 'indoor_warm'
+                  : lookProfile.envPreset;
+      if (this.iblCache && this.activeEnvPreset !== desiredEnvPreset) {
+        const envTex = this.iblCache.getEnvironmentTexture(this.renderer, desiredEnvPreset);
         this.bgScene.environment = envTex;
         this.fgScene.environment = envTex;
-        this.activeEnvPreset = lookProfile.envPreset;
+        this.activeEnvPreset = desiredEnvPreset;
       }
 
       this.bgScene.environmentIntensity = isSpaceBg ? 0.1 : lookProfile.lighting.envIntensity;
       this.fgScene.environmentIntensity = isSpaceBg ? 0.14 : Math.min(0.45, lookProfile.lighting.envIntensity + 0.08);
-      this.renderer.toneMappingExposure = isSpaceBg ? 1.0 : lookProfile.lighting.exposure;
+      const baseExposure = packLightCfg ? packLightCfg.exposure : lookProfile.lighting.exposure;
+      this.renderer.toneMappingExposure = isSpaceBg ? 1.0 : baseExposure;
 
       // Cập nhật animation tất định (kim đồng hồ, ánh nến, cánh đồng, mây...)
       const timeSec = params.timeMs / 1000;
@@ -778,11 +835,21 @@ export class ThreeStageRenderer {
       const frameIndex = Math.round(params.timeMs * 0.03);
       const frameSeed = deterministicFrameNoiseSeed(params.seed, frameIndex);
       const effectivePreset = resolveEffectiveCameraPreset(params.cameraPreset, params.shotSize, params.cameraAngle);
-      const isCloseup = effectivePreset === 'closeup' || params.shotSize === 'close-up';
+      const isCloseup =
+        effectivePreset === 'closeup' ||
+        effectivePreset === 'reaction_closeup' ||
+        params.shotSize === 'close-up';
+      const dynamicBloomBoost =
+        params.dynamicPropLight && params.glowLights && params.glowLights.length > 0
+          ? Math.min(
+              0.38,
+              params.glowLights.reduce((acc, g) => acc + (g.bloomBoost ?? 0.14), 0),
+            )
+          : 0;
 
       const usedPost =
         !this.isSoftwareGl && this.postPipeline
-          ? this.postPipeline.render(lookProfile, frameSeed, isCloseup)
+          ? this.postPipeline.render(lookProfile, frameSeed, isCloseup, dynamicBloomBoost)
           : false;
       if (!usedPost) {
         this.renderer.render(this.bgScene, this.camera);

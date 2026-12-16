@@ -1,5 +1,4 @@
 import {
-  AlertCircle,
   BookOpen,
   Check,
   Clapperboard,
@@ -156,7 +155,6 @@ export function AppShell({
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary-soft border border-primary/25 text-xs font-semibold text-text min-w-0 max-w-[260px] sm:max-w-none"
               title={`Gói đang dùng: ${activePack.meta.name} (${aspectRatio})`}
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" aria-hidden="true" />
               <span className="truncate">{activePack.meta.shortName}</span>
               <span className="text-text-subtle font-normal" aria-hidden="true">
                 ·
@@ -386,16 +384,6 @@ export function AppShell({
               {activePack.meta.resolution.width}×{activePack.meta.resolution.height} · {activePack.meta.fps}fps ·{' '}
               {activePack.audio.targetLufs} LUFS
             </div>
-            {!ttsReady && (
-              <button
-                type="button"
-                onClick={onRefreshSystem}
-                className="mt-1 inline-flex items-center gap-1 text-[11px] text-warning hover:underline"
-              >
-                <AlertCircle className="w-3 h-3 shrink-0" />
-                <span>Giọng đọc cục bộ chưa bật</span>
-              </button>
-            )}
           </div>
         </aside>
 

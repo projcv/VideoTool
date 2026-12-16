@@ -114,10 +114,10 @@ const BUILTIN_CHARACTER_PRESETS: readonly CharacterPreset[] = [
     gender: 'male',
     ageGroup: 'adult',
     parts: {
-      hairStyle: 'side-part',
+      hairStyle: 'short-neat',
       facialHair: 'none',
       accessory: 'glasses',
-      topStyle: 'shirt',
+      topStyle: 'dress-shirt',
       bottomStyle: 'long-pants',
       footwearStyle: 'leather-shoes',
     },
@@ -132,10 +132,10 @@ const BUILTIN_CHARACTER_PRESETS: readonly CharacterPreset[] = [
     gender: 'female',
     ageGroup: 'young',
     parts: {
-      hairStyle: 'long',
+      hairStyle: 'long-straight',
       facialHair: 'none',
       accessory: 'none',
-      topStyle: 'hoodie',
+      topStyle: 'jacket',
       bottomStyle: 'skirt',
       footwearStyle: 'sneakers',
     },
@@ -162,16 +162,16 @@ const BUILTIN_CHARACTER_PRESETS: readonly CharacterPreset[] = [
   {
     id: 'preset-chuyen-gia-trung-nien',
     shortLabel: 'Chuyên gia Trung niên',
-    tagline: 'Áo vest chỉn chu, giọng đĩnh đạc đáng tin cậy',
+    tagline: 'Áo sơ mi chỉn chu, giọng đĩnh đạc đáng tin cậy',
     rigStyle: 'classic',
     stickerOutline: false,
     gender: 'male',
-    ageGroup: 'middle',
+    ageGroup: 'middle-aged',
     parts: {
-      hairStyle: 'short',
+      hairStyle: 'short-neat',
       facialHair: 'mustache',
       accessory: 'glasses',
-      topStyle: 'suit',
+      topStyle: 'dress-shirt',
       bottomStyle: 'long-pants',
       footwearStyle: 'leather-shoes',
     },
@@ -413,16 +413,17 @@ export function CharactersView({
     let rafId = 0;
     const started = performance.now();
     const tick = (now: number) => {
-      const elapsedSec = (now - started) / 1000;
-      const talking = previewPose === 'talk' || previewPose === 'point' || previewPose === 'celebrate';
+      const elapsedMs = now - started;
+      const elapsedSec = elapsedMs / 1000;
+      const talking = previewPose === 'talk' || previewPose === 'point' || previewPose === 'cheer';
       const mouth = talking ? (Math.sin(elapsedSec * 9) > 0.2 ? 'medium' : 'small') : 'closed';
-      updateCharacterView(view, previewCharacter, {
+      updateCharacterView(view, {
         pose: previewPose,
         emotion: previewEmotion,
         mouthShape: mouth,
+        timeMs: elapsedMs,
+        isSpeaking: talking,
         facing: 'right',
-        timeSec: elapsedSec,
-        blinkClosed: Math.floor(elapsedSec * 2) % 9 === 0,
       });
       rafId = requestAnimationFrame(tick);
     };
@@ -458,15 +459,16 @@ export function CharactersView({
   const openCreateDrawer = () => {
     const preferredRig = activePack?.character.rigStyle ?? 'classic';
     const voiceId = pickPrioritizedVoice({ gender: 'male', localVoices }) ?? 'auto';
-    const generated = generateCharacter(Math.floor(1000 + Math.random() * 8999));
-    const fresh: Character = {
-      ...generated,
-      id: makeUniqueAssetId('nhan-vat', existingIds),
-      name: 'Nhân vật mới',
-      rigStyle: preferredRig,
-      stickerOutline: Boolean(activePack && activePack.character.stickerOutlinePx > 0),
-      voiceId,
-    };
+    const fresh = generateCharacter(
+      {
+        id: makeUniqueAssetId('nhan-vat', existingIds),
+        name: 'Nhân vật mới',
+        rigStyle: preferredRig,
+        stickerOutline: Boolean(activePack && activePack.character.stickerOutlinePx > 0),
+        voiceId,
+      },
+      Math.floor(1000 + Math.random() * 8999),
+    );
     setDraft(fresh);
     setPreviewSticker(Boolean(fresh.stickerOutline));
     setDrawerMode('create');
@@ -841,13 +843,17 @@ export function CharactersView({
                   size="sm"
                   leftIcon={<Dices className="w-3.5 h-3.5" />}
                   onClick={() => {
-                    const rand = generateCharacter(Math.floor(1000 + Math.random() * 8999));
-                    setDraft({
-                      ...rand,
-                      id: draft.id,
-                      name: draft.name,
-                      voiceId: draft.voiceId,
-                    });
+                    const rand = generateCharacter(
+                      {
+                        id: draft.id,
+                        name: draft.name,
+                        voiceId: draft.voiceId,
+                        rigStyle: draft.rigStyle,
+                        stickerOutline: draft.stickerOutline,
+                      },
+                      Math.floor(1000 + Math.random() * 8999),
+                    );
+                    setDraft(rand);
                   }}
                 >
                   Ngẫu nhiên

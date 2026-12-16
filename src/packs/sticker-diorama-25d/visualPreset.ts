@@ -32,6 +32,6 @@ export const STICKER_DIORAMA_25D_CHARACTER: PackCharacterPreset = {
     'cheer',
   ],
   allowedExpressions: ['neutral', 'happy', 'surprised', 'worried', 'angry', 'thinking', 'sad'],
-  screenHeightRatio: [0.34, 0.54],
+  screenHeightRatio: [0.40, 0.55],
   allowNoCharacter: true,
 };

@@ -1155,3 +1155,72 @@ export function buildScenePromptContextSummary(sceneId: string): string {
   const affordanceNames = c.affordances.map((af) => `${af.action}:${af.propId}@${af.anchorId}`).join(', ');
   return `Scene "${c.sceneId}" (${c.isIndoor ? 'indoor' : 'outdoor'}): anchors=[${anchorNames}]; affordances=[${affordanceNames}]`;
 }
+
+/**
+ * Enforce a ProductionPack's character screen-height ratio (e.g., 40%–55% in 9:16 portrait)
+ * so characters never shrink into distant ants or blow up past the top safe edge.
+ */
+export function enforceCharacterScreenHeightRatio(params: {
+  rawScale: number;
+  baseRigHeightPx: number;
+  stageHeight: number;
+  screenHeightRatio: readonly [number, number];
+  isLandscape?: boolean;
+}): { clampedScale: number; renderedHeightPx: number; screenRatio: number; wasClamped: boolean } {
+  const safeBase = Math.max(200, params.baseRigHeightPx);
+  const safeStageH = Math.max(360, params.stageHeight);
+  const minRatio = params.isLandscape ? Math.max(0.32, params.screenHeightRatio[0] * 0.85) : params.screenHeightRatio[0];
+  const maxRatio = params.isLandscape ? Math.min(0.68, params.screenHeightRatio[1] * 1.08) : params.screenHeightRatio[1];
+
+  const minScale = (safeStageH * minRatio) / safeBase;
+  const maxScale = (safeStageH * maxRatio) / safeBase;
+  const clampedScale = Math.max(minScale, Math.min(maxScale, params.rawScale));
+  const renderedHeightPx = safeBase * clampedScale;
+  return {
+    clampedScale: Number(clampedScale.toFixed(4)),
+    renderedHeightPx: Math.round(renderedHeightPx),
+    screenRatio: Number((renderedHeightPx / safeStageH).toFixed(4)),
+    wasClamped: Math.abs(clampedScale - params.rawScale) > 0.002,
+  };
+}
+
+/**
+ * Keep foreground desk/tabletop props strictly below the active character's torso/face sightline
+ * so foreground elements frame the shot without blocking facial expressions.
+ */
+export function clampForegroundPropBelowSightline(params: {
+  propY: number;
+  propHeightPx: number;
+  characters: ReadonlyArray<{ yFeet: number; heightPx: number }>;
+  stageHeight: number;
+}): { safeY: number; wasAdjusted: boolean; minSafePropTopY: number } {
+  if (params.characters.length === 0) {
+    return { safeY: params.propY, wasAdjusted: false, minSafePropTopY: 0 };
+  }
+  // Torso/chest sightline sits around 46% up from feet; keep foreground prop tops strictly below it
+  let lowestAllowedTopY = 0;
+  for (const ch of params.characters) {
+    const chestSightlineY = ch.yFeet - ch.heightPx * 0.44;
+    if (chestSightlineY > lowestAllowedTopY) {
+      lowestAllowedTopY = chestSightlineY;
+    }
+  }
+  const propTopY = params.propY - params.propHeightPx * 0.5;
+  if (propTopY < lowestAllowedTopY) {
+    const minCenterY = Math.min(
+      Math.round(params.stageHeight * 0.86),
+      Math.round(lowestAllowedTopY + params.propHeightPx * 0.5 + 12),
+    );
+    return {
+      safeY: Math.max(params.propY, minCenterY),
+      wasAdjusted: minCenterY > params.propY,
+      minSafePropTopY: Math.round(lowestAllowedTopY),
+    };
+  }
+  return {
+    safeY: params.propY,
+    wasAdjusted: false,
+    minSafePropTopY: Math.round(lowestAllowedTopY),
+  };
+}
+

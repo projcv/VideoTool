@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import type { Texture } from 'pixi.js';
 import { AbsoluteFill, Audio, continueRender, delayRender, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { resolveAutoDirectForScript } from '../scene/autoDirect';
-import { SAFE_BOTTOM, SAFE_TOP, STAGE_H, STAGE_W } from '../scene/composer';
+import { getSafeZoneLayout } from '../layout/safeZones';
+import { getPackById } from '../packs';
+import { STAGE_H, STAGE_W } from '../scene/composer';
 import {
   DEFAULT_PROJECT_STYLE,
   type CaptionStyle,
@@ -71,11 +73,22 @@ export const CartoonVideoComposition: React.FC<CartoonVideoCompositionProps> = (
 }) => {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
+  const activePack = useMemo(
+    () => (script.packId ? getPackById(script.packId) : undefined),
+    [script.packId],
+  );
   const isLandscape = stageRenderWidth > stageRenderHeight || width > height;
   const stageW = isLandscape ? STAGE_H : STAGE_W;
   const stageH = isLandscape ? STAGE_W : STAGE_H;
-  const safeTop = isLandscape ? Math.round(stageH * 0.08) : SAFE_TOP;
-  const safeBottom = isLandscape ? Math.round(stageH * 0.88) : SAFE_BOTTOM;
+  const safeLayout = useMemo(
+    () =>
+      getSafeZoneLayout(stageW, stageH, {
+        safeZoneBottomPct: activePack?.captions.safeZoneBottomPct,
+      }),
+    [stageW, stageH, activePack?.captions.safeZoneBottomPct],
+  );
+  const safeTop = safeLayout.safeTop;
+  const safeBottom = safeLayout.safeBottom;
 
   const [loadedExtTextures, setLoadedExtTextures] = useState<Map<string, Texture> | null>(null);
   const hasExternalBgs = useMemo(
@@ -148,7 +161,12 @@ export const CartoonVideoComposition: React.FC<CartoonVideoCompositionProps> = (
   const effectiveExternalBgTextures = preloadedExternalBgTextures ?? loadedExtTextures ?? undefined;
 
   const normalizedStyle = style ?? DEFAULT_PROJECT_STYLE;
-  const effectiveSceneQuality: SceneQuality = sceneQuality ?? normalizedStyle.sceneQuality ?? 'standard';
+  const effectiveSceneQuality: SceneQuality =
+    activePack?.engine.stageMode === 'three-25d'
+      ? 'enhanced'
+      : activePack?.engine.stageMode === 'pixi-2d' || activePack?.engine.stageMode === 'remotion-diagram'
+        ? 'standard'
+        : (sceneQuality ?? normalizedStyle.sceneQuality ?? 'standard');
 
   const resolvedStyles = useMemo(
     () => resolveProjectStyles(script, normalizedStyle),
@@ -208,8 +226,9 @@ export const CartoonVideoComposition: React.FC<CartoonVideoCompositionProps> = (
           timeline={timeline}
           script={script}
           characters={characters}
+          activePack={activePack}
           sceneQuality={effectiveSceneQuality}
-          captionStyle={captionStyle}
+          captionStyle={activePack?.captions.presetId ?? captionStyle}
           showSafeArea={showSafeArea}
           showShotCodeHud={showShotCodeHud}
           resolvedShotStylesById={resolvedShotStylesById}
@@ -234,6 +253,56 @@ export const CartoonVideoComposition: React.FC<CartoonVideoCompositionProps> = (
           pointerEvents: 'none',
         }}
       >
+        {/* Lớp thanh tiến độ & nhãn bước tối giản cho pack stageMode='remotion-diagram' */}
+        {activePack?.engine.stageMode === 'remotion-diagram' && state && (
+          <div
+            style={{
+              position: 'absolute',
+              left: 64,
+              right: 64,
+              top: safeTop + 12,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 16,
+              zIndex: 22,
+            }}
+          >
+            <div
+              style={{
+                padding: '6px 14px',
+                borderRadius: 8,
+                backgroundColor: 'rgba(14, 22, 38, 0.86)',
+                border: '2px solid rgba(41, 171, 202, 0.72)',
+                fontFamily: "'JetBrains Mono', monospace",
+                fontSize: 20,
+                fontWeight: 700,
+                color: '#7dd3fc',
+                letterSpacing: '0.04em',
+              }}
+            >
+              {String(state.timelineShot.index + 1).padStart(2, '0')} / {String(timeline.shots.length).padStart(2, '0')}
+            </div>
+            <div
+              style={{
+                flex: 1,
+                height: 6,
+                borderRadius: 999,
+                backgroundColor: 'rgba(51, 65, 85, 0.7)',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  width: `${Math.round(((state.timelineShot.index + state.shotProgress) / Math.max(1, timeline.shots.length)) * 100)}%`,
+                  height: '100%',
+                  backgroundColor: '#29abca',
+                }}
+              />
+            </div>
+          </div>
+        )}
+
         {/* Lớp thẻ giải thích nguyên lý dựng bằng React/SVG + Remotion spring */}
         {state?.shot.explainer && (
           <RemotionExplainerOverlay
@@ -251,7 +320,8 @@ export const CartoonVideoComposition: React.FC<CartoonVideoCompositionProps> = (
           <RemotionCaptionOverlay
             activeLine={state.activeLine}
             timeMs={timeMs}
-            stylePreset={captionStyle}
+            stylePreset={activePack?.captions.presetId ?? captionStyle}
+            packCaption={activePack?.captions}
             hasExplainer={Boolean(state.shot.explainer)}
             stageWidth={stageW}
             stageHeight={stageH}

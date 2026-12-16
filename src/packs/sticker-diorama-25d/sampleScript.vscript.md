@@ -1,33 +1,46 @@
 ---
 pack: sticker-diorama-25d
-title: Tia lửa nhỏ tạo nên dòng điện hiện đại
+title: Một công tắc nhỏ làm thay đổi cả góc nhìn
 ratio: 9:16
 cast:
   - minh: Anh Minh (male)
 ---
 
-## SH001 | scene: inventor-workshop | cam: push-in | light: candlelight | duration: 4.0s
-- minh [center]: pose=point, mood=surprised
-- prop: leyden-jar [right] state=glow
-- sfx: pop
+## SH001 | scene: inventor-workshop | cam: desk_medium | light: night | size: medium | duration: 3.2s
+- minh [center]: pose=think, mood=worried
+- prop: lightbulb [right] state=off
+- sfx: click
 - transition: cut
-> Chào các bạn! Hôm nay chúng ta cùng khám phá làm sao một chiếc bình thủy tinh lại mở ra kỷ nguyên điện năng nhé!
+> Chào các bạn! Vì sao có những vấn đề nhìn mãi trong bóng tối vẫn không ra?
 
-## SH002 | scene: inventor-workshop | cam: zoom-in | light: candlelight | duration: 3.8s
-- minh [left]: pose=talk, mood=thinking
-- prop: coil-generator [right] state=spin
-- transition: whip-pan
-> Chỉ cần đưa nam châm đi qua cuộn dây đồng, dòng điện lập tức xuất hiện mà không cần ngọn lửa nào cả.
-
-## SH003 | scene: studio-board | cam: static | light: studio | duration: 3.8s
-- prop: clear
-- prop: lightbulb [center] state=glow
-- sfx: ding
+## SH002 | cam: reaction_closeup | light: candlelight | size: close-up | duration: 2.8s
+- minh [center]: pose=point, mood=surprised
+- prop: lightbulb [right] state=powered
+- fx: spark-burst
+- sfx: spark
 - transition: color-flash
-> Từ nguyên lý nhỏ bé đó, máy phát điện đã thắp sáng hàng triệu ngôi nhà mỗi đêm.
+> Chỉ cần bật đúng một nguồn sáng nhỏ, mọi chi tiết ẩn lập tức hiện rõ!
 
-## SH004 | scene: inventor-workshop | cam: pull-out | light: day | duration: 3.6s
+## SH003 | cam: cutaway_overview | light: indoor_warm | size: wide | duration: 3.2s
+- minh [left]: pose=talk, mood=thinking
+- prop: laptop [right] state=active
+- fx: pulse-rings
+- sfx: pop
+- transition: whip-pan
+> Đổi góc nhìn từ cận cảnh sang toàn cảnh giúp ta thấy trọn vẹn nguyên nhân gốc rễ.
+
+## SH004 | scene: studio-board | cam: desk_medium | light: studio | size: medium | duration: 3.0s
+- prop: clear
+- prop: chart-up [right] state=glow
+- fx: exclamation
+- sfx: ding
+- transition: slide
+> Khi mọi mảnh ghép khớp lại, giải pháp rõ ràng hơn gấp nhiều lần!
+
+## SH005 | scene: inventor-workshop | cam: reaction_closeup | light: day | size: close-up | duration: 3.2s
 - minh [center]: pose=cheer, mood=happy
+- prop: clear
 - prop: lightbulb [right] state=glow
+- sfx: chime
 - transition: fade
-> Kiến thức khoa học thật gần gũi phải không? Hãy bấm đăng ký kênh để đón xem tập mới nhất nhé!
+> Góc nhìn mới luôn bắt đầu từ một câu hỏi đúng. Đăng ký kênh để đón xem tập tiếp theo nhé!

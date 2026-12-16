@@ -1,3 +1,4 @@
+import { getPackById, type ProductionPack } from '../packs';
 import type { Character, Script, Shot } from '../shared/schemas';
 import {
   computeHorizonY,
@@ -32,7 +33,9 @@ export type SceneLogicWarningCode =
   | 'PROP_FORBIDDEN_FOR_SCENE'
   | 'CHAR_FACE_IN_UNSAFE_AREA'
   | 'WEATHER_LIGHTING_CONFLICT'
-  | 'ABRUPT_LOCATION_CUT';
+  | 'ABRUPT_LOCATION_CUT'
+  | 'PACK_FRAMING_RATIO_OUT_OF_RANGE'
+  | 'PROP_OCCLUDING_FACE';
 
 export interface SceneLogicWarning {
   code: SceneLogicWarningCode;
@@ -48,6 +51,8 @@ export interface SceneValidationOptions {
   enhanced?: boolean;
   /** Ngưỡng lệch kích thước tối đa cho đạo cụ world (mặc định 0.30 = ±30%) */
   maxScaleDeviationRatio?: number;
+  /** Gói sản xuất hiện hành để kiểm tra tỷ lệ khung hình & chống che khuất */
+  activePack?: ProductionPack;
 }
 
 const SLOT_X_FALLBACK: Record<'left' | 'center' | 'right', number> = {
@@ -72,7 +77,10 @@ export function validateSceneLogic(
   options: SceneValidationOptions = {},
 ): SceneLogicWarning[] {
   const warnings: SceneLogicWarning[] = [];
-  const enhanced = options.enhanced ?? script.style?.sceneQuality === 'enhanced';
+  const activePack = options.activePack ?? (script.packId ? getPackById(script.packId) : undefined);
+  const enhanced =
+    options.enhanced ??
+    (activePack ? activePack.engine.stageMode === 'three-25d' : script.style?.sceneQuality === 'enhanced');
   const maxDev = options.maxScaleDeviationRatio ?? 0.3;
   const charMap = new Map(characters.map((c) => [c.id, c]));
 
@@ -254,6 +262,22 @@ export function validateSceneLogic(
         });
       }
 
+      if (activePack) {
+        const [minRatio, maxRatio] = activePack.character.screenHeightRatio;
+        const heightRatio = heightPx / STAGE_H_REF;
+        if (heightRatio < minRatio * 0.72 || heightRatio > maxRatio * 1.28) {
+          warnings.push({
+            code: 'PACK_FRAMING_RATIO_OUT_OF_RANGE',
+            severity: 'warn',
+            shotId: shot.id,
+            targetType: 'character',
+            targetId: pl.characterId,
+            message: `Cảnh ${shot.id}: Tỷ lệ chiều cao nhân vật "${ch?.name ?? pl.characterId}" (~${Math.round(heightRatio * 100)}%) lệch ngưỡng chuẩn ${Math.round(minRatio * 100)}%–${Math.round(maxRatio * 100)}% của gói "${activePack.meta.shortName}".`,
+            suggestion: 'Điều chỉnh scale nhân vật hoặc cỡ khung hình để giữ nhân vật nổi bật rõ ràng trong khung dọc.',
+          });
+        }
+      }
+
       // Kiểm tra biến thiên kích thước nhân vật bất hợp lý giữa 2 cảnh liên tiếp cùng bối cảnh & cùng cỡ cảnh
       const prevH = prevCharHeightPx.get(pl.characterId);
       if (
@@ -425,6 +449,27 @@ export function validateSceneLogic(
                 suggestion: 'Bật chế độ bối cảnh Enhanced hoặc đặt scaleMode: "world" với realSizeM ≥ 3.5 m.',
               });
             }
+          }
+        }
+      }
+
+      // 5e. Chống che khuất mặt/thân trên nhân vật bởi đạo cụ tiền cảnh (đặc biệt bàn/đạo cụ 2.5D)
+      if (scaleRes.effectiveScaleMode !== 'overlay') {
+        const propTopY = propY - scaleRes.renderedHeightPx;
+        for (const ch of placedChars) {
+          const isForeground = propY >= ch.yFeet - 35 || prop.layer === 'foreground';
+          const horizontalOverlap = Math.abs(propX - ch.x) < 165;
+          const torsoMidY = ch.yFeet - ch.heightPx * 0.56;
+          if (isForeground && horizontalOverlap && propTopY < torsoMidY) {
+            warnings.push({
+              code: 'PROP_OCCLUDING_FACE',
+              severity: 'warn',
+              shotId: shot.id,
+              targetType: 'prop',
+              targetId: prop.propId,
+              message: `Cảnh ${shot.id}: Đạo cụ tiền cảnh "${prop.propId}" đang che tầm nhìn mặt/thân trên của nhân vật "${ch.id}".`,
+              suggestion: 'Hạ chiều cao/scale đạo cụ tiền cảnh xuống dưới tầm ngực hoặc dịch sang mép bàn.',
+            });
           }
         }
       }

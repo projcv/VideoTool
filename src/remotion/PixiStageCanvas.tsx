@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { Texture } from 'pixi.js';
 import { continueRender, delayRender, useCurrentFrame, useVideoConfig } from 'remotion';
+import type { ProductionPack } from '../packs/types';
 import { DeterministicFrameRenderer } from '../render/frameRenderer';
 import type { AutoDirectDecision } from '../scene/autoDirect';
 import type { CaptionStyle, Character, SceneQuality, Script, Timeline } from '../shared/schemas';
@@ -11,6 +12,7 @@ export interface PixiStageCanvasProps {
   timeline: Timeline;
   script: Script;
   characters: readonly Character[];
+  activePack?: ProductionPack;
   sceneQuality: SceneQuality;
   captionStyle: CaptionStyle;
   showSafeArea: boolean;
@@ -35,6 +37,7 @@ export const PixiStageCanvas: React.FC<PixiStageCanvasProps> = ({
   timeline,
   script,
   characters,
+  activePack,
   sceneQuality,
   captionStyle,
   showSafeArea,
@@ -116,6 +119,7 @@ export const PixiStageCanvas: React.FC<PixiStageCanvasProps> = ({
       showShotCodeHud: useRemotionOverlays ? false : showShotCodeHud,
       seed: script.meta.seed,
       frameIndex: frame,
+      activePack,
       resolvedShotStyle,
       sceneQuality,
       autoDirectByShotId,
@@ -130,6 +134,7 @@ export const PixiStageCanvas: React.FC<PixiStageCanvasProps> = ({
     timeline,
     script,
     characters,
+    activePack,
     sceneQuality,
     captionStyle,
     showSafeArea,

@@ -1,28 +1,38 @@
 ---
 pack: papercut-25d
-title: Ba thói quen nhỏ biến góc sống thêm gọn gàng
+title: Nghệ thuật gấp giấy tạo nên cấu trúc vững chắc
 ratio: 9:16
 cast:
-  - lan: Chị Lan (female)
+  - thu: Chị Thư (female)
 ---
 
-## SH001 | scene: phong-tro | cam: zoom-in | light: indoor_warm | duration: 4.2s
-- lan [left]: pose=wave, mood=happy
-- prop: house-model [right] state=float
+## SH001 | scene: ancient-library | cam: zoom-in | light: indoor_warm | size: wide | duration: 4.0s
+- thu [left]: pose=hold, mood=happy, facing=right
+- prop: open-book [right] state=float
+- sfx: paper-flip
+- transition: cut
+> Chào các bạn! Bạn có tin một tờ giấy mỏng manh lại chịu được trọng lượng gấp trăm lần chính nó không?
+
+## SH002 | scene: living-room | cam: push-in | light: indoor_warm | size: medium | duration: 3.8s
+- thu [left]: pose=point, mood=thinking, facing=right
+- prop: clear
+- prop: house-model [right] state=pulse
 - sfx: paper-flip
 - transition: paper-wipe
-> Chào các bạn! Hôm nay Lan chia sẻ ba thói quen nhỏ giúp căn phòng lúc nào cũng gọn gàng và dễ chịu nhé!
+> Bí mật nằm ở các nếp gấp hình tam giác giúp chia đều lực nén sang mọi cạnh xung quanh.
 
-## SH002 | scene: living-room | cam: pan-right | light: indoor_warm | duration: 4.0s
-- lan [left]: pose=point, mood=happy
-- prop: open-book [right] state=bounce
+## SH003 | scene: studio-board | cam: static | light: day | size: close-up | duration: 3.8s
+- thu [center]: pose=talk, mood=surprised, facing=right
+- prop: clear
+- prop: gear [right] state=spin
 - sfx: pop
 - transition: paper-wipe
-> Mỗi khi dùng xong một món đồ, hãy dành đúng ba mươi giây đặt nó về lại vị trí cũ thay vì để chất đống cuối tuần.
+> Nguyên lý đơn giản từ giấy thủ công ấy nay được ứng dụng trong cầu đường và cả cánh vệ tinh ngoài không gian.
 
-## SH003 | scene: living-room | cam: zoom-out | light: day | duration: 4.0s
-- lan [center]: pose=cheer, mood=happy
-- prop: clock [right] state=float
-- sfx: ding
+## SH004 | scene: ancient-library | cam: pull-out | light: indoor_warm | size: medium | duration: 3.8s
+- thu [center]: pose=cheer, mood=happy, facing=right
+- prop: clear
+- prop: open-book [right] state=glow
+- sfx: chime
 - transition: fade
-> Góc sống gọn gàng giúp tâm trí nhẹ nhàng hơn rất nhiều. Hãy bấm đăng ký kênh để đón xem tập mới nhất nhé!
+> Những ý tưởng lớn thường khởi nguồn từ điều giản dị. Đăng ký kênh để mở thêm nhiều trang mới nhé!

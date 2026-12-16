@@ -84,12 +84,38 @@ export function detectAspectMode(width: number, height: number): ViewportAspectM
   return width > height ? '16:9' : '9:16';
 }
 
-export function getSafeZoneLayout(stageWidth = 1080, stageHeight = 1920): SafeZoneLayout {
+export interface SafeZoneOptions {
+  /** Optional pack-defined bottom safe zone margin percentage (e.g. 22–26 in 9:16 Shorts/TikTok) */
+  safeZoneBottomPct?: number;
+}
+
+export function getSafeZoneLayout(
+  stageWidth = 1080,
+  stageHeight = 1920,
+  options?: SafeZoneOptions,
+): SafeZoneLayout {
   const w = Math.max(320, Math.round(stageWidth));
   const h = Math.max(240, Math.round(stageHeight));
   const aspectMode = detectAspectMode(w, h);
   const isLandscape = aspectMode === '16:9';
-  const bands = SAFE_ZONE_BANDS[aspectMode];
+  const baseBands = SAFE_ZONE_BANDS[aspectMode];
+  const requestedBottomRatio =
+    typeof options?.safeZoneBottomPct === 'number' && Number.isFinite(options.safeZoneBottomPct)
+      ? Math.max(
+          isLandscape ? 0.08 : 0.2,
+          Math.min(isLandscape ? 0.18 : 0.28, options.safeZoneBottomPct / 100),
+        )
+      : baseBands.bottomMarginRatio;
+  const captionBottomRatio = Number((1 - requestedBottomRatio).toFixed(4));
+  const captionTopRatio = isLandscape
+    ? Math.min(baseBands.captionTopRatio, Math.max(0.7, captionBottomRatio - 0.14))
+    : Math.min(baseBands.captionTopRatio, Math.max(0.58, captionBottomRatio - 0.16));
+  const bands: SafeZoneBands = {
+    ...baseBands,
+    bottomMarginRatio: requestedBottomRatio,
+    captionTopRatio,
+    captionBottomRatio,
+  };
 
   const safeTop = Math.round(h * bands.topMarginRatio);
   const safeBottom = Math.round(h * bands.captionBottomRatio);
@@ -179,13 +205,17 @@ export function isBoxInsideViewport(
  * Compute CSS bottom/left/right percentages for React/Remotion caption overlay
  * so Preview and PixiJS Export render captions in the exact same band.
  */
-export function getRemotionCaptionBoxStyle(stageWidth: number, stageHeight: number): {
+export function getRemotionCaptionBoxStyle(
+  stageWidth: number,
+  stageHeight: number,
+  options?: SafeZoneOptions,
+): {
   leftPct: string;
   rightPct: string;
   bottomPct: string;
   maxHeightPx: number;
 } {
-  const layout = getSafeZoneLayout(stageWidth, stageHeight);
+  const layout = getSafeZoneLayout(stageWidth, stageHeight, options);
   const bottomRatio = 1 - layout.bands.captionBottomRatio;
   return {
     leftPct: `${(layout.bands.captionLeftRatio * 100).toFixed(1)}%`,

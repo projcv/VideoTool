@@ -523,21 +523,24 @@ export function ShotDetailEditor({
                         )}
                       </FormField>
                       <FormField label="Tư thế">
-                        {({ id }) => (
-                          <Select
-                            id={id}
-                            value={line.pose}
-                            onChange={(e) => updateLine(idx, { pose: e.target.value as Pose })}
-                            options={
-                              allowedPoseOptions.some((o) => o.value === line.pose)
-                                ? allowedPoseOptions
-                                : [
-                                    { value: line.pose, label: POSE_LABELS[line.pose] ?? line.pose },
-                                    ...allowedPoseOptions,
-                                  ]
-                            }
-                          />
-                        )}
+                        {({ id }) => {
+                          const poseVal: Pose = line.pose ?? 'talk';
+                          return (
+                            <Select
+                              id={id}
+                              value={poseVal}
+                              onChange={(e) => updateLine(idx, { pose: e.target.value as Pose })}
+                              options={
+                                allowedPoseOptions.some((o) => o.value === poseVal)
+                                  ? allowedPoseOptions
+                                  : [
+                                      { value: poseVal, label: POSE_LABELS[poseVal] ?? poseVal },
+                                      ...allowedPoseOptions,
+                                    ]
+                              }
+                            />
+                          );
+                        }}
                       </FormField>
                     </div>
                   );

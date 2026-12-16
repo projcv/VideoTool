@@ -172,6 +172,48 @@ export function computeDeterministicDuckingCurve(params: {
 }
 
 /**
+ * Cắt gọn khoảng lặng thừa ở đầu/cuối clip thoại theo cấu hình `pack.audio.trimSilenceMs`
+ * mà vẫn chừa đệm 15ms + fade mượt 5ms để không cắt mất phụ âm đầu/cuối.
+ */
+export function trimLeadingTrailingSilencePcm(
+  pcm: Float32Array,
+  sampleRate: number,
+  trimSilenceMs: number,
+  silenceThreshold = 0.012,
+): Float32Array {
+  if (pcm.length === 0 || trimSilenceMs <= 0) return pcm;
+  const maxTrimSamples = Math.min(Math.floor(pcm.length * 0.4), Math.round((trimSilenceMs / 1000) * sampleRate));
+  if (maxTrimSamples <= 0) return pcm;
+
+  const padSamples = Math.round(0.015 * sampleRate);
+  let firstLoud = 0;
+  while (firstLoud < pcm.length && Math.abs(pcm[firstLoud]!) < silenceThreshold) {
+    firstLoud += 1;
+  }
+  if (firstLoud >= pcm.length) return pcm;
+
+  let lastLoud = pcm.length - 1;
+  while (lastLoud > firstLoud && Math.abs(pcm[lastLoud]!) < silenceThreshold) {
+    lastLoud -= 1;
+  }
+
+  const trimStart = Math.min(maxTrimSamples, Math.max(0, firstLoud - padSamples));
+  const trailingSilent = Math.max(0, pcm.length - 1 - lastLoud - padSamples);
+  const trimEnd = Math.min(maxTrimSamples, trailingSilent);
+  const endIdx = Math.max(trimStart + 1, pcm.length - trimEnd);
+  if (trimStart === 0 && endIdx === pcm.length) return pcm;
+
+  const trimmed = pcm.slice(trimStart, endIdx);
+  const fadeSamples = Math.min(Math.floor(trimmed.length / 4), Math.round(0.005 * sampleRate));
+  for (let i = 0; i < fadeSamples; i += 1) {
+    const g = i / Math.max(1, fadeSamples);
+    trimmed[i] = trimmed[i]! * g;
+    trimmed[trimmed.length - 1 - i] = trimmed[trimmed.length - 1 - i]! * g;
+  }
+  return trimmed;
+}
+
+/**
  * Bộ trộn PCM 48kHz dùng chung duy nhất cho cả trình duyệt và máy chủ:
  * Voice clips (48kHz) + Nhạc nền tổng hợp tất định × Auto-ducking + SFX cues → WAV 16-bit 48kHz.
  */
@@ -187,16 +229,22 @@ export function mixProjectAudioPcm48k(params: {
   sampleRate?: number;
   /** Optional decoded 48kHz WAV bytes of a real local BGM track (loops smoothly with auto-ducking). */
   customMusicWavBytes?: Uint8Array;
+  /** Optional silence trim budget (ms) from ProductionPack audio preset */
+  trimSilenceMs?: number;
+  /** Optional pack SFX flavor ID from ProductionPack audio preset */
+  sfxPackId?: string;
 }): MixedAudioResult {
   const sampleRate = params.sampleRate ?? SHARED_AUDIO_SAMPLE_RATE;
   const totalSamples = Math.max(sampleRate, Math.ceil((params.timeline.totalDurationMs / 1000) * sampleRate));
   const mix = new Float32Array(totalSamples);
+  const trimSilenceMs = Math.max(0, params.trimSilenceMs ?? 0);
 
   // 1. Trộn toàn bộ clip lời thoại vào đúng mốc thời gian tuyệt đối
   let hasVoice = false;
   for (const clip of params.voiceClips) {
     try {
-      const pcm = decodeWavToMonoFloat32(clip.wavBytes, sampleRate);
+      const rawPcm = decodeWavToMonoFloat32(clip.wavBytes, sampleRate);
+      const pcm = trimSilenceMs > 0 ? trimLeadingTrailingSilencePcm(rawPcm, sampleRate, trimSilenceMs) : rawPcm;
       if (pcm.length === 0) continue;
       const startSample = Math.max(0, Math.round((clip.startMs / 1000) * sampleRate));
       for (let i = 0; i < pcm.length; i += 1) {
@@ -256,6 +304,7 @@ export function mixProjectAudioPcm48k(params: {
     timeline: params.timeline,
     sfxEnabled: params.sfxEnabled,
     resolvedShots: params.resolvedShots,
+    sfxPackId: params.sfxPackId,
   });
   const sfxCache = new Map<string, Float32Array>();
   for (const ev of sfxEvents) {

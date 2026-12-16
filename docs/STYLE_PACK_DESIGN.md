@@ -471,3 +471,23 @@ Do container không cài Chromium/Playwright và PixiJS cần WebGL/Canvas trìn
    - **GĐ 8:** 9 Topic Pack + 5 Story Formula + `claims[]` + kịch bản mẫu tiếng Việt ≥ 60s.
    - **GĐ 9:** `painted-depth` 2.5D (có spike hiệu năng trước) + 7 bối cảnh Việt Nam + 6 hiệu ứng thời tiết `fx`.
    - **GĐ 10:** QA mở rộng hiển thị tại `ExportTab` + hoàn thiện `THIRD_PARTY_NOTICES.md`, `docs/WRITING_STYLE_PACKS.md`, `PROJECT_ARCHITECTURE.md`, `README.md`.
+
+---
+
+## 7. Tiến hóa lên Kiến trúc Production Packs Độc lập (v5.0)
+
+Từ bản nâng cấp **v5.0**, tầng Style Pack cũ (`src/styles/combos.ts` — đã gắn `@deprecated` mềm để giữ tương thích ngược) được đóng gói lên mức **Production Pack cô lập hoàn toàn** tại `src/packs/`:
+
+1. **Một `ProductionPack` điều khiển xuyên suốt toàn bộ đường ống dữ liệu (data-driven):**
+   - `resolver.ts` lấy `script.packId` làm baseline ưu tiên cao nhất trước mọi override theo từng cảnh.
+   - `frameRenderer.ts`, `composer.ts`, `CartoonVideoComposition.tsx`, `exporter.ts` và `remotionRenderService.ts` tự định tuyến theo `pack.engine.stageMode` (`three-25d` | `pixi-2d` | `remotion-diagram`), áp đồng nhất `lookId`, `lightingPreset`, `dynamicPropLight`, `stickerOutlinePx`, `snappyTransitions` và `screenHeightRatio` giữa Preview và Export.
+   - `RemotionCaptionOverlay.tsx`, `captions.ts` và `safeZones.ts` đọc trực tiếp `maxWordsPerBeat`, `uppercase`, `safeZoneBottomPct` (`22%–26%`) và `presetId` từ `pack.captions`.
+   - `LogicLinter.ts` và `sceneValidator.ts` áp `pack.scriptRules`, kiểm tra tư thế/biểu cảm/bối cảnh/đạo cụ cho phép, tỷ lệ chiều cao nhân vật và chống đạo cụ tiền cảnh che khuất khuôn mặt.
+   - `ttsClient.ts`, `shared/audio/mixer.ts`, `sfxSynth.ts` và `ffmpegService.ts` áp `defaultVoiceId`, cắt khoảng lặng thừa `trimSilenceMs`, bộ hiệu ứng `sfxPackId`, `bgmMood` và chuẩn hóa `-14 LUFS`.
+2. **Mô hình Phiên Fresh-Start + Kho Tài Nguyên Dùng Lại (Reusable Asset Vault):**
+   - Mỗi lần mở ứng dụng khởi đầu sạch sẽ từ **Pack Launcher** (`public/packs/<packId>.svg`), không tự tải lại dự án dở dang hay dự án mẫu.
+   - Các nhân vật, bối cảnh tùy biến, đạo cụ tùy biến, giọng đọc cục bộ và nhạc nền được lưu bền vững trong Kho dùng chung để tái sử dụng qua mọi video sau này.
+3. **Quy ước xuất 2 tệp vào `product/`:**
+   - Mọi lượt xuất hoàn chỉnh qua FFmpeg hoặc Remotion đều tự động ghi đồng thời `<slug>.mp4` và `<slug>.vscript.md` vào `product/<YYYYMMDD-HHmmss>_<slug>/` thông qua `src/server/productOutputService.ts`.
+4. **Mở rộng chỉ trong 1 thư mục:** Xem hướng dẫn chi tiết từng bước tại `docs/WRITING_STYLE_PACKS.md` (Mục 4).
+

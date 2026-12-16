@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360">
+  <defs>
+    <pattern id="diag-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#1E293B" stroke-width="1.2"/>
+    </pattern>
+  </defs>
+  <!-- Clean Dark Blueprint Canvas -->
+  <rect width="640" height="360" fill="#0B1220"/>
+  <rect width="640" height="360" fill="url(#diag-grid)"/>
+  <!-- Step Header Progress Indicator -->
+  <rect x="44" y="24" width="122" height="24" rx="6" fill="#0F172A" stroke="#38BDF8" stroke-width="1.5"/>
+  <text x="105" y="40" text-anchor="middle" font-family="ui-monospace, monospace" font-weight="700" font-size="12" fill="#38BDF8">STEP 02 / 04</text>
+  <rect x="476" y="32" width="120" height="6" rx="3" fill="#1E293B"/>
+  <rect x="476" y="32" width="68" height="6" rx="3" fill="#38BDF8"/>
+  <!-- 3-Node Clean Diagram Flow (Zero Overlap, Crisp Orthogonal Connectors) -->
+  <g transform="translate(0, 12)">
+    <!-- Node 1: Input -->
+    <rect x="64" y="104" width="136" height="82" rx="12" fill="#111C33" stroke="#38BDF8" stroke-width="2.5"/>
+    <text x="132" y="138" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="800" font-size="14" fill="#E0F2FE">ĐẦU VÀO</text>
+    <text x="132" y="162" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" fill="#7DD3FC">INPUT DATA</text>
+    <!-- Connector 1 -> 2 -->
+    <line x1="200" y1="145" x2="244" y2="145" stroke="#38BDF8" stroke-width="3"/>
+    <polygon points="244,138 256,145 244,152" fill="#38BDF8"/>
+    <!-- Node 2: Core Engine (Highlighted Focal Accent) -->
+    <rect x="256" y="92" width="144" height="106" rx="14" fill="#172554" stroke="#F59E0B" stroke-width="3"/>
+    <circle cx="328" cy="130" r="14" fill="none" stroke="#FBBF24" stroke-width="3" stroke-dasharray="6 3"/>
+    <text x="328" y="172" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="800" font-size="14" fill="#FEF3C7">BỘ XỬ LÝ</text>
+    <!-- Connector 2 -> 3 -->
+    <line x1="400" y1="145" x2="444" y2="145" stroke="#F59E0B" stroke-width="3"/>
+    <polygon points="444,138 456,145 444,152" fill="#F59E0B"/>
+    <!-- Node 3: Output -->
+    <rect x="456" y="104" width="120" height="82" rx="12" fill="#111C33" stroke="#34D399" stroke-width="2.5"/>
+    <text x="516" y="138" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="800" font-size="14" fill="#D1FAE5">KẾT QUẢ</text>
+    <text x="516" y="162" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" fill="#6EE7B7">OUTPUT</text>
+    <!-- Clean Feedback Loop Arc -->
+    <path d="M516,186 L516,232 L132,232 L132,194" fill="none" stroke="#64748B" stroke-width="2.5" stroke-dasharray="7 5"/>
+    <polygon points="126,198 132,186 138,198" fill="#64748B"/>
+    <rect x="266" y="220" width="124" height="22" rx="6" fill="#0B1220" stroke="#475569" stroke-width="1.2"/>
+    <text x="328" y="235" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">FEEDBACK LOOP</text>
+  </g>
+  <!-- Math-Plate Caption Strip -->
+  <g transform="translate(320, 322)">
+    <rect x="-176" y="-18" width="352" height="32" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1.5"/>
+    <text x="0" y="3" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="700" font-size="14.5" fill="#E2E8F0">Sơ đồ chuyển động • Phân cấp rõ chữ</text>
+  </g>
+</svg>

@@ -974,7 +974,7 @@ export function PropsManager({
                   onClick={() =>
                     setDraft({
                       ...draft,
-                      parts: [...(draft.parts ?? []), createDefaultPart('rounded-rect')],
+                      parts: [...(draft.parts ?? []), createDefaultPart('roundRect')],
                     })
                   }
                 >

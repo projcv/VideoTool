@@ -485,7 +485,7 @@ function StudioAppInner() {
             }}
           />
         </Suspense>
-        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+        <ToastContainer items={toasts} onDismiss={dismissToast} />
       </div>
     );
   }
@@ -521,7 +521,7 @@ function StudioAppInner() {
           }}
           onNotify={notify}
         />
-        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+        <ToastContainer items={toasts} onDismiss={dismissToast} />
       </div>
     );
   }
@@ -548,7 +548,7 @@ function StudioAppInner() {
               </Suspense>
             </ScreenErrorBoundary>
           </div>
-          <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+          <ToastContainer items={toasts} onDismiss={dismissToast} />
         </div>
       );
     }
@@ -565,7 +565,7 @@ function StudioAppInner() {
           onOpenAssetVault={() => setStandaloneVaultOpen(true)}
           onNotify={notify}
         />
-        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+        <ToastContainer items={toasts} onDismiss={dismissToast} />
       </>
     );
   }
@@ -702,10 +702,10 @@ function StudioAppInner() {
         description={VI.launcher.confirmNewSessionBody}
         confirmLabel="Bắt đầu phiên mới"
         cancelLabel="Tiếp tục phiên này"
-        danger
+        tone="danger"
       />
 
-      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      <ToastContainer items={toasts} onDismiss={dismissToast} />
     </>
   );
 }

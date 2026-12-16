@@ -164,13 +164,14 @@ export class LookPostPipeline {
     }
   }
 
-  render(profile: LookProfile, frameSeed: number, isCloseup: boolean): boolean {
+  render(profile: LookProfile, frameSeed: number, isCloseup: boolean, bloomBoost = 0): boolean {
     if (!this.composer || !this.bloomPass || !this.gradePass) return false;
 
-    this.bloomPass.enabled = profile.post.bloomEnabled;
-    this.bloomPass.threshold = profile.post.bloomThreshold;
-    this.bloomPass.strength = profile.post.bloomStrength;
-    this.bloomPass.radius = profile.post.bloomRadius;
+    const safeBoost = Math.max(0, Math.min(0.45, bloomBoost));
+    this.bloomPass.enabled = profile.post.bloomEnabled || safeBoost > 0.01;
+    this.bloomPass.threshold = Math.max(0.55, profile.post.bloomThreshold - safeBoost * 0.28);
+    this.bloomPass.strength = profile.post.bloomStrength + safeBoost;
+    this.bloomPass.radius = profile.post.bloomRadius + safeBoost * 0.18;
 
     const u = this.gradePass.uniforms;
     u.uShadowsRGB.value.set(...profile.post.gradeShadowsRGB);

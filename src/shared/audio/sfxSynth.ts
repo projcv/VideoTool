@@ -23,13 +23,15 @@ export const BUILT_IN_SFX_CUES = [
   'chime',
   'ding',
   'click',
+  'spark',
+  'thud',
 ] as const;
 
 export type BuiltInSfxCue = (typeof BUILT_IN_SFX_CUES)[number];
 
 /**
  * Tổng hợp âm thanh hiệu ứng (SFX) tất định bằng PCM thuần TS ở 48kHz.
- * Hỗ trợ: swoosh, whoosh-fast, paper-flip, pop, chime, ding, click.
+ * Hỗ trợ: swoosh, whoosh-fast, paper-flip, pop, chime, ding, click, spark, thud.
  */
 export function synthesizeSfxCue(
   cue: string,
@@ -49,6 +51,33 @@ export function synthesizeSfxCue(
       const freq = 240 + 520 * Math.exp(-p * 7);
       const env = Math.sin(Math.min(1, p * 8) * Math.PI * 0.5) * Math.exp(-p * 9.5);
       buf[i] = Math.sin(twoPi * freq * t) * env * 0.65;
+    }
+    return buf;
+  }
+
+  if (norm === 'spark') {
+    const len = Math.round(sampleRate * 0.16);
+    const buf = new Float32Array(len);
+    for (let i = 0; i < len; i += 1) {
+      const t = i / sampleRate;
+      const p = i / len;
+      const env = Math.min(1, p * 35) * Math.exp(-p * 11);
+      const freq = 1480 + 920 * Math.exp(-p * 6);
+      const crackle = (rng.next() * 2 - 1) * 0.22 * Math.exp(-p * 14);
+      buf[i] = (Math.sin(twoPi * freq * t) * 0.58 + Math.sin(twoPi * freq * 1.5 * t) * 0.24 + crackle) * env * 0.52;
+    }
+    return buf;
+  }
+
+  if (norm === 'thud') {
+    const len = Math.round(sampleRate * 0.18);
+    const buf = new Float32Array(len);
+    for (let i = 0; i < len; i += 1) {
+      const t = i / sampleRate;
+      const p = i / len;
+      const freq = 135 * Math.exp(-p * 4.5) + 48;
+      const env = Math.min(1, p * 30) * Math.exp(-p * 10);
+      buf[i] = Math.sin(twoPi * freq * t) * env * 0.72;
     }
     return buf;
   }
@@ -131,6 +160,37 @@ export function synthesizeSfxCue(
   return buf;
 }
 
+function resolvePackTransitionCue(transition: TransitionType, sfxPackId?: string): BuiltInSfxCue {
+  const packNorm = (sfxPackId ?? '').trim().toLowerCase();
+  if (packNorm.includes('papercut') || packNorm.includes('paper')) {
+    return transition === 'whip-pan' ? 'whoosh-fast' : 'paper-flip';
+  }
+  if (packNorm.includes('diagram') || packNorm.includes('minimal') || packNorm.includes('editorial') || packNorm.includes('riso')) {
+    return transition === 'color-flash' ? 'chime' : 'click';
+  }
+  if (packNorm.includes('diorama') || packNorm.includes('snappy')) {
+    return transition === 'whip-pan' ? 'whoosh-fast' : transition === 'color-flash' ? 'spark' : 'pop';
+  }
+  if (packNorm.includes('noir') || packNorm.includes('ink')) {
+    return transition === 'paper-wipe' ? 'paper-flip' : 'swoosh';
+  }
+  return transition === 'paper-wipe'
+    ? 'paper-flip'
+    : transition === 'color-flash'
+      ? 'chime'
+      : transition === 'whip-pan'
+        ? 'whoosh-fast'
+        : 'swoosh';
+}
+
+function resolvePackExplainerCue(sfxPackId?: string): BuiltInSfxCue {
+  const packNorm = (sfxPackId ?? '').trim().toLowerCase();
+  if (packNorm.includes('diagram') || packNorm.includes('minimal')) return 'click';
+  if (packNorm.includes('papercut') || packNorm.includes('paper')) return 'paper-flip';
+  if (packNorm.includes('diorama') || packNorm.includes('snappy')) return 'spark';
+  return 'pop';
+}
+
 /**
  * Thu thập toàn bộ mốc SFX từ kịch bản (shot.sfx[]) và (nếu bật style.sfx) tự động gắn SFX chuyển cảnh/biểu đồ.
  */
@@ -139,6 +199,7 @@ export function collectTimelineSfxCues(params: {
   timeline: Timeline;
   sfxEnabled: boolean;
   resolvedShots?: readonly MinimalResolvedShotForSfx[];
+  sfxPackId?: string;
 }): ScheduledSfxEvent[] {
   const events: ScheduledSfxEvent[] = [];
   const resById = new Map((params.resolvedShots ?? []).map((r) => [r.shotId, r]));
@@ -164,14 +225,7 @@ export function collectTimelineSfxCues(params: {
     const resolved = resById.get(shot.id);
     const tr = resolved?.effectiveTransition ?? shot.transition;
     if (i > 0 && tr !== 'cut') {
-      const autoCue =
-        tr === 'paper-wipe'
-          ? 'paper-flip'
-          : tr === 'color-flash'
-            ? 'chime'
-            : tr === 'whip-pan'
-              ? 'whoosh-fast'
-              : 'swoosh';
+      const autoCue = resolvePackTransitionCue(tr, params.sfxPackId);
       events.push({
         cue: autoCue,
         atMs: tShot.startMs,
@@ -180,10 +234,10 @@ export function collectTimelineSfxCues(params: {
       });
     }
 
-    // 3. SFX pop nhẹ khi thẻ đồ họa giải thích xuất hiện
+    // 3. SFX pop/click/spark nhẹ khi thẻ đồ họa giải thích xuất hiện
     if (shot.explainer) {
       events.push({
-        cue: 'pop',
+        cue: resolvePackExplainerCue(params.sfxPackId),
         atMs: tShot.startMs + 140,
         volume: 0.38,
         source: 'auto-explainer',

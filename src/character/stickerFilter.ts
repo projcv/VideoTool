@@ -67,10 +67,10 @@ function getStickerProgram(): GlProgram {
  * Hoàn toàn tất định, không dùng hàm ngẫu nhiên theo thời gian thực, dùng chung GlProgram để tiết kiệm VRAM.
  */
 export function createStickerOutlineFilter(
-  thicknessPx = 6.5,
+  thicknessPx = 9.5,
   colorHex = 0xffffff,
 ): Filter | null {
-  const safeThickness = Math.max(2, Math.min(14, Math.round(thicknessPx * 2) / 2));
+  const safeThickness = Math.max(2, Math.min(16, Math.round(thicknessPx * 2) / 2));
   const cacheKey = `${safeThickness}:${colorHex}`;
   const existing = cachedFiltersByKey.get(cacheKey);
   if (existing) return existing;

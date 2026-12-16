@@ -132,3 +132,40 @@ npm test && npm run lint && npm run build
 - **Topic / Story Formula / Camera / Caption / Music / FX**: đăng ký `StylePackManifest` mới trong `src/styles/registry.ts` (khai báo rõ `conflictsWith`, `requires`, `limitations` để UI Studio cảnh báo tức thì).
 - **Weather FX mới**: thêm mã mới vào `WeatherFxSchema` (`src/shared/schemas.ts`), bổ sung nhánh vẽ dùng `createPrng` trong `src/styles/fx/weather.ts`, rồi đồng bộ `SCRIPT_JSON_GUIDE.md`.
 - **SFX mới**: thêm mã vào `BUILT_IN_SFX_CUES` (`src/shared/audio/sfxSynth.ts`), `SFX_CUE_LABELS` (`src/shared/assets.ts`) và bộ tổng hợp 48kHz trong `synthesizeSfxCue()` (hợp đồng cảnh dùng `ShotSfxCueSchema` trong `src/shared/schemas.ts`, tự động hoạt động giống hệt nhau trên cả trình duyệt Preview và FFmpeg Server).
+
+---
+
+## 4. Hướng dẫn thêm một Production Pack mới chỉ trong 1 thư mục (`src/packs/`)
+
+Từ phiên bản **v5.0**, người dùng làm việc theo mô hình **Stateless Fresh-Start** (chọn 1 Production Pack ngay khi mở ứng dụng; mọi nhân vật/bối cảnh/đạo cụ tái sử dụng nằm trong **Reusable Asset Vault**; mỗi lần xuất tự động lưu cặp `<slug>.mp4` + `<slug>.vscript.md` vào `product/<YYYYMMDD-HHmmss>_<slug>/`).
+
+Để tạo thêm một Production Pack hoàn chỉnh mà **không cần viết nhánh `if (packId === ...)` trong engine**:
+
+### Bước 1: Tạo 1 thư mục duy nhất `src/packs/<pack-id>/` với đủ 9 tệp chuẩn
+```text
+src/packs/<pack-id>/
+├── index.ts                 # Xuất hằng ProductionPack hợp nhất 8 module còn lại
+├── manifest.ts              # PackMeta (name, shortName, thumbnail: '/packs/<pack-id>.svg', fps, ratio) + PackSkillConfig
+├── visualPreset.ts          # PackEnginePreset (stageMode, lookId, lightingPreset, dynamicPropLight, cameraDefaults) + PackCharacterPreset
+├── captionPreset.ts         # PackCaptionPreset (presetId, maxWordsPerBeat, safeZoneBottomPct, uppercase)
+├── audioPreset.ts           # PackAudioPreset (defaultVoiceId, trimSilenceMs, sfxPackId, bgmMood, targetLufs: -14)
+├── assets.ts                # PackAssetFilter (allowedSceneIds, allowedPropIds, allowedOverlayFx, allowedTransitions, allowedCameraRigs)
+├── scriptRules.ts           # PackScriptRules (minShots, maxShots, WPM, maxWordsPerLine, maxConsecutiveSameShotSize...)
+├── SKILL.md                 # Quy chuẩn đạo diễn phi chủ đề (topic-agnostic) & hợp đồng cú pháp .vscript.md
+└── sampleScript.vscript.md  # Kịch bản mẫu phi chủ đề biên dịch 0 lỗi & vượt qua LogicLinter
+```
+
+### Bước 2: Tạo ảnh xem trước SVG tất định
+Tạo tệp `public/packs/<pack-id>.svg` (`viewBox="0 0 640 360"`) thể hiện rõ bảng màu, khung hình và bản sắc thị giác của gói, đồng thời trỏ `thumbnail: '/packs/<pack-id>.svg'` trong `manifest.ts`.
+
+### Bước 3: Đăng ký vào Registry (2 dòng)
+1. Thêm `'<pack-id>'` vào mảng `PACK_ID_VALUES` trong `src/packs/types.ts`.
+2. Import và gắn vào bảng `PRODUCTION_PACKS` trong `src/packs/registry.ts`.
+
+### Bước 4: Xác minh tự động
+Chạy bộ kiểm thử và kiểm tra kiểu:
+```bash
+npx vitest run && npm run lint && npm run build
+```
+Engine dựng hình (`frameRenderer.ts`, `composer.ts`, `CartoonVideoComposition.tsx`), phụ đề (`RemotionCaptionOverlay.tsx`, `captions.ts`), kiểm duyệt (`LogicLinter.ts`, `sceneValidator.ts`), âm thanh (`ttsClient.ts`, `shared/audio/mixer.ts`, `ffmpegService.ts`), và xuất hai tệp `product/` (`productOutputService.ts`) sẽ tự động vận hành đồng bộ theo cấu hình của gói mới.
+

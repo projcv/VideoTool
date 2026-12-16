@@ -484,7 +484,7 @@ export function ExportView({
 
   const lockedAspectRatio: AspectRatio =
     project.settings.aspectRatio ?? activePack.meta.defaultAspectRatio;
-  const lockedFps = activePack.engine.defaultFps || 30;
+  const lockedFps = activePack.meta.fps || 30;
   const lockedLufs = activePack.audio.targetLufs || -14;
   const lockedDims = getStageDimensionsForAspectRatio(
     lockedAspectRatio,
@@ -823,7 +823,7 @@ export function ExportView({
                           </Button>
                         </div>
                         {musicUploadMsg && (
-                          <p className="text-[11px] text-slate-600">{musicUploadMsg}</p>
+                          <p className="text-[11px] text-text-muted">{musicUploadMsg}</p>
                         )}
                       </div>
                     )}

@@ -1,8 +1,10 @@
 import { Application, Container, Texture } from 'pixi.js';
+import { computeDynamicPropLightIntensity } from '../interaction/PropStateMachine';
+import { getPackById, resolveAssetForPack } from '../packs';
 import { composeSceneOnStage, STAGE_H, STAGE_W, type ComposeResult, type ComposeSceneOptions } from '../scene/composer';
 import { getSceneReference } from '../scene/refs';
 import { ThreeStageRenderer, type ThreePropGlowLight } from '../scene/threeStageRenderer';
-import type { CameraAngle, Character, Script, ShotSize, Timeline } from '../shared/schemas';
+import type { CameraAngle, Character, SceneQuality, Script, ShotSize, Timeline } from '../shared/schemas';
 import { frameToMs, resolveStateAt } from '../shared/timeline';
 import { StyleResourceCache } from '../styles/cache';
 
@@ -166,27 +168,49 @@ export class DeterministicFrameRenderer {
     let threeBackdropTexture = options.threeBackdropTexture ?? null;
     let threeForegroundTexture = options.threeForegroundTexture ?? null;
 
-    // Khi bật chế độ chiều sâu nâng cao (enhanced) và không dùng ảnh ngoài, kết xuất không gian 3D thật bằng Three.js
+    const activePack = options.activePack ?? (script.packId ? getPackById(script.packId) : undefined);
+    const effectiveSceneQuality: SceneQuality =
+      activePack?.engine.stageMode === 'three-25d'
+        ? 'enhanced'
+        : activePack?.engine.stageMode === 'pixi-2d' || activePack?.engine.stageMode === 'remotion-diagram'
+          ? 'standard'
+          : (options.sceneQuality ?? 'standard');
+
+    // Khi bật chế độ chiều sâu nâng cao (enhanced) hoặc pack dùng stageMode='three-25d', kết xuất không gian 3D thật bằng Three.js
     if (
-      options.sceneQuality === 'enhanced' &&
+      effectiveSceneQuality === 'enhanced' &&
       !state.shot.externalBackground &&
       !threeBackdropTexture &&
       this.ensureThreeStageReady() &&
       this.threeStage
     ) {
-      const sceneRef = getSceneReference(state.shot.backgroundId, state.customBackground);
+      const resolvedSceneId =
+        activePack && !state.customBackground
+          ? resolveAssetForPack('scene', state.shot.backgroundId, activePack.id).resolvedId
+          : state.shot.backgroundId;
+      const sceneRef = getSceneReference(resolvedSceneId, state.customBackground);
       const autoDecision = options.autoDirectByShotId?.get(state.shot.id);
-      const cameraAngle: CameraAngle = state.shot.cameraAngle ?? autoDecision?.cameraAngle ?? 'eye-level';
-      const shotSize: ShotSize = state.shot.shotSize ?? autoDecision?.shotSize ?? 'wide';
+      const cameraAngle: CameraAngle =
+        state.shot.cameraAngle ??
+        autoDecision?.cameraAngle ??
+        activePack?.engine.cameraDefaults.defaultAngle ??
+        'eye-level';
+      const shotSize: ShotSize =
+        state.shot.shotSize ??
+        autoDecision?.shotSize ??
+        activePack?.engine.cameraDefaults.defaultShotSize ??
+        'wide';
       const effectiveCameraMove =
-        state.shot.camera !== 'static' ? state.shot.camera : (autoDecision?.cameraMove ?? state.camera);
+        state.shot.camera !== 'static'
+          ? state.shot.camera
+          : (autoDecision?.cameraMove ?? state.camera);
       const timeOfDay = state.shot.timeOfDay ?? state.customBackground?.timeOfDay ?? sceneRef.defaultTimeOfDay;
 
       // Bàn gỗ 3D tiền cảnh tự động xuất hiện ở xưởng phát minh khi khung hình trung/cận cảnh
       const includeForegroundDesk =
-        state.shot.backgroundId === 'inventor-workshop' &&
+        resolvedSceneId === 'inventor-workshop' &&
         !state.customBackground &&
-        (shotSize === 'medium' || shotSize === 'close-up');
+        (shotSize === 'medium' || shotSize === 'close-up' || state.shot.cameraPreset === 'desk_medium');
 
       const speakingChar = state.characters.find((c) => c.isSpeaking) ?? state.characters[0];
       const focusXNorm = speakingChar
@@ -195,20 +219,29 @@ export class DeterministicFrameRenderer {
           : SLOT_X_NORM[speakingChar.placement.slot]
         : 0.5;
 
+      const dynamicPropLightEnabled = Boolean(activePack?.engine.dynamicPropLight);
+      const timeSec = state.timeMs / 1000;
       const glowLights: ThreePropGlowLight[] = [];
       for (const prop of state.shot.props) {
-        if (!prop.glow) continue;
+        const lightInfo = computeDynamicPropLightIntensity({
+          state: prop.state,
+          explicitGlow: prop.glow,
+          dynamicPropLightEnabled,
+          timeSec,
+        });
+        if (!lightInfo.emitting) continue;
         glowLights.push({
           xNorm: Math.max(0.05, Math.min(0.95, prop.x / stageW)),
           yNorm: Math.max(0.05, Math.min(0.95, prop.y / stageH)),
           colorHex: prop.glowColor ?? prop.color ?? '#38BDF8',
-          intensity: 1.25,
+          intensity: lightInfo.lightIntensity,
+          bloomBoost: lightInfo.bloomBoost,
         });
         if (glowLights.length >= 2) break;
       }
 
       const stageOut = this.threeStage.renderStage({
-        backgroundId: state.shot.backgroundId,
+        backgroundId: resolvedSceneId,
         customBackground: state.customBackground,
         timeOfDay,
         cameraAngle,
@@ -223,6 +256,8 @@ export class DeterministicFrameRenderer {
         focusXNorm,
         includeForegroundDesk,
         enableDust: Boolean(state.shot.fx?.dust),
+        lightingPreset: activePack?.engine.lightingPreset,
+        dynamicPropLight: dynamicPropLightEnabled,
         glowLights,
       });
 
@@ -249,6 +284,8 @@ export class DeterministicFrameRenderer {
 
     const result = composeSceneOnStage(this.logicalStage, state, {
       ...options,
+      activePack,
+      sceneQuality: effectiveSceneQuality,
       renderer: options.renderer ?? this.app.renderer,
       stageWidth: options.stageWidth ?? stageW,
       stageHeight: options.stageHeight ?? stageH,

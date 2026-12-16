@@ -13,6 +13,12 @@ export interface KaraokeCaptionParams {
   /** Tâm dọc mục tiêu cho phụ đề hiển thị ở chính giữa khung hình */
   centerY?: number;
   safeTop?: number;
+  /** Số từ tối đa mỗi beat theo pack.captions.maxWordsPerBeat (mặc định 7) */
+  maxWordsPerBeat?: number;
+  /** Viết hoa toàn bộ phụ đề theo pack.captions.uppercase */
+  uppercase?: boolean;
+  /** Vùng an toàn đáy theo phần trăm chiều cao (pack.captions.safeZoneBottomPct) */
+  safeZoneBottomPct?: number;
 }
 
 export interface KaraokePageSlice {
@@ -22,6 +28,7 @@ export interface KaraokePageSlice {
 
 interface MeasuredWord {
   word: TimelineWord;
+  displayText: string;
   width: number;
   height: number;
   isActive: boolean;
@@ -61,7 +68,7 @@ function normalizeViToken(token: string): string {
 }
 
 /**
- * Chia danh sách từ tiếng Việt thành các cụm 5–7 từ cho cửa sổ karaoke,
+ * Chia danh sách từ tiếng Việt thành các cụm theo `targetSize` (1–3 từ cho nhịp Sticker/Shorts hoặc 5–7 từ cho kể chuyện),
  * tránh ngắt dòng/cụm ngay sau từ nối phổ biến ("và", "của", "là", "với", "nhưng", "để", "tại", "trong"...).
  */
 export function partitionKaraokePages(
@@ -69,37 +76,48 @@ export function partitionKaraokePages(
   targetSize = 7,
 ): KaraokePageSlice[] {
   if (words.length === 0) return [];
+  const safeTarget = Math.max(1, Math.round(targetSize));
   const pages: KaraokePageSlice[] = [];
   let cursor = 0;
 
   while (cursor < words.length) {
     const remaining = words.length - cursor;
-    if (remaining <= targetSize) {
+    if (remaining <= safeTarget) {
       pages.push({ startIdx: cursor, endIdx: words.length });
       break;
     }
 
-    let end = cursor + targetSize;
-    // Ưu tiên ngắt sớm tại dấu câu mạnh (, ; . ! ?) trong phạm vi 4..targetSize từ
-    let punctuatedEnd = -1;
-    for (let i = Math.min(words.length - 1, cursor + targetSize - 1); i >= cursor + 3; i -= 1) {
-      if (/[,;:.!?…]$/.test(words[i]?.text ?? '')) {
-        punctuatedEnd = i + 1;
-        break;
+    let end = cursor + safeTarget;
+    if (safeTarget >= 4) {
+      // Ưu tiên ngắt sớm tại dấu câu mạnh (, ; . ! ?) trong phạm vi 4..safeTarget từ
+      let punctuatedEnd = -1;
+      for (let i = Math.min(words.length - 1, cursor + safeTarget - 1); i >= cursor + 3; i -= 1) {
+        if (/[,;:.!?…]$/.test(words[i]?.text ?? '')) {
+          punctuatedEnd = i + 1;
+          break;
+        }
       }
-    }
-    if (punctuatedEnd > cursor + 3 && words.length - punctuatedEnd >= 2) {
-      end = punctuatedEnd;
-    } else {
-      // Nếu từ cuối của cụm là từ nối tiếng Việt -> lùi lại 1 từ (hoặc 2 từ nếu cụm đủ dài) để tránh từ mồ côi
-      let lastNorm = normalizeViToken(words[end - 1]?.text ?? '');
-      while (end - cursor > 4 && VI_TRAILING_CONNECTORS.has(lastNorm)) {
-        end -= 1;
-        lastNorm = normalizeViToken(words[end - 1]?.text ?? '');
+      if (punctuatedEnd > cursor + 3 && words.length - punctuatedEnd >= 2) {
+        end = punctuatedEnd;
+      } else {
+        // Nếu từ cuối của cụm là từ nối tiếng Việt -> lùi lại để tránh từ mồ côi
+        let lastNorm = normalizeViToken(words[end - 1]?.text ?? '');
+        while (end - cursor > 4 && VI_TRAILING_CONNECTORS.has(lastNorm)) {
+          end -= 1;
+          lastNorm = normalizeViToken(words[end - 1]?.text ?? '');
+        }
+        // Tránh để lại đúng 1 từ lẻ loi ở trang cuối
+        if (words.length - end === 1 && end - cursor >= 5) {
+          end -= 1;
+        }
       }
-      // Tránh để lại đúng 1 từ lẻ loi ở trang cuối
-      if (words.length - end === 1 && end - cursor >= 5) {
-        end -= 1;
+    } else if (safeTarget >= 2) {
+      // Nhịp ngắn 2–3 từ: tôn trọng dấu câu mạnh trong phạm vi hiện tại
+      for (let i = cursor; i < end - 1; i += 1) {
+        if (/[.!?…]$/.test(words[i]?.text ?? '')) {
+          end = i + 1;
+          break;
+        }
       }
     }
 
@@ -116,13 +134,14 @@ export function partitionKaraokePages(
 export function getCaptionSafeHorizontalBounds(
   stageWidth: number,
   stageHeight = 1920,
+  safeZoneBottomPct?: number,
 ): {
   leftX: number;
   rightX: number;
   maxBoxW: number;
   centerX: number;
 } {
-  const layout = getSafeZoneLayout(stageWidth, stageHeight);
+  const layout = getSafeZoneLayout(stageWidth, stageHeight, { safeZoneBottomPct });
   const leftX = layout.captionBand.x;
   const rightX = layout.captionBand.x + layout.captionBand.width;
   const maxBoxW = Math.max(320, rightX - leftX);
@@ -131,14 +150,18 @@ export function getCaptionSafeHorizontalBounds(
 }
 
 /**
- * Dựng phụ đề Karaoke tiếng Việt đồng bộ từng từ nằm chắc chắn bên trên vùng an toàn 20% đáy
- * và tránh dải icon 16% cạnh phải của YouTube Shorts / TikTok / Reels.
+ * Dựng phụ đề Karaoke tiếng Việt đồng bộ từng từ nằm chắc chắn bên trên vùng an toàn đáy
+ * (20–26% theo pack) và tránh dải icon 16% cạnh phải của YouTube Shorts / TikTok / Reels.
  */
 export function buildKaraokeCaptionContainer(
   params: KaraokeCaptionParams,
 ): { container: Container; overflow: boolean } {
   const container = new Container();
-  const safeHoriz = getCaptionSafeHorizontalBounds(params.stageWidth);
+  const safeHoriz = getCaptionSafeHorizontalBounds(
+    params.stageWidth,
+    params.stageHeight ?? 1920,
+    params.safeZoneBottomPct,
+  );
   const maxBoxW = safeHoriz.maxBoxW;
   const maxTextW = maxBoxW - 60;
   const centerX = safeHoriz.centerX;
@@ -152,15 +175,15 @@ export function buildKaraokeCaptionContainer(
         ? words.length - 1
         : 0;
 
-  // Chia câu dài thành các cụm 5–7 từ thân thiện với ngữ pháp tiếng Việt (tránh từ nối mồ côi)
-  const pages = partitionKaraokePages(words, 7);
+  const maxWordsPerBeat = params.maxWordsPerBeat ?? 7;
+  const pages = partitionKaraokePages(words, maxWordsPerBeat);
   const currentPage =
     pages.find((p) => effectiveActiveIdx >= p.startIdx && effectiveActiveIdx < p.endIdx) ??
     pages[0] ?? { startIdx: 0, endIdx: words.length };
   const pageStart = currentPage.startIdx;
   const visibleWords = words.slice(currentPage.startIdx, currentPage.endIdx);
 
-  let fontSize = 44;
+  let fontSize = maxWordsPerBeat <= 3 ? 48 : 44;
   let overflow = false;
   let laidOutRows: MeasuredWord[][] = [];
   let rowHeight = 56;
@@ -179,16 +202,18 @@ export function buildKaraokeCaptionContainer(
     const measured: MeasuredWord[] = visibleWords.map((w, localIdx) => {
       const globalIdx = pageStart + localIdx;
       const nfcWord = w.text.normalize('NFC');
-      let width = Math.max(fontSize * 0.65, nfcWord.length * fontSize * 0.56);
+      const displayText = params.uppercase ? nfcWord.toLocaleUpperCase('vi-VN') : nfcWord;
+      let width = Math.max(fontSize * 0.65, displayText.length * fontSize * 0.56);
       let height = Math.round(fontSize * 1.25);
       if (hasDom) {
-        const probe = new Text({ text: nfcWord, style: measureStyle });
+        const probe = new Text({ text: displayText, style: measureStyle });
         width = probe.width;
         height = probe.height;
         probe.destroy();
       }
       return {
         word: w,
+        displayText,
         width,
         height,
         isActive: globalIdx === effectiveActiveIdx,
@@ -229,7 +254,9 @@ export function buildKaraokeCaptionContainer(
     return Math.max(best, rowW);
   }, 240);
 
-  const safeLayout = getSafeZoneLayout(params.stageWidth, params.stageHeight ?? 1920);
+  const safeLayout = getSafeZoneLayout(params.stageWidth, params.stageHeight ?? 1920, {
+    safeZoneBottomPct: params.safeZoneBottomPct,
+  });
   const boxW = Math.min(maxBoxW, maxRowW + 60);
   const boxH = laidOutRows.length * rowHeight + 32;
   const minBoxY = Math.max((params.safeTop ?? safeLayout.safeTop) + 20, safeLayout.captionBand.y);
@@ -272,7 +299,7 @@ export function buildKaraokeCaptionContainer(
       }
 
       const wordText = new Text({
-        text: item.word.text.normalize('NFC'),
+        text: item.displayText,
         style: new TextStyle({
           fontFamily: 'Be Vietnam Pro, Plus Jakarta Sans, sans-serif',
           fontSize,

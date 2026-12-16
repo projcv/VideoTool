@@ -53,6 +53,7 @@ export {
 } from './registry';
 export {
   buildExtendedQaChecks,
+  buildProjectStyleFromPack,
   buildStyleQaChecks,
   inferSceneType,
   normalizeProjectStyleConfig,

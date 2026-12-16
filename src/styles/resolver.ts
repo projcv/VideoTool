@@ -1,3 +1,5 @@
+import { getPackById } from '../packs/registry';
+import type { ProductionPack } from '../packs/types';
 import {
   DEFAULT_PROJECT_STYLE,
   ProjectStyleConfigSchema,
@@ -13,6 +15,87 @@ import { defaultStyleRegistry, normalizeStylePackId, type StylePackRegistry } fr
 import type { ResolvedProjectStyles, ResolvedShotStyle, StyleConsistencyWarning } from './types';
 
 const SENTENCE_END_REGEX = /[.?!…]["'”’)\]]*\s*$/;
+
+/**
+ * Derive a deterministic ProjectStyleConfig baseline directly from a ProductionPack.
+ * Keeps engine resolution data-driven with zero scattered packId conditionals.
+ */
+export function buildProjectStyleFromPack(
+  pack: ProductionPack,
+  overrides?: Partial<ProjectStyleConfig>,
+): ProjectStyleConfig {
+  const packLookId = normalizeStylePackId(pack.engine.lookId);
+  const packCaptionId = pack.captions.presetId.startsWith('caption-')
+    ? pack.captions.presetId
+    : `caption-${pack.captions.presetId}`;
+  const packMusicId =
+    pack.audio.bgmMood === 'none'
+      ? 'music-none'
+      : pack.audio.bgmMood.startsWith('music-')
+        ? pack.audio.bgmMood
+        : `music-${pack.audio.bgmMood}`;
+  const packSceneQuality = pack.engine.stageMode === 'three-25d' ? 'enhanced' : 'standard';
+
+  const normalizedOverridePrimary = overrides?.primaryLook
+    ? normalizeStylePackId(overrides.primaryLook)
+    : undefined;
+  const hasExplicitPrimaryLook = Boolean(
+    normalizedOverridePrimary && normalizedOverridePrimary !== DEFAULT_PROJECT_STYLE.primaryLook,
+  );
+  const effectivePrimaryLook = hasExplicitPrimaryLook ? normalizedOverridePrimary! : packLookId;
+
+  const normalizedOverrideAllowed = overrides?.allowedLooks?.map(normalizeStylePackId).filter(Boolean) ?? [];
+  const hasExplicitAllowedLooks =
+    normalizedOverrideAllowed.length > 1 ||
+    (normalizedOverrideAllowed.length === 1 &&
+      normalizedOverrideAllowed[0] !== DEFAULT_PROJECT_STYLE.primaryLook);
+  const baseAllowed = hasExplicitAllowedLooks
+    ? Array.from(new Set([effectivePrimaryLook, ...normalizedOverrideAllowed]))
+    : [effectivePrimaryLook];
+
+  const normalizedOverrideCamera = overrides?.camera ? normalizeStylePackId(overrides.camera) : undefined;
+  const hasExplicitCamera = Boolean(
+    normalizedOverrideCamera && normalizedOverrideCamera !== DEFAULT_PROJECT_STYLE.camera,
+  );
+  const effectiveCamera = hasExplicitCamera
+    ? normalizedOverrideCamera!
+    : pack.engine.cameraDefaults.cameraPackId || DEFAULT_PROJECT_STYLE.camera;
+
+  const normalizedOverrideCaption = overrides?.caption ? normalizeStylePackId(overrides.caption) : undefined;
+  const hasExplicitCaption = Boolean(
+    normalizedOverrideCaption && normalizedOverrideCaption !== DEFAULT_PROJECT_STYLE.caption,
+  );
+  const effectiveCaption = hasExplicitCaption ? normalizedOverrideCaption! : packCaptionId;
+
+  const normalizedOverrideMusicPack = overrides?.music?.pack
+    ? normalizeStylePackId(overrides.music.pack)
+    : undefined;
+  const hasExplicitMusicPack = Boolean(
+    normalizedOverrideMusicPack && normalizedOverrideMusicPack !== DEFAULT_PROJECT_STYLE.music.pack,
+  );
+
+  return normalizeProjectStyleConfig({
+    ...DEFAULT_PROJECT_STYLE,
+    ...overrides,
+    primaryLook: effectivePrimaryLook,
+    allowedLooks: baseAllowed,
+    camera: effectiveCamera,
+    caption: effectiveCaption,
+    sceneQuality:
+      overrides?.sceneQuality && overrides.sceneQuality !== DEFAULT_PROJECT_STYLE.sceneQuality
+        ? overrides.sceneQuality
+        : packSceneQuality,
+    autoDirect:
+      overrides?.autoDirect !== undefined && overrides.autoDirect !== DEFAULT_PROJECT_STYLE.autoDirect
+        ? overrides.autoDirect
+        : pack.engine.cameraDefaults.autoDirectEnabled,
+    music: {
+      ...DEFAULT_PROJECT_STYLE.music,
+      ...overrides?.music,
+      pack: hasExplicitMusicPack ? normalizedOverrideMusicPack! : packMusicId,
+    },
+  });
+}
 
 /**
  * Suy luận loại cảnh (sceneType) tất định khi kịch bản không khai báo tường minh.
@@ -80,6 +163,7 @@ export function normalizeProjectStyleConfig(raw?: Partial<ProjectStyleConfig>): 
 
 /**
  * Giải mã phong cách cuối cùng cho từng cảnh trong kịch bản, đồng thời kiểm tra các ràng buộc nhất quán:
+ * 0. Nếu kịch bản gắn `packId` (ProductionPack), lấy thiết lập của Pack làm đường cơ sở ưu tiên cao nhất trước ghi đè theo cảnh.
  * 1. Mọi look ghi đè theo cảnh phải tồn tại trong registry và nằm trong allowedLooks.
  * 2. Giới hạn số lần đổi look trong một video.
  * 3. Cảnh báo nếu đổi look ngay giữa một câu thoại bị cắt dở.
@@ -90,7 +174,11 @@ export function resolveProjectStyles(
   projectStyle?: ProjectStyleConfig,
   registry: StylePackRegistry = defaultStyleRegistry,
 ): ResolvedProjectStyles {
-  const config = normalizeProjectStyleConfig(script.style ?? projectStyle ?? DEFAULT_PROJECT_STYLE);
+  const activePack = script.packId ? getPackById(script.packId) : undefined;
+  const rawStyle = script.style ?? projectStyle ?? DEFAULT_PROJECT_STYLE;
+  const config = activePack
+    ? buildProjectStyleFromPack(activePack, rawStyle)
+    : normalizeProjectStyleConfig(rawStyle);
   const warnings: StyleConsistencyWarning[] = [];
   const errors: StyleConsistencyWarning[] = [];
 

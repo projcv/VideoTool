@@ -9,8 +9,8 @@ export interface StudioStyleComboPreset extends StyleComboPreset {
 }
 
 /**
- * 3 Combo phong cách dựng sẵn, luôn tương thích với các look hiện có trong registry.
- * Ở các giai đoạn 4 & 9, khi look mới được đăng ký, combo có thể mở rộng tự động mà không phá cấu trúc.
+ * @deprecated Legacy mixed-look combo presets retained strictly for backward compatibility.
+ * Prefer selecting one isolated `ProductionPack` from `src/packs/` (registry.ts) instead.
  */
 export const STYLE_COMBO_PRESETS: readonly StudioStyleComboPreset[] = [
   {

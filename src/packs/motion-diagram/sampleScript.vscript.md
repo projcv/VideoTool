@@ -1,30 +1,39 @@
 ---
 pack: motion-diagram
-title: Cách lãi kép nhân đôi khoản tiết kiệm theo thời gian
+title: Vòng lặp phản hồi giúp hệ thống tự tối ưu
 ratio: 9:16
 cast:
-  - minh: Anh Minh (male)
+  - host: Thầy Nam (male)
 ---
 
-## SH001 | scene: studio-board | cam: static | light: studio | duration: 4.5s
-- prop: coin-stack [left] state=pulse
-- prop: chart-up [right] state=float
+## SH001 | scene: studio-board | cam: static | light: studio | size: wide | duration: 4.0s
+- host [left]: pose=point, mood=neutral, facing=right
+- prop: gear [right] state=spin
 - sfx: click
 - transition: fade
-> Chào các bạn! Hôm nay chúng ta cùng xem nguyên lý lãi kép hoạt động ra sao chỉ qua ba bước trực quan nhé!
+> Chào các bạn! Mọi hệ thống ổn định đều vận hành nhờ ba mắt xích cốt lõi nối tiếp nhau.
 
-## SH002 | scene: studio-board | cam: zoom-in | light: studio | duration: 4.5s
-- prop: gear [left] state=spin
-- prop: arrow-right [center] state=none
-- prop: coin-stack [right] state=bounce
-- sfx: pop
-- transition: slide
-> Ở giai đoạn đầu tiền lãi tăng khá chậm, nhưng khi tiền lãi tiếp tục sinh thêm lãi, đường cong sẽ dốc lên rất nhanh.
-
-## SH003 | scene: studio-board | cam: static | light: studio | duration: 4.0s
-- minh [left]: pose=point, mood=happy
+## SH002 | scene: studio-board | cam: static | light: studio | size: wide | duration: 4.2s
+- host: clear
 - prop: clear
-- prop: chart-up [right] state=pulse
+- prop: document [left] state=pulse
+- prop: arrow-right [center] state=none
+- prop: gear [right] state=spin
+- sfx: click
+- transition: slide
+> Đầu tiên, dữ liệu đầu vào đi qua bộ xử lý trung tâm để chuyển thành kết quả đo lường được.
+
+## SH003 | scene: science-lab | cam: static | light: studio | size: medium | duration: 4.2s
+- prop: clear
+- prop: chart-up [center] state=pulse
 - sfx: ding
+- transition: wipe
+> Sau đó, vòng phản hồi so sánh kết quả thực tế với mục tiêu để điều chỉnh sai lệch ngay lập tức.
+
+## SH004 | scene: studio-board | cam: static | light: studio | size: wide | duration: 4.0s
+- host [left]: pose=talk, mood=happy, facing=right
+- prop: clear
+- prop: lightbulb [right] state=glow
+- sfx: chime
 - transition: fade
-> Bắt đầu sớm và duy trì đều đặn chính là chìa khóa lớn nhất. Hãy bấm đăng ký kênh để đón xem tập mới nhất nhé!
+> Hiểu đúng vòng lặp phản hồi giúp bạn tối ưu mọi quy trình. Đăng ký kênh để xem thêm sơ đồ mới nhé!

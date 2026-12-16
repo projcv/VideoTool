@@ -1,4 +1,5 @@
 import type { Texture } from 'pixi.js';
+import { getPackById, type ProductionPack } from '../../packs';
 import { computeRgbaChecksum, DeterministicFrameRenderer } from '../../render/frameRenderer';
 import { resolveAutoDirectForScript, type AutoDirectDecision } from '../../scene/autoDirect';
 import { validateSceneLogic } from '../../scene/sceneValidator';
@@ -69,7 +70,9 @@ export async function exportProjectVideo(params: {
   const dims = getStageDimensionsForAspectRatio(aspectRatio, project.settings.exportPreset);
   const width = isDraft ? dims.width : project.settings.width;
   const height = isDraft ? dims.height : project.settings.height;
-  const fps = isDraft ? 15 : project.settings.fps;
+  const activePackId = project.packId ?? project.script.packId;
+  const activePack = activePackId ? getPackById(activePackId) : undefined;
+  const fps = isDraft ? 15 : (activePack?.meta.fps ?? project.settings.fps);
 
   const exportTimeline: Timeline = {
     ...timeline,
@@ -93,14 +96,19 @@ export async function exportProjectVideo(params: {
   const resolvedShotStylesById = new Map<string, ResolvedShotStyle>(
     resolvedStyles.shots.map((s) => [s.shotId, s]),
   );
-  const sceneQuality: SceneQuality = resolvedStyles.config.sceneQuality ?? 'standard';
+  const sceneQuality: SceneQuality = activePack
+    ? activePack.engine.stageMode === 'three-25d'
+      ? 'enhanced'
+      : 'standard'
+    : (resolvedStyles.config.sceneQuality ?? 'standard');
+  const effectiveCaptionStyle: CaptionStyle = activePack?.captions.presetId ?? project.settings.captionStyle;
   const autoDirectByShotId = resolveAutoDirectForScript(project.script, Boolean(resolvedStyles.config.autoDirect));
   const externalBgTexturesByPath = await loadExternalBackgroundTextures(project.script);
 
   const renderOptions = {
     showSafeArea: false,
     captionsEnabled: project.settings.captionsEnabled,
-    captionStyle: project.settings.captionStyle,
+    captionStyle: effectiveCaptionStyle,
     // Tách biệt HUD xem trước và HUD xuất video: mặc định tắt SH001 khi xuất bản thật
     showShotCodeHud: Boolean(project.settings.exportShowShotCodeHud),
     seed: project.script.meta.seed,
@@ -108,6 +116,7 @@ export async function exportProjectVideo(params: {
     sceneQuality,
     autoDirectByShotId,
     externalBgTexturesByPath,
+    activePack,
   };
 
   onProgress({
@@ -173,6 +182,7 @@ interface ExportRenderOptions {
   sceneQuality: SceneQuality;
   autoDirectByShotId: ReadonlyMap<string, AutoDirectDecision>;
   externalBgTexturesByPath: ReadonlyMap<string, Texture>;
+  activePack?: ProductionPack;
 }
 
 async function runRemotionServerExport(params: {
@@ -548,6 +558,7 @@ async function runBrowserFallbackExport(params: {
     (() => {
       const sceneWarns = validateSceneLogic(project.script, project.characters, {
         enhanced: renderOptions.sceneQuality === 'enhanced',
+        activePack: renderOptions.activePack,
       });
       return {
         id: 'scene-scale-logic',
@@ -610,15 +621,19 @@ export async function verifyDeterminismOnProject(
 ): Promise<{ passed: boolean; samples: Array<{ frame: number; hashA: string; hashB: string; match: boolean }> }> {
   const renderer = new DeterministicFrameRenderer();
   await renderer.init({ width: 360, height: 640 });
+  const activePackId = project.packId ?? project.script.packId;
+  const activePack = activePackId ? getPackById(activePackId) : undefined;
   const resolvedStyles = resolveProjectStyles(project.script, project.style ?? DEFAULT_PROJECT_STYLE);
   const resolvedShotStylesById = new Map<string, ResolvedShotStyle>(
     resolvedStyles.shots.map((rs) => [rs.shotId, rs]),
   );
   const captionPack = defaultStyleRegistry.getManifest(resolvedStyles.config.caption);
   const effectiveCaptionStyle =
+    activePack?.captions.presetId ??
     (typeof captionPack?.params.captionStyle === 'string'
       ? (captionPack.params.captionStyle as CaptionStyle)
-      : undefined) ?? project.settings.captionStyle;
+      : undefined) ??
+    project.settings.captionStyle;
   const externalBgTexturesByPath = await loadExternalBackgroundTextures(project.script);
   const autoDirectByShotId = resolveAutoDirectForScript(project.script, Boolean(resolvedStyles.config.autoDirect));
   const options = {
@@ -628,9 +643,14 @@ export async function verifyDeterminismOnProject(
     showShotCodeHud: Boolean(project.settings.exportShowShotCodeHud),
     seed: project.script.meta.seed,
     resolvedShotStylesById,
-    sceneQuality: resolvedStyles.config.sceneQuality ?? ('standard' as SceneQuality),
+    sceneQuality: activePack
+      ? activePack.engine.stageMode === 'three-25d'
+        ? ('enhanced' as SceneQuality)
+        : ('standard' as SceneQuality)
+      : (resolvedStyles.config.sceneQuality ?? ('standard' as SceneQuality)),
     autoDirectByShotId,
     externalBgTexturesByPath,
+    activePack,
   };
   const mid = Math.floor(timeline.totalFrames / 2);
   const frameList = [0, Math.min(30, timeline.totalFrames - 1), mid, Math.min(mid + 15, timeline.totalFrames - 1)];

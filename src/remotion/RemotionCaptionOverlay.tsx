@@ -1,6 +1,7 @@
 import React from 'react';
 import { spring, useVideoConfig } from 'remotion';
 import { getRemotionCaptionBoxStyle } from '../layout/safeZones';
+import type { PackCaptionPreset } from '../packs/types';
 import type { CaptionStyle, TimelineLine } from '../shared/schemas';
 import { partitionKaraokePages } from '../styles/captions';
 
@@ -11,11 +12,18 @@ export interface RemotionCaptionOverlayProps {
   hasExplainer: boolean;
   stageWidth?: number;
   stageHeight?: number;
+  /** Optional pack-driven caption configuration (maxWordsPerBeat, uppercase, safeZoneBottomPct, presetId) */
+  packCaption?: Partial<PackCaptionPreset>;
+}
+
+function formatCaptionText(raw: string, uppercase: boolean): string {
+  const nfc = raw.normalize('NFC');
+  return uppercase ? nfc.toLocaleUpperCase('vi-VN') : nfc;
 }
 
 /**
  * Phụ đề đặt trong dải Safe Zone thống nhất (`src/layout/safeZones.ts`):
- * - 9:16: 62%–80% chiều cao khung hình, tránh hẳn nhân vật (20%–60%) và dải UI 20% đáy Shorts/TikTok.
+ * - 9:16: đọc `safeZoneBottomPct` từ `pack.captions` (~22%–26% cách đáy), tránh hẳn đạo cụ tiền cảnh & dải UI Shorts/TikTok.
  * - 16:9: 78%–92% chiều cao khung hình, tránh che nhân vật & thanh tiến độ YouTube.
  */
 export const RemotionCaptionOverlay: React.FC<RemotionCaptionOverlayProps> = ({
@@ -25,12 +33,18 @@ export const RemotionCaptionOverlay: React.FC<RemotionCaptionOverlayProps> = ({
   hasExplainer: _hasExplainer,
   stageWidth = 1080,
   stageHeight = 1920,
+  packCaption,
 }) => {
   const { fps } = useVideoConfig();
 
   if (!activeLine || !activeLine.text.trim()) {
     return null;
   }
+
+  const effectivePreset: CaptionStyle = packCaption?.presetId ?? stylePreset;
+  const maxWordsPerBeat = packCaption?.maxWordsPerBeat ?? 7;
+  const uppercase = Boolean(packCaption?.uppercase);
+  const safeZoneBottomPct = packCaption?.safeZoneBottomPct;
 
   const lineElapsedFrames = Math.max(0, ((timeMs - activeLine.startMs) / 1000) * fps);
   const enterSpring = spring({
@@ -43,13 +57,15 @@ export const RemotionCaptionOverlay: React.FC<RemotionCaptionOverlayProps> = ({
   const translateYOffset = (1 - enterSpring) * 16;
   const containerOpacity = Math.min(1, enterSpring * 1.4);
 
-  const isKaraoke = stylePreset === 'karaoke' && activeLine.words.length > 0;
-  const isPaperTag = stylePreset === 'paper-tag';
-  const isMathPlate = stylePreset === 'math-plate';
-  const isBoldOutline = stylePreset === 'bold-outline';
-  const isMinimalBar = stylePreset === 'minimal-bar';
+  const isKaraoke = effectivePreset === 'karaoke' && activeLine.words.length > 0;
+  const isPaperTag = effectivePreset === 'paper-tag';
+  const isMathPlate = effectivePreset === 'math-plate';
+  const isBoldOutline = effectivePreset === 'bold-outline';
+  const isMinimalBar = effectivePreset === 'minimal-bar';
 
-  const safeCaptionStyle = getRemotionCaptionBoxStyle(stageWidth, stageHeight);
+  const safeCaptionStyle = getRemotionCaptionBoxStyle(stageWidth, stageHeight, {
+    safeZoneBottomPct,
+  });
 
   const wrapperStyle: React.CSSProperties = {
     position: 'absolute',
@@ -67,7 +83,8 @@ export const RemotionCaptionOverlay: React.FC<RemotionCaptionOverlayProps> = ({
     zIndex: 30,
   };
 
-  if (isKaraoke) {
+  // Word-chunked beat display for karaoke OR short punchy uppercase packs (maxWordsPerBeat <= 4)
+  if (isKaraoke || (activeLine.words.length > 0 && maxWordsPerBeat <= 4)) {
     const words = activeLine.words;
     const foundIdx = words.findIndex((w) => timeMs >= w.startMs && timeMs < w.endMs);
     const activeIdx =
@@ -76,7 +93,7 @@ export const RemotionCaptionOverlay: React.FC<RemotionCaptionOverlayProps> = ({
         : words.length > 0 && timeMs >= (words[words.length - 1]?.endMs ?? 0)
           ? words.length - 1
           : 0;
-    const pages = partitionKaraokePages(words, 7);
+    const pages = partitionKaraokePages(words, maxWordsPerBeat);
     const currentPage =
       pages.find((p) => activeIdx >= p.startIdx && activeIdx < p.endIdx) ??
       pages[0] ?? { startIdx: 0, endIdx: words.length };
@@ -86,11 +103,25 @@ export const RemotionCaptionOverlay: React.FC<RemotionCaptionOverlayProps> = ({
       <div style={wrapperStyle}>
         <div
           style={{
-            background: 'rgba(11, 14, 20, 0.74)',
-            border: '2px solid rgba(51, 65, 85, 0.75)',
-            borderRadius: 22,
-            padding: '14px 24px',
-            boxShadow: '0 14px 36px rgba(2, 6, 23, 0.42)',
+            background: isBoldOutline
+              ? 'rgba(11, 14, 20, 0.56)'
+              : isPaperTag
+                ? 'rgba(250, 243, 224, 0.96)'
+                : isMathPlate
+                  ? 'rgba(14, 14, 16, 0.92)'
+                  : 'rgba(11, 14, 20, 0.74)',
+            border: isPaperTag
+              ? '4px solid #334155'
+              : isMathPlate
+                ? '3px solid rgba(41, 171, 202, 0.92)'
+                : isBoldOutline
+                  ? '2px solid rgba(254, 240, 138, 0.35)'
+                  : '2px solid rgba(51, 65, 85, 0.75)',
+            borderRadius: isPaperTag || isMathPlate ? 14 : 22,
+            padding: maxWordsPerBeat <= 3 ? '14px 28px' : '14px 24px',
+            boxShadow: isPaperTag
+              ? '6px 8px 0 rgba(15, 23, 42, 0.3)'
+              : '0 14px 36px rgba(2, 6, 23, 0.42)',
             display: 'flex',
             flexWrap: 'wrap',
             justifyContent: 'center',
@@ -99,9 +130,10 @@ export const RemotionCaptionOverlay: React.FC<RemotionCaptionOverlayProps> = ({
             rowGap: 8,
             maxWidth: '100%',
             fontFamily: "'Be Vietnam Pro', 'Plus Jakarta Sans', sans-serif",
-            fontSize: 38,
+            fontSize: maxWordsPerBeat <= 3 ? 44 : 38,
             fontWeight: 800,
-            lineHeight: 1.26,
+            letterSpacing: uppercase ? '0.02em' : undefined,
+            lineHeight: 1.24,
             textAlign: 'center',
           }}
         >
@@ -117,35 +149,40 @@ export const RemotionCaptionOverlay: React.FC<RemotionCaptionOverlayProps> = ({
               ? spring({
                   frame: wordElapsedFrames,
                   fps,
-                  durationInFrames: Math.max(4, Math.round(fps * 0.18)),
-                  config: { damping: 12, stiffness: 260, mass: 0.55 },
+                  durationInFrames: Math.max(4, Math.round(fps * 0.16)),
+                  config: { damping: 12, stiffness: 280, mass: 0.5 },
                 })
               : 0;
 
-            const scale = isActive ? 1 + wordPop * 0.09 : 1;
-            const color = isActive
-              ? '#fde047'
-              : word.emphasis
-                ? '#38bdf8'
-                : isSpoken
-                  ? '#ffffff'
-                  : '#cbd5e1';
+            const scale = isActive ? 1 + wordPop * 0.1 : 1;
+            const color = isPaperTag
+              ? isActive
+                ? '#b45309'
+                : '#1e293b'
+              : isActive
+                ? '#fde047'
+                : word.emphasis
+                  ? '#38bdf8'
+                  : isSpoken
+                    ? '#ffffff'
+                    : '#e2e8f0';
 
             return (
               <span
                 key={`${globalIdx}-${word.text}`}
                 style={{
                   display: 'inline-block',
-                  padding: isActive ? '2px 12px' : '2px 4px',
+                  padding: isActive && isKaraoke ? '2px 12px' : '2px 4px',
                   borderRadius: 12,
-                  backgroundColor: isActive ? 'rgba(37, 99, 235, 0.65)' : 'transparent',
+                  backgroundColor: isActive && isKaraoke ? 'rgba(37, 99, 235, 0.65)' : 'transparent',
                   color,
                   transform: `scale(${scale.toFixed(4)})`,
-                  textShadow:
-                    '0 3px 0 #0b0e14, -2px -2px 0 #0b0e14, 2px -2px 0 #0b0e14, -2px 2px 0 #0b0e14, 2px 2px 0 #0b0e14',
+                  textShadow: isPaperTag
+                    ? 'none'
+                    : '0 3px 0 #0b0e14, -2px -2px 0 #0b0e14, 2px -2px 0 #0b0e14, -2px 2px 0 #0b0e14, 2px 2px 0 #0b0e14',
                 }}
               >
-                {word.text.normalize('NFC')}
+                {formatCaptionText(word.text, uppercase)}
               </span>
             );
           })}
@@ -208,12 +245,13 @@ export const RemotionCaptionOverlay: React.FC<RemotionCaptionOverlayProps> = ({
           fontFamily: "'Be Vietnam Pro', 'Plus Jakarta Sans', sans-serif",
           fontSize: 40,
           fontWeight: 800,
+          letterSpacing: uppercase ? '0.02em' : undefined,
           lineHeight: 1.3,
           textAlign: 'center',
           wordBreak: 'break-word',
         }}
       >
-        {activeLine.text.normalize('NFC')}
+        {formatCaptionText(activeLine.text, uppercase)}
       </div>
     </div>
   );

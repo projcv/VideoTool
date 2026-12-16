@@ -2,6 +2,7 @@ export {
   computeDeterministicDuckingCurve,
   decodeWavToMonoFloat32,
   mixProjectAudioPcm48k,
+  trimLeadingTrailingSilencePcm,
   type DuckingQaMetrics,
   type MixedAudioResult,
   type VoiceClipInput,

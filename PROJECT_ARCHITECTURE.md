@@ -163,3 +163,44 @@ RenderVideoTool/
 - **Thế giới Liên kết & Liên tục (`src/world/`)**:
   - `WorldDefinition`, `Biomes`, `WorldHeightmap`, `InstancedMesh` scatter, cổng 2 chiều nội/ngoại thất (`Portal`), lập lộ trình đa vùng (`Route` Dijkstra), `Transitions`, kiểm tra liên tục `WorldState` (trang phục, vật cầm tay, đồng hồ) và thế giới mẫu `coastal_valley_01` (5 vùng: Làng – Biển – Rừng – Núi – Thành phố) cùng CLI `npm run world:validate | world:catalog | world:new | region:new` (tự sinh `docs/WORLD_CATALOG.md`).
 
+---
+
+## 6. Kiến trúc Production Packs, Phiên Fresh-Start & Dual-File `product/` (v5.0)
+
+### 6.1 Mô hình Phiên Làm Việc Không Trạng Thái (Stateless Fresh-Start) + Kho Tài Nguyên Dùng Lại (Reusable Asset Vault)
+- **Mỗi lần mở ứng dụng là một phiên mới tinh:** Người dùng khởi đầu trực tiếp tại **Pack Launcher** (`PackLauncherView.tsx`), chọn 1 trong **7 Production Pack** cô lập hoàn toàn và mở thẳng **4-Step Pack Workspace** (`1. Script` → `2. Cast & Assets` → `3. Preview & Direct` → `4. Export`). Ứng dụng không tự nạp lại lịch sử dự án mẫu hay danh sách dự án dở dang.
+- **Kho tài nguyên dùng lại bền vững (Reusable Asset Vault):** Các tài sản người dùng tạo hoặc lưu lại được giữ bền vững xuyên suốt mọi phiên mới:
+  - Nhân vật (`local-characters/` & `StudioLibrary.characters`)
+  - Bối cảnh tùy biến (`StudioLibrary.customBackgrounds`)
+  - Vật thể / Đạo cụ tùy biến (`StudioLibrary.customObjects`)
+  - Giọng đọc cục bộ (`local-voices/` / VieNeu-TTS) & Nhạc nền cục bộ (`local-music/`)
+- Khi xuất Prompt Context cho AI viết kịch bản (`GET /api/packs/:packId/context`), hệ thống tự động ghép `SKILL.md` của gói đang chọn với toàn bộ tài nguyên dựng sẵn + Kho tài nguyên dùng lại thành một danh mục nhất quán.
+
+### 6.2 Quy ước Xuất Video 2 Tệp vào `product/` (`productOutputService.ts`)
+- Mọi lượt xuất video hoàn chỉnh (cả **FFmpeg Direct Pipe** lẫn **Remotion Server Render**) đều tự động lưu đồng bộ vào thư mục có dấu thời gian dưới gốc dự án:
+  ```text
+  product/<YYYYMMDD-HHmmss>_<slug>/
+  ├── <slug>.mp4          # Video MP4 H.264 + AAC 48kHz + chuẩn hóa -14 LUFS
+  └── <slug>.vscript.md   # Kịch bản Markdown .vscript.md tương ứng (nguồn gốc hoặc serialize sạch)
+  ```
+- Quy ước này giúp người dùng luôn có bản video thành phẩm đi kèm đúng kịch bản nguồn để tái sản xuất, chỉnh sửa hoặc lưu trữ lâu dài mà không phụ thuộc lịch sử dự án tạm.
+
+### 6.3 Hệ thống 7 Production Packs Độc Lập (`src/packs/`)
+- Engine dựng hình (`frameRenderer.ts`, `composer.ts`, `CartoonVideoComposition.tsx`, `threeStageRenderer.ts`), phụ đề (`RemotionCaptionOverlay.tsx`, `captions.ts`, `safeZones.ts`), kiểm duyệt (`LogicLinter.ts`, `sceneValidator.ts`), giọng đọc & âm thanh (`ttsClient.ts`, `shared/audio/mixer.ts`, `sfxSynth.ts`, `ffmpegService.ts`) đều **đọc dữ liệu trực tiếp từ `ProductionPack`** (data-driven), không rải nhánh `if (packId === ...)`.
+- **7 gói sản xuất độc lập, phi chủ đề (topic-agnostic):**
+  1. `sticker-diorama-25d` (`three-25d`, viền sticker trắng 10px, khung nhân vật 40%–55%, chống che mặt tiền cảnh, đèn động `PointLight` + bloom theo trạng thái đạo cụ `active`/`on`/`powered`, camera `desk_medium` / `reaction_closeup` / `cutaway_overview`, 2D beat overlays `spark-burst` / `shock-lines` / `pulse-rings` / `wave-line` / `sweat-drop` / `exclamation`).
+  2. `classic-2d-cartoon` (`pixi-2d`, dàn dựng đối thoại 2D đa nhân vật, quy tắc 180°, tương thích ngược kịch bản JSON v3.1/v3.2).
+  3. `painted-2d-parallax` (`three-25d`, chiều sâu hội họa đa lớp, hiệu ứng thời tiết hữu cơ, nhịp máy drift/pan điện ảnh).
+  4. `papercut-25d` (`three-25d`, thủ công cắt giấy nhiều tầng bóng đổ mềm, chuyển cảnh `paper-wipe` + tiếng lật giấy).
+  5. `riso-editorial` (`pixi-2d`, in Risograph 2–3 bản mực halftone, phụ đề karaoke in hoa 4 từ/nhịp, bố cục báo chí sắc nét).
+  6. `ink-crosshatch` (`pixi-2d`, nét mực gạch bóng chiaroscuro, góc máy kịch tính, nhịp kể trinh thám/hồ sơ).
+  7. `motion-diagram` (`remotion-diagram`, lưới tọa độ sạch, tiến độ bước Remotion, hỗ trợ chế độ không nhân vật `allowNoCharacter: true`).
+- Ảnh xem trước SVG tất định cho cả 7 gói được đặt tại `public/packs/<packId>.svg` và hiển thị trực tiếp trong `PackLauncherView`.
+
+### 6.4 Thêm một Production Pack mới chỉ trong 1 thư mục
+1. Tạo thư mục `src/packs/<new-pack-id>/` gồm đúng **9 tệp chuẩn hóa**: `index.ts`, `manifest.ts`, `SKILL.md`, `scriptRules.ts`, `visualPreset.ts`, `captionPreset.ts`, `audioPreset.ts`, `assets.ts`, `sampleScript.vscript.md`.
+2. Tạo ảnh xem trước tất định tại `public/packs/<new-pack-id>.svg` và trỏ `meta.thumbnail = '/packs/<new-pack-id>.svg'`.
+3. Thêm `<new-pack-id>` vào `PACK_ID_VALUES` (`src/packs/types.ts`) và đăng ký trong `PRODUCTION_PACKS` (`src/packs/registry.ts`).
+4. Chạy `npm test` — toàn bộ kiểm thử đăng ký gói, biên dịch `sampleScript.vscript.md`, kiểm duyệt `LogicLinter` và tồn tại ảnh thumbnail tự động bao phủ gói mới.
+
+

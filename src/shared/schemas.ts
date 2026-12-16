@@ -159,11 +159,24 @@ export const CameraPresetSchema = z.enum([
   'over_shoulder',
   'two_shot',
   'top_down',
+  'desk_medium',
+  'reaction_closeup',
+  'cutaway_overview',
+]);
+
+export const BeatOverlayTypeSchema = z.enum([
+  'spark-burst',
+  'shock-lines',
+  'pulse-rings',
+  'wave-line',
+  'sweat-drop',
+  'exclamation',
 ]);
 
 export const ShotFxSchema = z.object({
   dust: z.boolean().optional(),
   fogDensity: z.number().min(0).max(1).optional(),
+  beatOverlays: z.array(BeatOverlayTypeSchema).max(4).optional(),
 });
 
 export const TimeOfDaySchema = z.enum(['day', 'sunset', 'night']);
@@ -558,6 +571,7 @@ export const ShotPropPlacementSchema = z.object({
   standAt: StandAtSchema.optional(),
   glow: z.boolean().optional(),
   glowColor: z.string().regex(HEX_COLOR_REGEX).optional(),
+  state: z.enum(['idle', 'active', 'on', 'off', 'powered', 'open', 'closed']).optional(),
   stickerOutline: z.boolean().optional(),
   attachedCharacterId: KebabIdSchema.optional(),
   attachedHand: z.enum(['right', 'left']).optional(),
@@ -868,6 +882,7 @@ export type SceneQuality = z.infer<typeof SceneQualitySchema>;
 export type CameraAngle = z.infer<typeof CameraAngleSchema>;
 export type ShotSize = z.infer<typeof ShotSizeSchema>;
 export type CameraPreset = z.infer<typeof CameraPresetSchema>;
+export type BeatOverlayType = z.infer<typeof BeatOverlayTypeSchema>;
 export type ShotFx = z.infer<typeof ShotFxSchema>;
 export type TimeOfDay = z.infer<typeof TimeOfDaySchema>;
 export type PropScaleMode = z.infer<typeof PropScaleModeSchema>;

@@ -1,7 +1,15 @@
 import { ArrowLeft, Box, Image as ImageIcon, Users } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import type { ProductionPack } from '../../../packs';
-import { EMPTY_STUDIO_LIBRARY, type Project, type StudioLibrary } from '../../../shared/schemas';
+import type { Project, StudioLibrary } from '../../../shared/schemas';
+
+const EMPTY_STUDIO_LIBRARY: StudioLibrary = {
+  version: 1,
+  updatedAt: '',
+  characters: [],
+  customBackgrounds: [],
+  customObjects: [],
+};
 import { studioApi } from '../../services/apiClient';
 import type { TtsVoiceOption } from '../../services/ttsClient';
 import { Button, Tabs } from '../../ui';

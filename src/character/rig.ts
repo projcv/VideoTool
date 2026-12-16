@@ -219,16 +219,24 @@ function drawLegGraphics(params: {
 }
 
 /** Dựng cây khung xương vector PixiJS v8 hỗ trợ 4 phong cách hoạt hình (classic, stick-sticker, chibi, flat-minimal), 5 lứa tuổi, râu ria và trang phục đa chủ đề */
-export function buildCharacterView(character: Character): CharacterRigView {
-  const rigStyle = character.rigStyle ?? 'classic';
+export interface BuildCharacterViewOptions {
+  stickerOutlinePx?: number;
+  rigStyleOverride?: Character['rigStyle'];
+}
+
+export function buildCharacterView(
+  character: Character,
+  options?: BuildCharacterViewOptions,
+): CharacterRigView {
+  const rigStyle = options?.rigStyleOverride ?? character.rigStyle ?? 'classic';
   if (rigStyle === 'stick-sticker') {
-    return buildStickStickerRig(character);
+    return buildStickStickerRig(character, options);
   }
   if (rigStyle === 'chibi') {
-    return buildChibiRig(character);
+    return buildChibiRig(character, options);
   }
   if (rigStyle === 'flat-minimal') {
-    return buildFlatMinimalRig(character);
+    return buildFlatMinimalRig(character, options);
   }
 
   const root = new Container();
@@ -268,8 +276,10 @@ export function buildCharacterView(character: Character): CharacterRigView {
   root.addChild(shadow);
 
   const actorContent = new Container();
-  if (character.stickerOutline === true) {
-    const stickerFilter = createStickerOutlineFilter(6.5, 0xffffff);
+  const outlinePx = options?.stickerOutlinePx;
+  const useSticker = outlinePx !== undefined ? outlinePx > 0 : character.stickerOutline === true;
+  if (useSticker) {
+    const stickerFilter = createStickerOutlineFilter(outlinePx ?? 9.5, 0xffffff);
     if (stickerFilter) {
       actorContent.filters = [stickerFilter];
     }
@@ -1308,18 +1318,26 @@ export function updateCharacterView(
     listenerLookBias?: number;
     facing: 'left' | 'right';
     walkBlend?: number;
+    /** When true (e.g. sticker-diorama-25d), snap pose transitions crisply on beat without sluggish interpolation lag */
+    snappyTransitions?: boolean;
   },
 ): void {
   const idle = computeDeterministicIdle(view.character.seed, params.timeMs);
   const isWalking =
     params.walkBlend !== undefined || params.pose === 'walk-1' || params.pose === 'walk-2';
 
-  // Nội suy mượt 30fps cho cả bước đi (walkBlend) và chuyển đổi giữa các tư thế (prevPose -> pose)
+  // Nội suy mượt 30fps hoặc chuyển tư thế dứt khoát theo nhịp beat khi bật snappyTransitions
+  const effectivePoseBlend =
+    params.poseBlend !== undefined && params.snappyTransitions
+      ? params.poseBlend >= 0.18
+        ? 1
+        : Math.min(1, params.poseBlend / 0.18)
+      : params.poseBlend;
   const basePose: PoseData =
     params.walkBlend !== undefined
       ? interpolatePose(POSES['walk-1'], POSES['walk-2'], params.walkBlend)
-      : params.prevPose && params.poseBlend !== undefined && params.poseBlend < 1
-        ? interpolatePose(POSES[params.prevPose], POSES[params.pose], params.poseBlend)
+      : params.prevPose && effectivePoseBlend !== undefined && effectivePoseBlend < 1
+        ? interpolatePose(POSES[params.prevPose], POSES[params.pose], effectivePoseBlend)
         : POSES[params.pose];
 
   const emoMod = getEmotionBodyMod(params.emotion);

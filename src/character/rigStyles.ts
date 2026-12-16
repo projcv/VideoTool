@@ -376,7 +376,10 @@ function drawCommonHeadAccessory(params: {
  * + Viền trắng cắt sticker sắc nét bao quanh toàn thân (trừ bóng đất!)
  * ============================================================================
  */
-export function buildStickStickerRig(character: Character): CharacterRigView {
+export function buildStickStickerRig(
+  character: Character,
+  options?: { stickerOutlinePx?: number },
+): CharacterRigView {
   const root = new Container();
   const { palette, proportions, parts } = character;
   const ageMul = getAgeScaleMultipliers(character.ageGroup ?? 'adult');
@@ -402,9 +405,10 @@ export function buildStickStickerRig(character: Character): CharacterRigView {
 
   // Container nội dung nhân vật — nhận viền trắng Sticker khi bật
   const actorContent = new Container();
-  const useSticker = character.stickerOutline ?? true;
+  const outlinePx = options?.stickerOutlinePx;
+  const useSticker = outlinePx !== undefined ? outlinePx > 0 : (character.stickerOutline ?? true);
   if (useSticker) {
-    const stickerFilter = createStickerOutlineFilter(6.5, 0xffffff);
+    const stickerFilter = createStickerOutlineFilter(outlinePx ?? 10, 0xffffff);
     if (stickerFilter) {
       actorContent.filters = [stickerFilter];
     }
@@ -725,7 +729,10 @@ export function buildStickStickerRig(character: Character): CharacterRigView {
  * 2. CHIBI RIG (Phong cách Chibi dễ thương — Đầu to, mắt long lanh, thân nhỏ)
  * ============================================================================
  */
-export function buildChibiRig(character: Character): CharacterRigView {
+export function buildChibiRig(
+  character: Character,
+  options?: { stickerOutlinePx?: number },
+): CharacterRigView {
   const root = new Container();
   const { palette, proportions, parts } = character;
   const ageMul = getAgeScaleMultipliers(character.ageGroup ?? 'adult');
@@ -750,8 +757,10 @@ export function buildChibiRig(character: Character): CharacterRigView {
   root.addChild(shadow);
 
   const actorContent = new Container();
-  if (character.stickerOutline === true) {
-    const stickerFilter = createStickerOutlineFilter(6.5, 0xffffff);
+  const outlinePx = options?.stickerOutlinePx;
+  const useSticker = outlinePx !== undefined ? outlinePx > 0 : character.stickerOutline === true;
+  if (useSticker) {
+    const stickerFilter = createStickerOutlineFilter(outlinePx ?? 9.5, 0xffffff);
     if (stickerFilter) actorContent.filters = [stickerFilter];
   }
   root.addChild(actorContent);
@@ -1010,7 +1019,10 @@ export function buildChibiRig(character: Character): CharacterRigView {
  * Không viền đen nặng — dùng hình khối vector sạch + đổ bóng cel 2 tông màu
  * ============================================================================
  */
-export function buildFlatMinimalRig(character: Character): CharacterRigView {
+export function buildFlatMinimalRig(
+  character: Character,
+  options?: { stickerOutlinePx?: number },
+): CharacterRigView {
   const root = new Container();
   const { palette, proportions, parts } = character;
   const ageMul = getAgeScaleMultipliers(character.ageGroup ?? 'adult');
@@ -1037,8 +1049,10 @@ export function buildFlatMinimalRig(character: Character): CharacterRigView {
   root.addChild(shadow);
 
   const actorContent = new Container();
-  if (character.stickerOutline === true) {
-    const stickerFilter = createStickerOutlineFilter(6, 0xffffff);
+  const outlinePx = options?.stickerOutlinePx;
+  const useSticker = outlinePx !== undefined ? outlinePx > 0 : character.stickerOutline === true;
+  if (useSticker) {
+    const stickerFilter = createStickerOutlineFilter(outlinePx ?? 8.5, 0xffffff);
     if (stickerFilter) actorContent.filters = [stickerFilter];
   }
   root.addChild(actorContent);

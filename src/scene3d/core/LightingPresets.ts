@@ -207,6 +207,27 @@ export function resolveLightingPreset(
 }
 
 /**
+ * Resolve a LightingPresetConfig from a ProductionPack's `engine.lightingPreset`,
+ * respecting explicit shot `timeOfDay` overrides while preserving pack mood defaults.
+ */
+export function resolvePackLightingPreset(
+  packLightingPreset: LightingPresetId | undefined,
+  timeOfDay: TimeOfDay,
+  isIndoor: boolean,
+): LightingPresetConfig {
+  if (packLightingPreset && LIGHTING_PRESETS[packLightingPreset]) {
+    if (timeOfDay === 'night' && (packLightingPreset === 'day' || packLightingPreset === 'indoor_warm')) {
+      return LIGHTING_PRESETS.night;
+    }
+    if (timeOfDay === 'sunset' && packLightingPreset === 'day') {
+      return LIGHTING_PRESETS.dusk;
+    }
+    return LIGHTING_PRESETS[packLightingPreset];
+  }
+  return resolveLightingPreset(timeOfDay, isIndoor);
+}
+
+/**
  * Builds a deterministic 3-point + hemisphere light rig (with 2048px soft shadow-casting key light)
  * tuned for warm-cool stylized realism contrast.
  */

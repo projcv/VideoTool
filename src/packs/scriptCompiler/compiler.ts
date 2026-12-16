@@ -2,8 +2,10 @@ import { generateCharacter } from '../../character/poses';
 import { resolveAutoDirectForScript } from '../../scene/autoDirect';
 import { hashStringToSeed } from '../../shared/prng';
 import {
+  BeatOverlayTypeSchema,
   CameraAngleSchema,
   CameraMoveSchema,
+  CameraPresetSchema,
   DEFAULT_PROJECT_STYLE,
   EmotionSchema,
   PoseSchema,
@@ -12,8 +14,10 @@ import {
   ShotSizeSchema,
   TransitionSchema,
   WeatherFxSchema,
+  type BeatOverlayType,
   type CameraAngle,
   type CameraMove,
+  type CameraPreset,
   type Character,
   type CharacterSlot,
   type Emotion,
@@ -674,22 +678,33 @@ export function compileInputScript(
     }
     inheritedScene = resolvedScene;
 
-    // 2. Camera move
+    // 2. Camera move or reusable diorama camera preset
     let resolvedCam: CameraMove = pack.engine.cameraDefaults.defaultMove;
+    let resolvedCamPreset: CameraPreset | undefined;
     if (pShot.cam) {
-      const r = resolveField({
-        field: 'cam',
-        rawValue: pShot.cam,
-        allowedSet: camSet,
-        allowedValues: camIds,
-        shotId,
-        lineNumber: pShot.lineNumber,
-        errorCode: 'UNKNOWN_CAMERA_MOVE',
-        labelVi: 'Chuyển động máy quay',
-        blocking: false,
-      });
-      if (r.valid && CameraMoveSchema.safeParse(r.value).success) {
-        resolvedCam = r.value as CameraMove;
+      const camVal = pShot.cam.trim();
+      if (CameraPresetSchema.safeParse(camVal).success) {
+        resolvedCamPreset = camVal as CameraPreset;
+        if (camVal === 'reaction_closeup') {
+          resolvedCam = 'push-in';
+        } else if (camVal === 'cutaway_overview') {
+          resolvedCam = 'pull-out';
+        }
+      } else {
+        const r = resolveField({
+          field: 'cam',
+          rawValue: camVal,
+          allowedSet: camSet,
+          allowedValues: camIds,
+          shotId,
+          lineNumber: pShot.lineNumber,
+          errorCode: 'UNKNOWN_CAMERA_MOVE',
+          labelVi: 'Chuyển động máy quay',
+          blocking: false,
+        });
+        if (r.valid && CameraMoveSchema.safeParse(r.value).success) {
+          resolvedCam = r.value as CameraMove;
+        }
       }
     }
 
@@ -718,22 +733,33 @@ export function compileInputScript(
       }
     }
 
-    // 5. Weather / Overlay FX
+    // 5. Weather / Overlay FX & 2D Beat Overlays (comma-separated supported)
     let resolvedWeather: WeatherFx | undefined;
+    const resolvedBeatOverlays: BeatOverlayType[] = [];
     if (pShot.fx) {
-      const r = resolveField({
-        field: 'fx',
-        rawValue: pShot.fx,
-        allowedSet: fxSet,
-        allowedValues: fxIds,
-        shotId,
-        lineNumber: pShot.lineNumber,
-        errorCode: 'UNKNOWN_OVERLAY_FX',
-        labelVi: 'Hiệu ứng FX',
-        blocking: false,
-      });
-      if (r.valid && WeatherFxSchema.safeParse(r.value).success) {
-        resolvedWeather = r.value as WeatherFx;
+      const tokens = pShot.fx
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean);
+      for (const token of tokens) {
+        if (BeatOverlayTypeSchema.safeParse(token).success) {
+          resolvedBeatOverlays.push(token as BeatOverlayType);
+          continue;
+        }
+        const r = resolveField({
+          field: 'fx',
+          rawValue: token,
+          allowedSet: fxSet,
+          allowedValues: fxIds,
+          shotId,
+          lineNumber: pShot.lineNumber,
+          errorCode: 'UNKNOWN_OVERLAY_FX',
+          labelVi: 'Hiệu ứng FX',
+          blocking: false,
+        });
+        if (r.valid && WeatherFxSchema.safeParse(r.value).success) {
+          resolvedWeather = r.value as WeatherFx;
+        }
       }
     }
 
@@ -841,9 +867,26 @@ export function compileInputScript(
           : anchorToPropCoords(undefined, ratio, nextProps.size);
 
       const stateLower = (p.state ?? '').toLowerCase();
-      const isGlow = stateLower === 'glow' || stateLower === 'lit' || prevProp?.glow === true;
+      const PROP_SEMANTIC_STATES = new Set(['idle', 'active', 'on', 'off', 'powered', 'open', 'closed']);
+      const semanticState = PROP_SEMANTIC_STATES.has(stateLower)
+        ? (stateLower as ShotPropPlacement['state'])
+        : prevProp?.state;
+      const isExplicitOff = stateLower === 'off' || stateLower === 'idle' || stateLower === 'closed';
+      const isGlow = isExplicitOff
+        ? false
+        : stateLower === 'glow' ||
+            stateLower === 'lit' ||
+            stateLower === 'active' ||
+            stateLower === 'on' ||
+            stateLower === 'powered' ||
+            prevProp?.glow === true;
       const motionCandidate =
-        stateLower && stateLower !== 'glow' && stateLower !== 'lit' ? stateLower : undefined;
+        stateLower &&
+        stateLower !== 'glow' &&
+        stateLower !== 'lit' &&
+        !PROP_SEMANTIC_STATES.has(stateLower)
+          ? stateLower
+          : undefined;
       const motion: PropMotion =
         motionCandidate && PropMotionSchema.safeParse(motionCandidate).success
           ? (motionCandidate as PropMotion)
@@ -858,6 +901,7 @@ export function compileInputScript(
         motion,
         startAtMs: 0,
         ...(isGlow ? { glow: true } : {}),
+        ...(semanticState ? { state: semanticState } : {}),
         ...(pack.character.stickerOutlinePx > 0 ? { stickerOutline: true } : {}),
         ...(p.label ? { label: p.label } : prevProp?.label ? { label: prevProp.label } : {}),
       });
@@ -911,11 +955,19 @@ export function compileInputScript(
       props: Array.from(inheritedProps.values()).slice(0, 16),
       lines,
       camera: resolvedCam,
+      ...(resolvedCamPreset ? { cameraPreset: resolvedCamPreset } : {}),
       transition: resolvedTransition,
       durationHintMs,
       look: pShot.look ?? pack.engine.lookId,
       timeOfDay,
       ...(resolvedWeather ? { weather: resolvedWeather } : {}),
+      ...(resolvedBeatOverlays.length > 0
+        ? {
+            fx: {
+              beatOverlays: resolvedBeatOverlays.slice(0, 4),
+            },
+          }
+        : {}),
       ...(pShot.sfx.length > 0
         ? {
             sfx: pShot.sfx.slice(0, 8).map((s) => ({
@@ -1000,8 +1052,9 @@ export function compileInputScript(
  */
 export function formatErrorsForAgent(
   result: CompileScriptResult,
-  catalog: PackAssetCatalog,
+  catalog?: PackAssetCatalog,
 ): string {
+  const resolvedCatalog = catalog ?? buildPackAssetCatalog(result.packId);
   const errors = result.diagnostics.filter((d) => d.severity === 'error');
   const warnings = result.diagnostics.filter((d) => d.severity === 'warning');
 
@@ -1047,11 +1100,11 @@ export function formatErrorsForAgent(
 
   lines.push(
     '## Valid Reference IDs for This Pack',
-    `- **Scenes:** ${catalog.scenes.slice(0, 20).map((s) => `\`${s.id}\``).join(', ')}`,
-    `- **Props:** ${catalog.props.slice(0, 24).map((p) => `\`${p.id}\``).join(', ')}`,
-    `- **Poses:** ${catalog.poses.map((p) => `\`${p}\``).join(', ')}`,
-    `- **Moods:** ${catalog.expressions.map((e) => `\`${e}\``).join(', ')}`,
-    `- **Transitions:** ${catalog.transitions.map((t) => `\`${t}\``).join(', ')}`,
+    `- **Scenes:** ${resolvedCatalog.scenes.slice(0, 20).map((s) => `\`${s.id}\``).join(', ')}`,
+    `- **Props:** ${resolvedCatalog.props.slice(0, 24).map((p) => `\`${p.id}\``).join(', ')}`,
+    `- **Poses:** ${resolvedCatalog.poses.map((p) => `\`${p}\``).join(', ')}`,
+    `- **Moods:** ${resolvedCatalog.expressions.map((e) => `\`${e}\``).join(', ')}`,
+    `- **Transitions:** ${resolvedCatalog.transitions.map((t) => `\`${t}\``).join(', ')}`,
   );
 
   return lines.join('\n');

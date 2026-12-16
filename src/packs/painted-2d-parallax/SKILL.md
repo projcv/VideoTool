@@ -1,15 +1,40 @@
 # Pack Skill: Painted 2D Parallax (`painted-2d-parallax`)
 
-## 1. Bản sắc hình ảnh & Chiều sâu
-- **Look (`painted-depth`) + Sân khấu (`three-25d`):** Sử dụng ánh sáng ấm, độ sâu parallax đa lớp và thời tiết hữu cơ (`sunbeams`, `leaves`, `rain`, `snow`, `night-vignette`).
-- **Máy quay mặc định:** `drift` và `pan-right` / `zoom-in` chậm, tránh giật mạnh (`whip-pan` / `shake`) để giữ cảm giác tranh vẽ sống động.
+## 1. Visual Craft & Atmospheric Depth
+- **Stage Architecture (`three-25d` + `painted-depth`):** Painterly multi-layer environments with soft dusk/dawn color harmony, warm-to-cool depth separation, and organic ambient motion.
+- **90% Atmosphere / 10% Text Principle:** Let painted scenery, lighting shifts (`day`, `dusk`, `night`), and subtle weather particles (`sunbeams`, `leaves`, `rain`, `snow`, `night-vignette`) carry the emotional weight rather than crowding the frame with stickers or text callouts.
+- **Grounded Composition:** Frame characters at `32%–50%` vertical height so the sky, horizon, and painted background architecture breathe naturally around them.
 
-## 2. Nhịp kể chuyện & Diễn xuất
-- **Nhịp cảnh:** Trung bình **3.0–6.0 giây/cảnh** (tối đa `8.5s`); mở đầu có cảnh toàn cảnh thiết lập không khí trước khi đẩy vào trung cảnh/cận cảnh.
-- **Tốc độ lời thoại:** **85–205 từ/phút** (vùng vàng **115–155 từ/phút**), có khoảng thở tự nhiên giữa các câu.
-- **Diễn xuất tiết chế:** Nhân vật chạm đất, cử chỉ mềm mại (`idle`, `talk`, `sit`, `think`, `hold`); tuyệt đối không dùng `bounce`/`hop` ở cảnh trầm lắng.
-- **Cấu trúc bắt buộc:** Mở đầu giới thiệu ngắn gọn ở `SH001`, kết thúc đọng lại + lời kêu gọi **đăng ký kênh để đón xem tập mới nhất**.
+## 2. Cinematic Camera & Pacing Discipline
+- **Contemplative Rhythm:** Hold shots for **3.0–6.0 seconds** (max `8.5s`) so parallax depth reads smoothly without jarring cuts.
+- **Graceful Camera Moves:** Favor `drift`, `pan-right`, `pan-left`, `pull-out`, and gentle `zoom-in`. Avoid harsh `whip-pan` or jittery cuts unless punctuating a deliberate narrative turn.
+- **Smooth Location Dissolves:** Use `fade` (cross-dissolve feel) whenever transitioning between outdoor environments or time-of-day moods; use `cut` only for intimate continuation inside the same setting.
 
-## 3. Phụ đề & Âm thanh
-- **Phụ đề (`classic-box`):** Tối đa `6` từ/nhịp, vùng an toàn dưới `22%`, không chồng cue và không cắt ngang ranh giới cảnh.
-- **Âm thanh:** `-14 LUFS`, cắt khoảng lặng `160ms`, nhạc nền trầm ấm tự giảm âm khi thoại.
+## 3. Acting & Weather Coherence
+- **Lighting-Weather Harmony:** Match weather FX logically to time of day and setting:
+  - `sunbeams` belongs with `day` or `dusk` outdoors — never `night`.
+  - `rain` and `leaves` belong outdoors — never inside indoor rooms.
+  - `night-vignette` pairs cleanly with `night` scenes and warm handheld props like `lantern`.
+- **Natural Acting:** Use unhurried poses (`idle`, `walk-1`, `sit`, `think`, `hold`, `talk`) and keep dramatic/reflective scenes strictly free of bouncy cartoon motions.
+
+## 4. Captions, Safe Zones & Audio Polish
+- **Captions (`classic-box`):** Clean readable cadence (`≤6` words/beat, `≤26` words/line, `115–155 WPM` sweet spot), kept comfortably above the `22%` bottom safe zone.
+- **Ambient Audio:** Trim gentle silence (`trimSilenceMs: 160`), keep SFX subtle (`swoosh`, `chime`), auto-duck calm BGM cleanly under voiceover, and normalize to `-14 LUFS`.
+
+## 5. Exact `.vscript.md` Contract
+```markdown
+---
+pack: painted-2d-parallax
+title: Short Atmospheric Story Title
+ratio: 9:16
+cast:
+  - an: Minh An (female)
+---
+
+## SH001 | scene: forest-camp | cam: drift | light: dusk | size: wide | duration: 4.5s
+- an [left]: pose=think, mood=thinking, facing=right
+- prop: lantern [right] state=glow
+- fx: sunbeams
+- transition: fade
+> Có những câu trả lời chỉ hiện ra khi ta chịu chậm lại một nhịp giữa chiều muộn.
+```

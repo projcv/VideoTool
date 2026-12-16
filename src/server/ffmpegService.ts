@@ -2,6 +2,7 @@ import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { getPackById } from '../packs';
 import {
   mixProjectAudioPcm48k,
   SHARED_AUDIO_SAMPLE_RATE,
@@ -802,6 +803,8 @@ export async function finalizeVideoWithAudioAndQa(params: {
       }
     }
 
+    const activePackId = params.project.packId ?? params.project.script.packId;
+    const activePack = activePackId ? getPackById(activePackId) : undefined;
     const projectStyle = params.project.style ?? DEFAULT_PROJECT_STYLE;
     const resolvedStyles = resolveProjectStyles(params.project.script, projectStyle);
     const localMusicFile = extractLocalMusicFileName(params.project.settings.musicId);
@@ -818,7 +821,11 @@ export async function finalizeVideoWithAudioAndQa(params: {
         ? 'none'
         : localMusicFile
           ? params.project.settings.musicId
-          : (projectStyle.music?.pack ?? params.project.settings.musicId);
+          : (projectStyle.music?.pack ??
+            (params.project.settings.musicId && params.project.settings.musicId !== 'auto'
+              ? params.project.settings.musicId
+              : activePack?.audio.bgmMood) ??
+            params.project.settings.musicId);
 
     const mixed = mixProjectAudioPcm48k({
       script: params.project.script,
@@ -827,10 +834,12 @@ export async function finalizeVideoWithAudioAndQa(params: {
       musicPackId,
       musicVolume: params.project.settings.musicVolume,
       musicSeed: projectStyle.music?.seed ?? params.project.script.meta.seed,
-      sfxEnabled: Boolean(projectStyle.sfx),
+      sfxEnabled: Boolean(projectStyle.sfx || activePack?.audio.sfxPackId),
       resolvedShots: resolvedStyles.shots,
       sampleRate: SHARED_AUDIO_SAMPLE_RATE,
       customMusicWavBytes,
+      trimSilenceMs: activePack?.audio.trimSilenceMs,
+      sfxPackId: activePack?.audio.sfxPackId,
     });
 
     const totalSec = (params.timeline.totalDurationMs / 1000).toFixed(3);
@@ -839,7 +848,7 @@ export async function finalizeVideoWithAudioAndQa(params: {
     if (!params.skipAudioMux) {
       if (hasFinalAudio) {
         writeFileAtomic(rawMixPath, Buffer.from(mixed.wavBytes));
-        const targetLufs = params.project.settings.loudnessTargetLufs;
+        const targetLufs = activePack?.audio.targetLufs ?? params.project.settings.loudnessTargetLufs;
         await execFileAsync(
           getFfmpegBin(),
           [

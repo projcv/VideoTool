@@ -1,3 +1,4 @@
+import { getPackById } from '../../packs';
 import {
   mixProjectAudioPcm48k,
   SHARED_AUDIO_SAMPLE_RATE,
@@ -45,6 +46,8 @@ export async function buildMixedPreviewWav(
     }
   }
 
+  const activePackId = project.packId ?? project.script.packId;
+  const activePack = activePackId ? getPackById(activePackId) : undefined;
   const projectStyle = project.style ?? DEFAULT_PROJECT_STYLE;
   const resolvedStyles = resolveProjectStyles(project.script, projectStyle);
   const isLocalMusic = project.settings.musicId.startsWith('local-music:');
@@ -67,7 +70,11 @@ export async function buildMixedPreviewWav(
       ? 'none'
       : isLocalMusic
         ? project.settings.musicId
-        : (projectStyle.music?.pack ?? project.settings.musicId);
+        : (projectStyle.music?.pack ??
+          (project.settings.musicId && project.settings.musicId !== 'auto'
+            ? project.settings.musicId
+            : activePack?.audio.bgmMood) ??
+          project.settings.musicId);
 
   const mixed = mixProjectAudioPcm48k({
     script: project.script,
@@ -76,10 +83,12 @@ export async function buildMixedPreviewWav(
     musicPackId,
     musicVolume: project.settings.musicVolume,
     musicSeed: projectStyle.music?.seed ?? project.script.meta.seed,
-    sfxEnabled: Boolean(projectStyle.sfx),
+    sfxEnabled: Boolean(projectStyle.sfx || activePack?.audio.sfxPackId),
     resolvedShots: resolvedStyles.shots,
     sampleRate: SHARED_AUDIO_SAMPLE_RATE,
     customMusicWavBytes,
+    trimSilenceMs: activePack?.audio.trimSilenceMs,
+    sfxPackId: activePack?.audio.sfxPackId,
   });
 
   const blob = new Blob([mixed.wavBytes.buffer as ArrayBuffer], { type: 'audio/wav' });

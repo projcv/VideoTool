@@ -1,16 +1,40 @@
 # Pack Skill: Motion Diagram (`motion-diagram`)
 
-## 1. Bản sắc Bảng Sơ đồ & Giải thích Nguyên lý
-- **Look (`diagram-math`) + Sân khấu (`remotion-diagram`):** Nền bảng tối sắc nét với lưới tọa độ, tối ưu đọc số liệu, biểu đồ (`bar-chart`, `compare`, `flow-steps`, `counter`) và đạo cụ kỹ thuật/khoa học (`gear`, `atom`, `dna`, `battery`, `transformer-box`, `chart-up`).
-- **Máy quay ổn định (`preferStaticExplainer: true`):** Ưu tiên `static` hoặc `zoom-in` rất nhẹ khi hiển thị sơ đồ/bảng số liệu; tránh `shake` hoặc `whip-pan` làm nhòe chữ.
-- **Nhân vật tùy chọn (`allowNoCharacter: true`):** Cho phép cảnh thuần sơ đồ không có nhân vật trên hình (chỉ lồng tiếng thuyết minh) để giữ tối đa diện tích cho dữ liệu.
+## 1. Visual Craft & Information Hierarchy
+- **Stage Architecture (`remotion-diagram` + `diagram-math`):** Clean dark-blueprint grid canvas with deterministic step indicators, crisp vector iconography, and zero background noise.
+- **Density Discipline ("Highest-Quality Move Is Deletion"):**
+  - Keep every diagram frame lean: **≤9 visual nodes**, **≤12 directional links**, and **≤2 focal highlight accents**.
+  - Maintain clear spatial separation between icons/blocks so labels never collide with arrows or grid lines.
+  - Keep captions and visual elements strictly separated — visual transitions carry the structural transformation while captions provide concise verbal scaffolding.
+- **Optional Zero-Character Mode (`allowNoCharacter: true`):** You may run full diagram-only shots (`- actor: clear`) or keep a subtle `flat-minimal` presenter (`24%–40%` height) anchored cleanly to the side so diagrams own the center canvas.
 
-## 2. Nhịp giảng & Cấu trúc
-- **Nhịp cảnh:** **3.0–6.0 giây/cảnh** (tối đa `8.5s`); tốc độ thoại **85–200 từ/phút** (vùng vàng **115–155 từ/phút**).
-- **Mở đầu (`SH001`):** Câu chào + câu hỏi nguyên lý rõ ràng ngay 3 giây đầu.
-- **Kiểm chứng số liệu:** Trình bày tối đa 5 mục trên mỗi khối biểu đồ, nhãn gọn dễ đọc trên màn hình điện thoại.
-- **Kết thúc:** 1 kết luận trực quan + lời kêu gọi **đăng ký kênh để đón xem tập mới nhất**.
+## 2. Step-by-Step Explainer Pacing
+- **Stable Camera Framing:** Default to `cam: static` (`preferStaticExplainer: true`) so viewers can read relationships effortlessly. Use gentle `zoom-in` or `slide` transitions only when stepping into a sub-component.
+- **Progressive Reveal Cadence:** Hold each conceptual step for **3.0–6.0 seconds** (max `8.5s`). Reveal one causal stage per shot: Input → Process/Mechanism → Output/Metric → Summary.
+- **Allowed Clean Environments:** Stick to clean analytical boards/spaces (`studio-board`, `classroom`, `science-lab`, `space-station`, `office`, `bank`, `ancient-library`, `inventor-workshop`).
 
-## 3. Phụ đề & Âm thanh
-- **Phụ đề (`math-plate`):** Tối đa `7` từ/nhịp, vùng an toàn dưới `22%`, tách bạch với khu vực biểu đồ chính.
-- **Âm thanh:** `-14 LUFS`, cắt khoảng lặng `140ms`, nhạc nền `calm-finance` nhẹ kèm SFX `click` / `ding` tại các bước chuyển sơ đồ.
+## 3. Props & Visual Contract
+- Pair each explanation step with clean conceptual icons (`gear`, `arrow-right`, `chart-up`, `chart-down`, `atom`, `lightbulb`, `battery`, `calculator`, `document`, `clock`).
+- Clear stale props via `- prop: clear` whenever shifting from one diagram model to the next so old elements never clutter the grid.
+
+## 4. Captions, Safe Zones & Audio Polish
+- **Math-Plate Captions (`math-plate`):** Structured clean caption strip (`≤6` words/beat, `≤25` words/line, `115–155 WPM` sweet spot) anchored strictly above the `23%` bottom safe zone.
+- **Clean Technical Audio:** Trim silence (`trimSilenceMs: 140`), punctuate step transitions with minimal `click`, `ding`, or `chime` cues (`sfxPackId: diagram-clean`), auto-duck calm BGM, and normalize to `-14 LUFS`.
+
+## 5. Exact `.vscript.md` Contract
+```markdown
+---
+pack: motion-diagram
+title: Short Conceptual Explainer Title
+ratio: 9:16
+cast:
+  - host: Giảng Viên (male)
+---
+
+## SH001 | scene: studio-board | cam: static | light: studio | size: wide | duration: 4.0s
+- host [left]: pose=point, mood=neutral, facing=right
+- prop: gear [right] state=spin
+- sfx: click
+- transition: fade
+> Mọi hệ thống hiệu quả đều vận hành theo ba bước rõ ràng: đầu vào, xử lý và phản hồi.
+```

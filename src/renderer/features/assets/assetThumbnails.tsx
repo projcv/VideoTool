@@ -44,7 +44,7 @@ export const PropMiniThumbnail = memo(function PropMiniThumbnail({
             if (part.shape === 'circle' || part.shape === 'ellipse') {
               return <ellipse key={idx} cx={cx} cy={cy} rx={w / 2} ry={h / 2} fill={fill} />;
             }
-            if (part.shape === 'triangle') {
+            if (part.shape === 'polygon') {
               return (
                 <polygon
                   key={idx}
@@ -60,7 +60,7 @@ export const PropMiniThumbnail = memo(function PropMiniThumbnail({
                 y={cy - h / 2}
                 width={w}
                 height={h}
-                rx={part.shape === 'rounded-rect' ? 3 : 1}
+                rx={part.shape === 'roundRect' ? 3 : 1}
                 fill={fill}
               />
             );

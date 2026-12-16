@@ -26,7 +26,7 @@ import type {
   Project,
   TimeOfDay,
 } from '../../../shared/schemas';
-import { getAllBuiltin3DScenes } from '../../lib/sceneCatalog';
+import { getAllBuiltin3DScenes, type Builtin3DSceneCatalogItem } from '../../lib/sceneCatalog';
 import { studioApi } from '../../services/apiClient';
 import { readFileAsBase64 } from '../../services/externalBgLoader';
 import {
@@ -74,7 +74,7 @@ interface UnifiedBgItem {
   imagePath?: string;
   tags: string[];
   compatiblePacks?: BackgroundAssetMeta['compatiblePacks'];
-  builtin?: BackgroundAssetMeta;
+  builtin?: Builtin3DSceneCatalogItem;
   custom?: NamedCustomBackground;
 }
 
@@ -147,7 +147,7 @@ export function BackgroundsManager({
           accent: bg.accent,
         },
         imagePath: bg.imagePath,
-        tags: [bg.id, bg.label, bg.style, bg.description ?? ''],
+        tags: [bg.id, bg.label || bg.id, bg.style, bg.description ?? ''],
         custom: bg,
       });
     }
@@ -167,7 +167,7 @@ export function BackgroundsManager({
           accent: scene.palette.accent,
         },
         tags: [scene.id, scene.label, ...scene.tags],
-        compatiblePacks: scene.compatiblePacks,
+        compatiblePacks: scene.legacyMeta?.compatiblePacks,
         builtin: scene,
       });
     }

@@ -1,4 +1,5 @@
 import { getSafeZoneLayout } from '../layout/safeZones';
+import { getPackById, type ProductionPack } from '../packs';
 import {
   getAllScenePlacementContracts,
   getScenePlacementContract,
@@ -27,7 +28,18 @@ export interface LogicLintIssue {
     | 'ORPHAN_PROP'
     | 'MEANINGLESS_WAVE'
     | 'SUBTITLE_COLLISION'
-    | 'CONTRACT_MISSING_ANCHOR';
+    | 'CONTRACT_MISSING_ANCHOR'
+    | 'PACK_SHOT_COUNT_OUT_OF_RANGE'
+    | 'PACK_SHOT_DURATION_EXCEEDED'
+    | 'PACK_POSE_NOT_ALLOWED'
+    | 'PACK_EXPRESSION_NOT_ALLOWED'
+    | 'PACK_SCENE_NOT_ALLOWED'
+    | 'PACK_PROP_NOT_ALLOWED'
+    | 'PACK_TRANSITION_NOT_ALLOWED'
+    | 'PACK_CAPTION_DENSITY_EXCEEDED'
+    | 'PACK_CHARACTER_REQUIRED'
+    | 'PACK_FRAMING_RATIO_OUT_OF_RANGE'
+    | 'PROP_OCCLUDING_FACE';
   severity: LogicSeverity;
   sceneId: string;
   shotId?: string;
@@ -375,10 +387,37 @@ export function lintShotActors(params: {
 
 /**
  * Lint a full Script JSON (backwards compatible with v3.1/v3.2 scripts).
+ * When `script.packId` is defined, also enforces that pack's script, asset, and framing rules.
  */
 export function lintVideoScriptLogic(script: Script): LogicLintReport {
+  const activePack = script.packId ? getPackById(script.packId) : undefined;
+  return lintVideoScriptForPack(script, activePack);
+}
+
+/**
+ * Pack-aware linter: runs both spatial/interaction placement checks and data-driven
+ * `ProductionPack` rules (`scriptRules`, `character`, `assets`, `captions`, and anti-occlusion).
+ */
+export function lintVideoScriptForPack(script: Script, pack?: ProductionPack): LogicLintReport {
+  const activePack = pack ?? (script.packId ? getPackById(script.packId) : undefined);
   const issues: LogicLintIssue[] = [];
   const checkedSceneIds = new Set<string>();
+
+  if (activePack) {
+    const shotCount = script.shots.length;
+    if (shotCount < activePack.scriptRules.minShots || shotCount > activePack.scriptRules.maxShots) {
+      issues.push({
+        code: 'PACK_SHOT_COUNT_OUT_OF_RANGE',
+        severity: 'warning',
+        sceneId: script.shots[0]?.backgroundId ?? 'studio-clean',
+        messageVi: `Gói "${activePack.meta.shortName}" khuyến nghị ${activePack.scriptRules.minShots}–${activePack.scriptRules.maxShots} cảnh (hiện có ${shotCount} cảnh).`,
+        autoFixable: false,
+      });
+    }
+  }
+
+  let sameShotSizeStreak = 0;
+  let prevShotSize: string | null = null;
 
   for (const shot of script.shots) {
     checkedSceneIds.add(shot.backgroundId);
@@ -392,6 +431,190 @@ export function lintVideoScriptLogic(script: Script): LogicLintReport {
         captionsEnabled: true,
       }),
     );
+
+    if (!activePack) continue;
+
+    // 1. Shot duration guard
+    const maxDurationMs = activePack.skill.maxShotDurationSec * 1000;
+    if (shot.durationHintMs && shot.durationHintMs > maxDurationMs) {
+      issues.push({
+        code: 'PACK_SHOT_DURATION_EXCEEDED',
+        severity: 'warning',
+        sceneId: shot.backgroundId,
+        shotId: shot.id,
+        messageVi: `Cảnh ${shot.id}: Thời lượng gợi ý ${(shot.durationHintMs / 1000).toFixed(1)}s vượt quá giới hạn nhịp ${activePack.skill.maxShotDurationSec}s của gói "${activePack.meta.shortName}".`,
+        autoFixable: true,
+        autoFixSuggestionVi: 'Tách câu thoại dài thành 2 cảnh liên tiếp hoặc rút gọn thời lượng cảnh.',
+      });
+    }
+
+    // 2. Character presence guard (respects allowNoCharacter)
+    if (shot.characters.length === 0 && !activePack.character.allowNoCharacter && !shot.explainer) {
+      issues.push({
+        code: 'PACK_CHARACTER_REQUIRED',
+        severity: 'warning',
+        sceneId: shot.backgroundId,
+        shotId: shot.id,
+        messageVi: `Cảnh ${shot.id}: Gói "${activePack.meta.shortName}" kỳ vọng có ít nhất 1 nhân vật trên khung hình.`,
+        autoFixable: false,
+      });
+    }
+
+    // 3. Allowed scene / transition / prop whitelists
+    if (
+      activePack.assets.allowedSceneIds !== '*' &&
+      !activePack.assets.allowedSceneIds.includes(shot.backgroundId) &&
+      !shot.customBackground &&
+      !shot.externalBackground
+    ) {
+      issues.push({
+        code: 'PACK_SCENE_NOT_ALLOWED',
+        severity: 'warning',
+        sceneId: shot.backgroundId,
+        shotId: shot.id,
+        messageVi: `Cảnh ${shot.id}: Bối cảnh "${shot.backgroundId}" không nằm trong danh sách tối ưu của gói "${activePack.meta.shortName}".`,
+        autoFixable: true,
+      });
+    }
+
+    if (
+      activePack.assets.allowedTransitions.length > 0 &&
+      !activePack.assets.allowedTransitions.includes(shot.transition)
+    ) {
+      issues.push({
+        code: 'PACK_TRANSITION_NOT_ALLOWED',
+        severity: 'warning',
+        sceneId: shot.backgroundId,
+        shotId: shot.id,
+        messageVi: `Cảnh ${shot.id}: Chuyển cảnh "${shot.transition}" không nằm trong tập chuyển cảnh của gói "${activePack.meta.shortName}".`,
+        autoFixable: true,
+      });
+    }
+
+    for (const prop of shot.props) {
+      if (
+        activePack.assets.allowedPropIds !== '*' &&
+        !activePack.assets.allowedPropIds.includes(prop.propId) &&
+        !prop.customObject
+      ) {
+        issues.push({
+          code: 'PACK_PROP_NOT_ALLOWED',
+          severity: 'warning',
+          sceneId: shot.backgroundId,
+          shotId: shot.id,
+          messageVi: `Cảnh ${shot.id}: Đạo cụ "${prop.propId}" không nằm trong danh sách chuẩn của gói "${activePack.meta.shortName}".`,
+          autoFixable: false,
+        });
+      }
+
+      // Foreground prop sightline anti-occlusion check against placed characters
+      for (const actor of actors) {
+        const estimatedCharHeightPx = 920 * Math.max(0.55, Math.min(1.4, actor.scaleRatio));
+        const torsoMidY = actor.stageY - estimatedCharHeightPx * 0.56;
+        const propIsForeground = prop.y >= actor.stageY - 40 || prop.layer === 'foreground';
+        const horizontalOverlap = Math.abs(prop.x - actor.stageX) < 170;
+        const propHeightEstimate = 260 * Math.max(0.5, prop.scale ?? 1);
+        const propTopY = prop.y - propHeightEstimate;
+        if (propIsForeground && horizontalOverlap && propTopY < torsoMidY && prop.scaleMode !== 'overlay') {
+          issues.push({
+            code: 'PROP_OCCLUDING_FACE',
+            severity: 'warning',
+            sceneId: shot.backgroundId,
+            shotId: shot.id,
+            actorId: actor.actorId,
+            messageVi: `Cảnh ${shot.id}: Đạo cụ tiền cảnh "${prop.propId}" có nguy cơ che khuất mặt/thân trên nhân vật "${actor.actorId}".`,
+            autoFixable: true,
+            autoFixSuggestionVi: 'Hạ đạo cụ tiền cảnh xuống dưới tầm ngực/bàn hoặc dịch lệch trục ngang.',
+          });
+        }
+      }
+    }
+
+    // 4. Allowed poses, expressions & framing ratio
+    for (const ch of shot.characters) {
+      if (!activePack.character.allowedPoses.includes(ch.initialPose)) {
+        issues.push({
+          code: 'PACK_POSE_NOT_ALLOWED',
+          severity: 'warning',
+          sceneId: shot.backgroundId,
+          shotId: shot.id,
+          actorId: ch.characterId,
+          messageVi: `Cảnh ${shot.id}: Tư thế "${ch.initialPose}" không nằm trong danh sách cho phép của gói "${activePack.meta.shortName}".`,
+          autoFixable: true,
+        });
+      }
+      if (!activePack.character.allowedExpressions.includes(ch.initialEmotion)) {
+        issues.push({
+          code: 'PACK_EXPRESSION_NOT_ALLOWED',
+          severity: 'warning',
+          sceneId: shot.backgroundId,
+          shotId: shot.id,
+          actorId: ch.characterId,
+          messageVi: `Cảnh ${shot.id}: Biểu cảm "${ch.initialEmotion}" không nằm trong danh sách cho phép của gói "${activePack.meta.shortName}".`,
+          autoFixable: true,
+        });
+      }
+
+      const [minRatio, maxRatio] = activePack.character.screenHeightRatio;
+      const estimatedRatio = (920 * (ch.scale ?? 1)) / 1920;
+      if (estimatedRatio < minRatio * 0.72 || estimatedRatio > maxRatio * 1.28) {
+        issues.push({
+          code: 'PACK_FRAMING_RATIO_OUT_OF_RANGE',
+          severity: 'warning',
+          sceneId: shot.backgroundId,
+          shotId: shot.id,
+          actorId: ch.characterId,
+          messageVi: `Cảnh ${shot.id}: Tỷ lệ chiều cao nhân vật "${ch.characterId}" (~${Math.round(estimatedRatio * 100)}%) lệch khung chuẩn ${Math.round(minRatio * 100)}%–${Math.round(maxRatio * 100)}% của gói "${activePack.meta.shortName}".`,
+          autoFixable: true,
+        });
+      }
+    }
+
+    // 5. Dialogue line word/caption density & expressions
+    for (const line of shot.lines) {
+      const words = line.text.trim().split(/\s+/).filter(Boolean);
+      if (words.length > activePack.scriptRules.maxWordsPerLine) {
+        issues.push({
+          code: 'PACK_CAPTION_DENSITY_EXCEEDED',
+          severity: 'warning',
+          sceneId: shot.backgroundId,
+          shotId: shot.id,
+          actorId: line.speaker,
+          messageVi: `Cảnh ${shot.id}: Lời thoại có ${words.length} từ, vượt giới hạn ${activePack.scriptRules.maxWordsPerLine} từ/câu của gói "${activePack.meta.shortName}".`,
+          autoFixable: false,
+        });
+      }
+      if (!activePack.character.allowedExpressions.includes(line.emotion)) {
+        issues.push({
+          code: 'PACK_EXPRESSION_NOT_ALLOWED',
+          severity: 'warning',
+          sceneId: shot.backgroundId,
+          shotId: shot.id,
+          actorId: line.speaker,
+          messageVi: `Cảnh ${shot.id}: Biểu cảm thoại "${line.emotion}" không nằm trong danh sách cho phép của gói "${activePack.meta.shortName}".`,
+          autoFixable: true,
+        });
+      }
+    }
+
+    // 6. Consecutive identical shot size check
+    const curShotSize = shot.shotSize ?? activePack.engine.cameraDefaults.defaultShotSize;
+    if (curShotSize === prevShotSize) {
+      sameShotSizeStreak += 1;
+    } else {
+      sameShotSizeStreak = 1;
+      prevShotSize = curShotSize;
+    }
+    if (sameShotSizeStreak > activePack.scriptRules.maxConsecutiveSameShotSize) {
+      issues.push({
+        code: 'PACK_FRAMING_RATIO_OUT_OF_RANGE',
+        severity: 'warning',
+        sceneId: shot.backgroundId,
+        shotId: shot.id,
+        messageVi: `Cảnh ${shot.id}: Đã lặp ${sameShotSizeStreak} cảnh liên tiếp cùng cỡ khung "${curShotSize}" (tối đa ${activePack.scriptRules.maxConsecutiveSameShotSize}).`,
+        autoFixable: true,
+      });
+    }
   }
 
   const errors = issues.filter((i) => i.severity === 'error');

@@ -58,9 +58,14 @@ import { applyTransitionEffect } from '../styles/transitions';
 import type { ResolvedShotStyle } from '../styles/types';
 import { resolveLookProfile } from '../render/look';
 import {
+  clampForegroundPropBelowSightline,
+  enforceCharacterScreenHeightRatio,
   getScenePlacementContract,
   resolveSafeCharacterPlacement,
 } from '../scene3d/core/PlacementContract';
+import type { ProductionPack } from '../packs/types';
+import { isPropEmittingLight } from '../interaction/PropStateMachine';
+import { buildBeatOverlaysLayer } from './beatOverlays';
 
 export const STAGE_W = 1080;
 export const STAGE_H = 1920;
@@ -76,8 +81,10 @@ const SLOT_X: Record<'left' | 'center' | 'right', number> = {
 };
 const CHAR_GROUND_Y = 1410;
 
-function getStageMetrics(stageWidth?: number, stageHeight?: number) {
-  const safeZone = getSafeZoneLayout(stageWidth ?? STAGE_W, stageHeight ?? STAGE_H);
+function getStageMetrics(stageWidth?: number, stageHeight?: number, safeZoneBottomPct?: number) {
+  const safeZone = getSafeZoneLayout(stageWidth ?? STAGE_W, stageHeight ?? STAGE_H, {
+    safeZoneBottomPct,
+  });
   const stageW = safeZone.stageWidth;
   const stageH = safeZone.stageHeight;
   const isLandscape = safeZone.isLandscape;
@@ -103,6 +110,8 @@ export interface ComposeSceneOptions {
   styleCache?: StyleResourceCache;
   resolvedShotStyle?: ResolvedShotStyle;
   resolvedShotStylesById?: ReadonlyMap<string, ResolvedShotStyle>;
+  /** Active ProductionPack driving stage mode, sticker outline, framing, captions & beat dynamics */
+  activePack?: ProductionPack;
   /** Chế độ chất lượng bối cảnh: 'standard' giữ nguyên 100% khung hình cũ, 'enhanced' bật đa lớp + tỷ lệ thực + phối cảnh */
   sceneQuality?: SceneQuality;
   /** Quyết định autoDirect theo mã cảnh (khi bật autoDirect) */
@@ -623,19 +632,26 @@ function buildCaptionLayer(
   safeTop = SAFE_TOP,
   safeBottom = SAFE_BOTTOM,
   stageH = STAGE_H,
+  packCaptions?: ProductionPack['captions'],
 ): { container: Container; overflow: boolean } {
-  const safeZone = getSafeZoneLayout(stageW, stageH);
+  const effectiveStylePreset = packCaptions?.presetId ?? stylePreset;
+  const safeZone = getSafeZoneLayout(stageW, stageH, {
+    safeZoneBottomPct: packCaptions?.safeZoneBottomPct,
+  });
 
-  if (stylePreset === 'karaoke' && words && words.length > 0) {
+  if (effectiveStylePreset === 'karaoke' && words && words.length > 0) {
     return buildKaraokeCaptionContainer({
       text,
       words,
       timeMs,
-      stylePreset,
+      stylePreset: effectiveStylePreset,
       stageWidth: stageW,
       stageHeight: stageH,
       safeBottom: Math.min(safeBottom, safeZone.captionBand.y + safeZone.captionBand.height),
       safeTop: Math.max(safeTop, safeZone.captionBand.y),
+      maxWordsPerBeat: packCaptions?.maxWordsPerBeat,
+      uppercase: packCaptions?.uppercase,
+      safeZoneBottomPct: packCaptions?.safeZoneBottomPct,
     });
   }
 
@@ -646,11 +662,12 @@ function buildCaptionLayer(
   let capText: Text | null = null;
   let overflow = false;
 
-  const isPaperTag = stylePreset === 'paper-tag';
-  const isMathPlate = stylePreset === 'math-plate';
-  const isKaraoke = stylePreset === 'karaoke';
+  const isPaperTag = effectiveStylePreset === 'paper-tag';
+  const isMathPlate = effectiveStylePreset === 'math-plate';
+  const isKaraoke = effectiveStylePreset === 'karaoke';
 
-  const normalizedText = text.normalize('NFC');
+  const normalizedBase = text.normalize('NFC');
+  const normalizedText = packCaptions?.uppercase ? normalizedBase.toLocaleUpperCase('vi-VN') : normalizedBase;
 
   while (fontSize >= 28) {
     const textStyle = new TextStyle({
@@ -791,10 +808,18 @@ export function composeSceneOnStage(
     child.destroy({ children: true });
   }
 
-  const metrics = getStageMetrics(options.stageWidth, options.stageHeight);
+  const activePack = options.activePack;
+  const metrics = getStageMetrics(
+    options.stageWidth,
+    options.stageHeight,
+    activePack?.captions.safeZoneBottomPct,
+  );
   const { stageW, stageH, safeTop, safeBottom, slotX, charGroundY } = metrics;
 
-  const isEnhanced = options.sceneQuality === 'enhanced' || Boolean(state.shot.externalBackground);
+  const isEnhanced =
+    options.sceneQuality === 'enhanced' ||
+    activePack?.engine.stageMode === 'three-25d' ||
+    Boolean(state.shot.externalBackground);
 
   let overflowCount = 0;
 
@@ -808,6 +833,7 @@ export function composeSceneOnStage(
   const activeLook = resolvedShot?.lookAdapter;
 
   let activeSpeakerX = stageW / 2;
+  let activeSpeakerAnchorY = Math.round(stageH * 0.42);
   let camX = 0;
   let camY = 0;
   let camScale = 1;
@@ -817,7 +843,7 @@ export function composeSceneOnStage(
     // =========================================================================
     // CHẾ ĐỘ CHUẨN (STANDARD): GIỮ NGUYÊN 100% ĐƯỜNG DẪN V3.1/V3.2 GOLDEN FRAMES
     // =========================================================================
-    // Lớp 1: Background (hỗ trợ cả ảnh nền tải lên gắn vào customBackground.imagePath)
+    // Lớp 1: Background (hỗ trợ cả ảnh nền tải lên gắn vào customBackground.imagePath & chế độ remotion-diagram)
     const customBgImgTex = state.customBackground?.imagePath
       ? options.externalBgTexturesByPath?.get(state.customBackground.imagePath)
       : undefined;
@@ -832,6 +858,24 @@ export function composeSceneOnStage(
       spr.position.set(stageW / 2, stageH / 2);
       spr.scale.set(coverScale);
       bgLayer.addChild(spr);
+    } else if (activePack?.engine.stageMode === 'remotion-diagram') {
+      bgLayer = new Container();
+      const gridG = new Graphics();
+      gridG.rect(0, 0, stageW, stageH).fill({ color: 0x0b101b });
+      const step = 64;
+      for (let gx = 0; gx <= stageW; gx += step) {
+        gridG.moveTo(gx, 0).lineTo(gx, stageH).stroke({ width: 1, color: 0x1e293b, alpha: 0.48 });
+      }
+      for (let gy = 0; gy <= stageH; gy += step) {
+        gridG.moveTo(0, gy).lineTo(stageW, gy).stroke({ width: 1, color: 0x1e293b, alpha: 0.48 });
+      }
+      // Subtle radial blueprint focus ring in the upper-center diagram canvas
+      gridG.circle(stageW / 2, stageH * 0.42, Math.min(stageW, stageH) * 0.34).stroke({
+        width: 2,
+        color: 0x29abca,
+        alpha: 0.16,
+      });
+      bgLayer.addChild(gridG);
     } else {
       bgLayer = buildBackgroundLayer(state.shot.backgroundId, state.customBackground, state.timeMs);
     }
@@ -847,7 +891,10 @@ export function composeSceneOnStage(
     // Dựng nhân vật trước để các đạo cụ gắn vào tay (attachedCharacterId) biết chính xác tọa độ tay
     const placedRigsStd = new Map<string, CharacterRigView>();
     for (const chState of state.characters) {
-      const rig = buildCharacterView(chState.character);
+      const rig = buildCharacterView(
+        chState.character,
+        activePack ? { stickerOutlinePx: activePack.character.stickerOutlinePx } : undefined,
+      );
       const trChar = computeCharacterTransform(
         chState.placement,
         chState.pose,
@@ -883,6 +930,7 @@ export function composeSceneOnStage(
         listenerLookBias: chState.listenerLookBias,
         facing: trChar.facing,
         walkBlend: trChar.walkBlend,
+        snappyTransitions: activePack?.character.snappyTransitions,
       });
       rig.root.scale.set(rig.root.scale.x * trChar.scale, rig.root.scale.y * trChar.scale);
       charsLayer.addChild(rig.root);
@@ -904,6 +952,7 @@ export function composeSceneOnStage(
 
       if (chState.isSpeaking) {
         activeSpeakerX = trChar.x;
+        activeSpeakerAnchorY = trChar.y - 340 * trChar.scale;
       }
     }
 
@@ -1226,7 +1275,7 @@ export function composeSceneOnStage(
 
     // 3. Đặt nhân vật chuẩn tỷ lệ + phối cảnh theo độ sâu + bóng đổ định hướng + tương tác vật thể
     let activeSpeakerHeadY = 980;
-    const placedCharRecords: Array<{ x: number; yFeet: number; scale: number }> = [];
+    const placedCharRecords: Array<{ x: number; yFeet: number; scale: number; heightPx: number }> = [];
     const placedRigsEnh = new Map<string, CharacterRigView>();
 
     // Compute approximate partner X for natural two-person facing
@@ -1234,7 +1283,10 @@ export function composeSceneOnStage(
 
     for (let charIdx = 0; charIdx < state.characters.length; charIdx += 1) {
       const chState = state.characters[charIdx]!;
-      const rig = buildCharacterView(chState.character);
+      const rig = buildCharacterView(
+        chState.character,
+        activePack ? { stickerOutlinePx: activePack.character.stickerOutlinePx } : undefined,
+      );
       const pl = chState.placement;
 
       // Giải mã tọa độ chân nhân vật qua standAt (ưu tiên) hoặc x/y trực tiếp
@@ -1352,8 +1404,19 @@ export function composeSceneOnStage(
             )
           : 1.0;
       const metricRatio = safeContractPlacement ? safeContractPlacement.metricScaleFactor : 1.0;
-      const finalScale =
+      const rawFinalScale =
         trChar.scale * perspectiveScale * ageSpec.enhancedRigCorrection * viewportFitRatio * (useThree3D ? Math.min(1.05, metricRatio / Math.max(0.5, placementContract.scaleModel.portraitRigScale)) : 1.0);
+      const baseRigHeightPx =
+        RIG_ADULT_BASE_PX * (ageSpec.realHeightM / 1.7) * chState.character.proportions.heightScale;
+      const finalScale = activePack?.character.screenHeightRatio
+        ? enforceCharacterScreenHeightRatio({
+            rawScale: rawFinalScale,
+            baseRigHeightPx,
+            stageHeight: stageH,
+            screenHeightRatio: activePack.character.screenHeightRatio,
+            isLandscape: metrics.isLandscape,
+          }).clampedScale
+        : rawFinalScale;
       const liftPx = Math.max(0, resolvedBaseY - trChar.y);
 
       // Bóng tiếp đất định hướng + bóng tiếp xúc đậm ngay sát đế giày để nhân vật bám chặt mặt sàn 3D
@@ -1411,12 +1474,14 @@ export function composeSceneOnStage(
         listenerLookBias: chState.listenerLookBias,
         facing: trChar.facing,
         walkBlend: trChar.walkBlend,
+        snappyTransitions: activePack?.character.snappyTransitions,
       });
       rig.root.scale.set(rig.root.scale.x * finalScale, rig.root.scale.y * finalScale);
 
       // Giữ viền trắng sticker (#FFFFFF) sắc nét, không nhuộm xỉn màu nhân vật có viền sticker
       const hasStickerOutline =
-        chState.character.stickerOutline ?? chState.character.rigStyle === 'stick-sticker';
+        (activePack ? activePack.character.stickerOutlinePx > 0 : false) ||
+        (chState.character.stickerOutline ?? chState.character.rigStyle === 'stick-sticker');
       if (softAmbientTint !== 0xffffff && !hasStickerOutline) {
         rig.root.tint = softAmbientTint;
       }
@@ -1439,13 +1504,13 @@ export function composeSceneOnStage(
         fxGraphics: interactiveFxLayer,
       });
 
-      const estHeightPx =
-        RIG_ADULT_BASE_PX * (ageSpec.realHeightM / 1.7) * chState.character.proportions.heightScale * finalScale;
-      placedCharRecords.push({ x: trChar.x, yFeet: resolvedBaseY, scale: finalScale });
+      const estHeightPx = baseRigHeightPx * finalScale;
+      placedCharRecords.push({ x: trChar.x, yFeet: resolvedBaseY, scale: finalScale, heightPx: estHeightPx });
 
       if (chState.isSpeaking) {
         activeSpeakerX = trChar.x;
         activeSpeakerHeadY = trChar.y - estHeightPx * 0.84;
+        activeSpeakerAnchorY = activeSpeakerHeadY;
       }
     }
 
@@ -1496,6 +1561,7 @@ export function composeSceneOnStage(
         perspectiveScale: pScale,
       });
 
+      const propGlowActive = isPropEmittingLight(prop.state, prop.glow ?? resolvedCustomObj?.glow);
       const pv = buildPropView(prop.propId, {
         label: prop.label,
         color: prop.color,
@@ -1503,9 +1569,12 @@ export function composeSceneOnStage(
         timeSec: shotTimeSec,
         isMovingFast,
         speed: prop.speed ?? 1,
-        glow: prop.glow ?? resolvedCustomObj?.glow,
+        glow: propGlowActive,
         glowColor: prop.glowColor,
-        stickerOutline: prop.stickerOutline ?? resolvedCustomObj?.stickerOutline,
+        stickerOutline:
+          prop.stickerOutline ??
+          resolvedCustomObj?.stickerOutline ??
+          (activePack ? activePack.character.stickerOutlinePx > 0 : undefined),
         assetTexturesByPath: options.externalBgTexturesByPath,
       });
 
@@ -1566,12 +1635,21 @@ export function composeSceneOnStage(
         const finalPropScale = explicitWorldScale
           ? scaleRes.renderScale
           : (prop.scale ?? 1) * (0.88 + 0.12 * Math.max(0.75, Math.min(1.2, pScale)));
-        const drawCenterY =
+        const rawDrawCenterY =
           explicitWorldScale &&
           spec.groundBound &&
           (scaleRes.effectiveScaleMode === 'world' || scaleRes.effectiveScaleMode === 'tabletop')
             ? baseY - spec.rawBottomOffsetPx * finalPropScale
             : baseY;
+        const drawCenterY =
+          prop.layer === 'foreground' && placedCharRecords.length > 0
+            ? clampForegroundPropBelowSightline({
+                propY: rawDrawCenterY,
+                propHeightPx: Math.max(96, scaleRes.renderedHeightPx),
+                characters: placedCharRecords,
+                stageHeight: stageH,
+              }).safeY
+            : rawDrawCenterY;
         const adjustedProp: ShotPropPlacement = {
           ...prop,
           x: baseX,
@@ -1589,11 +1667,11 @@ export function composeSceneOnStage(
         );
 
         // Giữ nguyên sắc rực rỡ cho đạo cụ phát sáng hoặc có viền trắng sticker
-        if (softAmbientTint !== 0xffffff && !prop.glow && !prop.stickerOutline) {
+        if (softAmbientTint !== 0xffffff && !propGlowActive && !prop.stickerOutline) {
           pv.tint = softAmbientTint;
         }
 
-        if (spec.groundBound && sceneRef.category !== 'abstract' && !prop.glow && prop.layer !== 'foreground') {
+        if (spec.groundBound && sceneRef.category !== 'abstract' && !propGlowActive && prop.layer !== 'foreground') {
           const liftPx = Math.max(0, drawCenterY - pv.y);
           drawDirectionalGroundShadow(
             groundShadows,
@@ -1822,6 +1900,24 @@ export function composeSceneOnStage(
     }
   }
 
+  // Lớp 4.2: Hiệu ứng 2D beat overlays nhẹ (spark-burst, shock-lines, pulse-rings, wave-line, sweat-drop, exclamation)
+  if (state.shot.fx?.beatOverlays && state.shot.fx.beatOverlays.length > 0) {
+    const beatOverlayNode = buildBeatOverlaysLayer({
+      overlays: state.shot.fx.beatOverlays,
+      anchorX: activeSpeakerX,
+      anchorY: activeSpeakerAnchorY,
+      stageWidth: stageW,
+      stageHeight: stageH,
+      shotLocalTimeMs: state.shotLocalTimeMs,
+      accentColorHex: resolvedShot?.transitionAccentHex
+        ? hexToColorNum(resolvedShot.transitionAccentHex, 0xfacc15)
+        : 0xfacc15,
+    });
+    if (beatOverlayNode) {
+      stage.addChild(beatOverlayNode);
+    }
+  }
+
   // Lớp 4.5: Đồ họa giải thích nguyên lý (biểu đồ, sơ đồ luồng, bộ đếm, so sánh) trong vùng an toàn
   const hasCharacters = state.characters.length > 0;
   const hasExplainer = Boolean(state.shot.explainer);
@@ -1849,6 +1945,7 @@ export function composeSceneOnStage(
       safeTop,
       safeBottom,
       stageH,
+      activePack?.captions,
     );
     if (cap.overflow) overflowCount += 1;
     stage.addChild(cap.container);

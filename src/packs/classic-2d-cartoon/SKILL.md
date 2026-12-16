@@ -1,45 +1,44 @@
 # Pack Skill: Classic Flat 2D Cartoon (`classic-2d-cartoon`)
 
-> Baseline production specification migrated from `.agents/skills/cartoon-studio-production/SKILL.md` — default fallback pack for legacy JSON scripts and classic Vietnamese 2D storytelling.
+## 1. Visual Craft & 2D Staging Discipline
+- **Stage Architecture (`pixi-2d`):** Clean flat-shaded 2D cartoon world (`lookId: classic`, `rigStyle: classic`, `stickerOutlinePx: 0`) optimized for crisp silhouettes, fast readability, and zero visual clutter.
+- **Multi-Character Dialogue Blocking (180° Rule):**
+  - Keep two speaking characters on consistent sides within the same location: left actor uses `[left]` with `facing=right`; right actor uses `[right]` with `facing=left`.
+  - Never flip left/right positions mid-conversation in the same scene.
+  - Only **one character speaks at a time** per dialogue beat; the listener shifts pose/mood reactively (`idle`, `think`, `surprised`, `happy`).
+- **Character Screen Presence:** Maintain `36%–56%` vertical screen height on `9:16` (`1080x1920`, `30fps`), grounded cleanly on walkable floor zones.
 
-## 1. Bốn Luật Đạo Diễn Bắt Buộc (4 Director Laws)
-1. **Luật 1 — Hợp đồng Hình ảnh theo nhịp (Visual Contract):** Mỗi câu thoại bắt buộc có hành động nhân vật, đạo cụ (`prop`) hoặc sơ đồ (`explainer`) hiển thị đúng nghĩa đen điều đang nói; cấm cảnh sân khấu trống đứng nói suông.
-2. **Luật 2 — Thế giới Sống (Living World):** Cảnh ngoại cảnh phải có lớp đạo cụ, thời tiết (`leaves`, `sunbeams`, `rain`...) hoặc hoạt động nền để khung hình luôn có sự sống.
-3. **Luật 3 — Chiều sâu 3 Lớp (3-Layer Depth):** Tách bạch hậu cảnh (bầu trời/kiến trúc), trung cảnh (nhân vật chính) và tiền cảnh (`foreground` prop / khung viền) để tạo parallax rõ khi máy di chuyển.
-4. **Luật 4 — Nhịp cắt Đa góc (Multi-Angle Rhythm):** Luân phiên cỡ cảnh (`establishing` / `wide` / `medium` / `close-up`), góc máy và chuyển động camera; tuyệt đối không lặp **≥ 3 cảnh liên tiếp** cùng cỡ cảnh và máy đứng yên.
+## 2. Directing Cadence & Narrative Flow
+- **One Idea Per Shot:** Keep shots crisp at **2.5–5.5 seconds** (max `8.5s`). Follow the 4-beat arc: hook (`SH001`) → friction/question → clear proof/example → warm payoff & subscribe call-to-action.
+- **Shot Size Variety:** Alternate `wide` (establish both speakers) → `medium` (dialogue exchange) → `close-up` (reaction punchline). Never repeat the same shot size more than **3 times consecutively**.
+- **Transitions & Performance Discipline:**
+  - Use clean `cut` inside the same location; use `fade` or `slide` when jumping to a new room or time of day.
+  - Keep props focused (1–2 active story props per shot) so every object earns its place via the Visual Contract.
+  - Never pair `bounce`/`hop`/`spin` motions with `sad` or `worried` emotions.
 
-## 2. Diễn xuất, Tỷ lệ & Liên tục 180°
-- Chân nhân vật luôn bám mặt sàn khô đi lại được; tuyệt đối không để vật cầm tay lơ lửng không gắn vào nhân vật.
-- Giữ nhất quán vị trí trái/phải của nhân vật trong cùng bối cảnh (quy tắc 180°); hai nhân vật hội thoại quay mặt vào nhau.
-- Diễn xuất tiết chế ở nhịp buồn/lo lắng (`sad` / `worried`): chỉ dùng dáng chạm đất (`idle`, `think`, `talk`), **cấm** dùng `bounce` / `hop` / `spin`.
-- **Quy tắc chính tả & phát âm TTS:** Giữ nguyên chính tả tiếng Việt chuẩn trong thoại và phụ đề; mọi bản đồ đọc riêng (vd `Boong → Bong`) chỉ áp dụng tự động khi tổng hợp giọng nói.
+## 3. Acting, Props & State Inheritance
+- **Expressive Silhouette Poses:** Match spoken intent to readable poses (`talk`, `point`, `shrug`, `think`, `hold`, `wave`, `cheer`, `sit`).
+- **State Inheritance:** Omit repeating unchanged `scene`, `light`, actors, or props in consecutive shots. Clear props explicitly with `- prop: clear` or individual actors with `- <id>: clear` when resetting the frame.
 
-## 3. Cấu trúc Kịch bản, Nhịp đọc & Độ dài
-- **Tỷ lệ khung hình:** Hỗ trợ `9:16` (`1080x1920`) và `16:9` (`1920x1080`), `30fps` CFR.
-- **Nhịp cảnh:** Trung bình **2.5–5.5 giây/cảnh** (tối đa `8.5s`).
-- **Tốc độ lời thoại:** Bắt buộc **85–220 từ/phút** (vùng vàng **120–165 từ/phút**); mỗi câu `8–20` từ, có dấu phẩy/chấm ngắt nhịp rõ ràng.
-- **Mở đầu (`SH001`):** Lời chào ngắn gọn + giới thiệu ngay chủ đề/câu hỏi trong 2–3 giây đầu.
-- **Kết thúc (cảnh cuối):** Tóm gọn 1 câu đọng lại + lời kêu gọi **đăng ký kênh để đón xem tập mới nhất**.
+## 4. Captions, Safe Zones & Audio Polish
+- **Captions (`bold-outline`):** Up to `6` words per beat, `≤26` words per line (`120–165 WPM` sweet spot), anchored safely above the bottom `22%` vertical UI zone.
+- **Broadcast Audio:** Trim leading/trailing silence (`trimSilenceMs: 140`), layer light cartoon SFX (`pop`, `swoosh`, `ding`), auto-duck BGM under dialogue, and normalize to `-14 LUFS`.
 
-## 4. Phụ đề & Âm thanh Chuẩn Phát Sóng
-- **Phụ đề (`bold-outline`):** Tối đa `6` từ/nhịp, nằm trên vùng an toàn dưới `22%` và tránh cột phải `14%` ở khung `9:16`; các cue tuyệt đối không chồng thời gian (`start < end`) và không vắt qua vết cắt cảnh.
-- **Âm thanh:** Chuẩn hóa độ lớn `-14 LUFS`, cắt khoảng lặng thừa `trimSilenceMs: 140`, tự giảm nhạc nền khi có lời thoại (auto-ducking ≤ -6 dB).
-
-## 5. Cú pháp `.vscript.md`
+## 5. Exact `.vscript.md` Contract
 ```markdown
 ---
 pack: classic-2d-cartoon
-title: Mẹo tiết kiệm dễ làm mỗi ngày
+title: Short Topic-Agnostic Dialogue Title
 ratio: 9:16
 cast:
   - minh: Anh Minh (male)
   - lan: Chị Lan (female)
 ---
 
-## SH001 | scene: living-room | cam: zoom-in | light: day | duration: 4.5s
-- minh [left]: pose=talk, mood=happy
-- lan [right]: pose=idle, mood=thinking
-- prop: piggy-bank [center] state=float
-- transition: fade
-> Chào các bạn! Hôm nay Minh và Lan chia sẻ một thói quen tiết kiệm nhỏ mà cực kỳ hiệu quả nhé!
+## SH001 | scene: cafe | cam: static | light: day | size: wide | duration: 3.6s
+- minh [left]: pose=talk, mood=happy, facing=right
+- lan [right]: pose=think, mood=thinking, facing=left
+- prop: coffee-cup [center] state=none
+- transition: cut
+> minh: Chào các bạn! Vì sao có người làm ít việc hơn nhưng kết quả lại cao gấp đôi?
 ```

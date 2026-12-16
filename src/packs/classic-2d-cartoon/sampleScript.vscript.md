@@ -1,31 +1,39 @@
 ---
 pack: classic-2d-cartoon
-title: Quy tắc 24 giờ giúp chi tiêu thông minh hơn
+title: Bí quyết chia nhỏ mục tiêu để hoàn thành nhanh hơn
 ratio: 9:16
 cast:
   - minh: Anh Minh (male)
   - lan: Chị Lan (female)
 ---
 
-## SH001 | scene: living-room | cam: zoom-in | light: day | duration: 4.5s
-- minh [left]: pose=shrug, mood=worried
-- lan [right]: pose=point, mood=happy
-- prop: shopping-bag [center] state=float
-- transition: fade
-> Chào các bạn! Hôm nay Minh và Lan cùng bàn một mẹo cực đơn giản để tránh mua sắm bốc đồng nhé!
-
-## SH002 | scene: cafe | cam: pan-right | light: day | duration: 4.2s
-- minh [left]: pose=think, mood=thinking
-- lan [right]: pose=talk, mood=happy
+## SH001 | scene: cafe | cam: static | light: day | size: wide | duration: 3.8s
+- minh [left]: pose=talk, mood=happy, facing=right
+- lan [right]: pose=think, mood=thinking, facing=left
 - prop: coffee-cup [center] state=none
-- transition: slide
-> Trước khi chốt đơn bất kỳ món đồ nào không thiết yếu, hãy thử đợi đúng hai mươi bốn giờ rồi mới quyết định.
+- transition: cut
+> minh: Chào các bạn! Có bao giờ bạn lập danh sách dài cả trang nhưng cuối ngày vẫn chưa xong việc nào?
 
-## SH003 | scene: living-room | cam: zoom-out | light: day | duration: 4.0s
-- minh [left]: pose=cheer, mood=happy
-- lan [right]: pose=point, mood=happy
-- prop: piggy-bank [center] state=bounce
+## SH002 | cam: zoom-in | size: medium | duration: 3.6s
+- lan [right]: pose=shrug, mood=worried, facing=left
+- prop: calendar [center] state=pulse
+- sfx: pop
+- transition: cut
+> lan: Có chứ! Nhìn danh sách dài quá là mình thấy ngợp, chẳng biết bắt đầu từ đâu luôn.
+
+## SH003 | scene: living-room | cam: push-in | light: indoor_warm | size: close-up | duration: 3.8s
+- minh [left]: pose=point, mood=surprised, facing=right
+- lan [right]: pose=idle, mood=thinking, facing=left
+- prop: clear
+- prop: open-book [center] state=float
 - sfx: ding
+- transition: slide
+> minh: Mẹo rất đơn giản: chỉ chọn đúng ba đầu việc quan trọng nhất và làm xong từng bước một.
+
+## SH004 | cam: pull-out | size: medium | duration: 3.6s
+- minh [left]: pose=cheer, mood=happy, facing=right
+- lan [right]: pose=cheer, mood=happy, facing=left
+- prop: lightbulb [center] state=glow
+- sfx: chime
 - transition: fade
-> Sau một ngày bình tĩnh lại, hơn một nửa số món đồ ta từng rất thích hóa ra lại chẳng cần thiết chút nào.
-> Bạn hãy thử áp dụng ngay hôm nay và bấm đăng ký kênh để đón xem tập mới nhất nhé!
+> lan: Gọn gàng và nhẹ đầu hẳn! Bấm đăng ký kênh để đón xem thêm nhiều mẹo hay mỗi tuần nhé!

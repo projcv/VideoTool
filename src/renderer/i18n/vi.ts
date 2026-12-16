@@ -64,6 +64,11 @@ export const VI = {
       done: 'Hoàn tất',
     },
   },
+  launcher: {
+    confirmNewSessionTitle: 'Bắt đầu phiên sản xuất mới?',
+    confirmNewSessionBody:
+      'Phiên làm việc hiện tại sẽ được dọn sạch để quay về chọn gói phong cách mới. Các nhân vật, bối cảnh và đạo cụ đã lưu trong Kho tài nguyên dùng lại vẫn được giữ nguyên.',
+  },
   systemBar: {
     title: 'Trạng thái hệ thống',
     allReady: 'Trình xuất video & giọng đọc cục bộ sẵn sàng',
@@ -109,7 +114,7 @@ export const VI = {
   },
   emptyStates: {
     noShotsTitle: 'Chưa có cảnh nào trong kịch bản',
-    noShotsDesc: 'Hãy nạp kịch bản JSON từ bước Tạo video hoặc thêm cảnh đầu tiên ngay tại đây.',
+    noShotsDesc: 'Hãy nhập tệp .vscript.md / .json từ Agent hoặc thêm cảnh đầu tiên ngay tại đây.',
     noCharactersTitle: 'Chưa có nhân vật nào',
     noCharactersDesc: 'Thêm nhân vật mới hoặc chọn nhanh từ thư viện 5 mẫu nhân vật Việt Nam 1-chạm.',
     noPreviewTitle: 'Chưa có nội dung để xem trước',
