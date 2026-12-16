@@ -5,6 +5,7 @@ export const STICKER_DIORAMA_25D_ENGINE: PackEnginePreset = {
   lookId: 'classic',
   lightingPreset: 'candlelight',
   dynamicPropLight: true,
+  allowExplainerBoard: false,
   cameraDefaults: {
     cameraPackId: 'camera-punchy-shorts',
     defaultMove: 'push-in',

@@ -1,4 +1,11 @@
 import { getPackById, type ProductionPack } from '../packs';
+import {
+  findPlacementAnchor,
+  getAnchorSemanticType,
+  getScenePlacementContract,
+} from '../scene3d/core/PlacementContract';
+import { defaultSceneRegistry } from '../scene3d/core/SceneRegistry';
+import { BACKGROUND_IDS } from '../shared/assets';
 import type { Character, Script, Shot } from '../shared/schemas';
 import {
   computeHorizonY,
@@ -35,7 +42,13 @@ export type SceneLogicWarningCode =
   | 'WEATHER_LIGHTING_CONFLICT'
   | 'ABRUPT_LOCATION_CUT'
   | 'PACK_FRAMING_RATIO_OUT_OF_RANGE'
-  | 'PROP_OCCLUDING_FACE';
+  | 'PROP_OCCLUDING_FACE'
+  | 'UNKNOWN_SCENE_FALLBACK'
+  | 'CHARACTER_FLOATING'
+  | 'STANDING_ON_FURNITURE'
+  | 'FURNITURE_CLIPPING'
+  | 'SIT_ANCHOR_POSE_MISMATCH'
+  | 'INTERACTION_TARGET_UNREACHABLE';
 
 export interface SceneLogicWarning {
   code: SceneLogicWarningCode;
@@ -88,8 +101,20 @@ export function validateSceneLogic(
   const prevCharHeightPx = new Map<string, { shotId: string; heightPx: number; bgId: string }>();
   const prevPairOrder = new Map<string, { shotId: string; bgId: string; leftId: string; rightId: string }>();
 
+  const knownSceneIds = new Set<string>([...BACKGROUND_IDS, ...defaultSceneRegistry.listIds()]);
+
   for (const shot of script.shots) {
     const customBg = getCustomBgForShot(script, shot);
+    if (!customBg && !shot.externalBackground && (!shot.backgroundId?.trim() || !knownSceneIds.has(shot.backgroundId))) {
+      warnings.push({
+        code: 'UNKNOWN_SCENE_FALLBACK',
+        severity: 'warn',
+        shotId: shot.id,
+        targetType: 'shot',
+        message: `Cảnh ${shot.id}: Bối cảnh "${shot.backgroundId || '(trống)'}" không có trong danh mục có sẵn — sẽ tự dùng bối cảnh phòng trung tính (living-room).`,
+        suggestion: 'Chọn một mã bối cảnh hợp lệ trong thư viện (vd: living-room, cafe, office, street, park) hoặc tạo CustomBackground riêng.',
+      });
+    }
     const ref = getSceneReference(shot.backgroundId, customBg);
     const cameraAngle: CameraAngle = shot.cameraAngle ?? 'eye-level';
     const horizonY = computeHorizonY({
@@ -216,6 +241,36 @@ export function validateSceneLogic(
           message: `Cảnh ${shot.id}: Nhân vật "${ch?.name ?? pl.characterId}" có chiều cao quy đổi ~${realM.toFixed(2)} m (lệch ngưỡng ${ageSpec.minReasonableM}–${ageSpec.maxReasonableM} m).`,
           suggestion: 'Đưa hệ số scale nhân vật về gần 1.0 hoặc điều chỉnh heightScale trong tab Nhân vật.',
         });
+      }
+
+      // Kiểm tra điểm neo ngữ nghĩa (không đứng trên prop_surface hoặc đứng trên điểm neo ngồi sit)
+      if (pl.anchorId) {
+        const contract = getScenePlacementContract(shot.backgroundId);
+        const anchorSpec = findPlacementAnchor(contract, pl.anchorId);
+        if (anchorSpec) {
+          const sem = getAnchorSemanticType(anchorSpec);
+          if (sem === 'prop_surface') {
+            warnings.push({
+              code: 'STANDING_ON_FURNITURE',
+              severity: 'warn',
+              shotId: shot.id,
+              targetType: 'character',
+              targetId: pl.characterId,
+              message: `Cảnh ${shot.id}: Nhân vật "${ch?.name ?? pl.characterId}" dùng điểm neo đạo cụ "${pl.anchorId}" (prop_surface).`,
+              suggestion: 'Đổi sang điểm neo đứng (stand) hoặc phía sau bàn (behind_surface) để bàn chân chạm sàn.',
+            });
+          } else if (sem === 'sit' && pl.initialPose !== 'sit') {
+            warnings.push({
+              code: 'SIT_ANCHOR_POSE_MISMATCH',
+              severity: 'warn',
+              shotId: shot.id,
+              targetType: 'character',
+              targetId: pl.characterId,
+              message: `Cảnh ${shot.id}: Nhân vật "${ch?.name ?? pl.characterId}" ở điểm neo ngồi "${pl.anchorId}" nhưng tư thế lại là "${pl.initialPose}".`,
+              suggestion: 'Đổi initialPose thành "sit" để ngồi đúng lên ghế/sofa.',
+            });
+          }
+        }
       }
 
       // Kiểm tra đứng ngoài standZones (bỏ qua nếu có motion bay/lơ lửng hoặc cảnh abstract)

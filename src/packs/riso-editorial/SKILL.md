@@ -4,6 +4,7 @@
 - **Stage Architecture (`pixi-2d` + `riso`):** Limited 2–3 ink Risograph palette (warm cream stock, cobalt/teal ink, coral-vermilion accent) with subtle paper grain and halftone depth.
 - **90% Graphic Craft / 10% Text Discipline:** Keep every frame clean like a magazine cover. Use bold geometric focal props (`chart-up`, `document`, `magnifying-glass`, `clock`, `gear`) and flat-minimal character silhouettes (`34%–52%` screen height) with generous breathing margins — zero visual clutter or overlapping labels.
 - **Strict Margin Containment:** Keep actors, props, and callouts comfortably inside vertical margins so bold editorial captions never collide with graphic focal elements.
+- **Opt-In Data Cards & Scene Authenticity (`allowExplainerBoard: true`):** Only include an `explainer` data block when a shot genuinely presents quantitative metrics or comparisons — **never** auto-insert explainer boards on narrative commentary shots, and **never** default to `science-lab` or `inventor-workshop` unless the topic is explicitly scientific.
 
 ## 2. Editorial Pacing & Punchy Cuts
 - **Argument-Driven Rhythm:** Move decisively at **2.4–4.8 seconds/shot** (max `7.0s`). Structure scripts as: provocative thesis (`SH001`) → contrasting evidence → structural insight → crisp takeaway & subscribe callout.

@@ -5,6 +5,7 @@ export const RISO_EDITORIAL_ENGINE: PackEnginePreset = {
   lookId: 'riso',
   lightingPreset: 'studio',
   dynamicPropLight: false,
+  allowExplainerBoard: true,
   cameraDefaults: {
     cameraPackId: 'camera-dynamic-basic',
     defaultMove: 'zoom-in',

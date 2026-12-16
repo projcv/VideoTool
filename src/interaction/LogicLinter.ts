@@ -1,13 +1,19 @@
 import { getSafeZoneLayout } from '../layout/safeZones';
 import { getPackById, type ProductionPack } from '../packs';
 import {
+  findPlacementAnchor,
   getAllScenePlacementContracts,
+  getAnchorSemanticType,
   getScenePlacementContract,
   isPointInPolygonXZ,
   isPointInRect,
+  resolveSafeCharacterPlacement,
   type ScenePlacementContract,
 } from '../scene3d/core/PlacementContract';
+import { defaultSceneRegistry } from '../scene3d/core/SceneRegistry';
+import { BACKGROUND_IDS } from '../shared/assets';
 import type { Pose, Shot, Script } from '../shared/schemas';
+import type { ScriptAction } from './types';
 
 export type LogicSeverity = 'error' | 'warning';
 
@@ -39,7 +45,14 @@ export interface LogicLintIssue {
     | 'PACK_CAPTION_DENSITY_EXCEEDED'
     | 'PACK_CHARACTER_REQUIRED'
     | 'PACK_FRAMING_RATIO_OUT_OF_RANGE'
-    | 'PROP_OCCLUDING_FACE';
+    | 'PROP_OCCLUDING_FACE'
+    | 'UNKNOWN_SCENE_FALLBACK'
+    | 'EXPLAINER_NOT_ALLOWED_FOR_PACK'
+    | 'CHARACTER_FLOATING'
+    | 'STANDING_ON_FURNITURE'
+    | 'FURNITURE_CLIPPING'
+    | 'SIT_ANCHOR_POSE_MISMATCH'
+    | 'INTERACTION_TARGET_UNREACHABLE';
   severity: LogicSeverity;
   sceneId: string;
   shotId?: string;
@@ -89,7 +102,7 @@ export function lintSceneContract(contract: ScenePlacementContract): LogicLintIs
   }
 
   for (const anchor of contract.anchors) {
-    if (anchor.kind === 'look_at' || anchor.kind === 'place_on') continue;
+    if (anchor.kind === 'look_at' || anchor.kind === 'place_on' || anchor.kind === 'prop_surface') continue;
     const [ax, ay, az] = anchor.position;
 
     // Check water exclusion
@@ -154,15 +167,22 @@ export function lintSceneContract(contract: ScenePlacementContract): LogicLintIs
  * Validate a concrete frame/shot of actors against the scene's PlacementContract
  * and storytelling/interaction logic rules (Section 5.7).
  */
+export interface LogicPropSnapshot {
+  propId: string;
+  worldPos: [number, number, number];
+}
+
 export function lintShotActors(params: {
   sceneId: string;
   shotId: string;
   actors: readonly LogicActorSnapshot[];
+  props?: readonly LogicPropSnapshot[];
+  actions?: ReadonlyArray<Omit<ScriptAction, 'do'> & { do: string }>;
   stageWidth?: number;
   stageHeight?: number;
   captionsEnabled?: boolean;
 }): LogicLintIssue[] {
-  const { sceneId, shotId, actors, stageWidth = 1080, stageHeight = 1920, captionsEnabled = true } = params;
+  const { sceneId, shotId, actors, props = [], actions = [], stageWidth = 1080, stageHeight = 1920, captionsEnabled = true } = params;
   const contract = getScenePlacementContract(sceneId);
   const safeZone = getSafeZoneLayout(stageWidth, stageHeight);
   const issues: LogicLintIssue[] = [];
@@ -252,10 +272,50 @@ export function lintShotActors(params: {
       }
     }
 
-    const isSeatedAtAnchor = Boolean(
-      actor.anchorId && contract.anchors.find((a) => a.id === actor.anchorId)?.kind === 'sit',
-    );
-    if (!isSeatedAtAnchor && !isPointInPolygonXZ(wx, wz, contract.floor.polygon)) {
+    const anchorSpec = actor.anchorId ? findPlacementAnchor(contract, actor.anchorId) : undefined;
+    const anchorSemanticType = anchorSpec ? getAnchorSemanticType(anchorSpec) : undefined;
+    const isSitAnchor = anchorSemanticType === 'sit';
+    const isPropSurfaceAnchor = anchorSemanticType === 'prop_surface';
+    const isSeatedAtAnchor = isSitAnchor && actor.pose === 'sit';
+
+    // 2a. Semantic furniture & sit-pose integrity checks
+    if (isPropSurfaceAnchor) {
+      issues.push({
+        code: 'STANDING_ON_FURNITURE',
+        severity: 'error',
+        sceneId,
+        shotId,
+        actorId: actor.actorId,
+        messageVi: `Cảnh ${shotId}: Nhân vật "${actor.actorId}" bị đặt lên điểm neo đạo cụ "${actor.anchorId}" (prop_surface) — nhân vật không được đứng lên mặt bàn/kệ!`,
+        autoFixable: true,
+        autoFixSuggestionVi: 'Chuyển nhân vật sang điểm neo đứng (stand) hoặc phía sau bàn (behind_surface).',
+      });
+    }
+
+    if (isSitAnchor && actor.pose !== 'sit') {
+      issues.push({
+        code: 'SIT_ANCHOR_POSE_MISMATCH',
+        severity: 'error',
+        sceneId,
+        shotId,
+        actorId: actor.actorId,
+        messageVi: `Cảnh ${shotId}: Nhân vật "${actor.actorId}" ở điểm neo ngồi "${actor.anchorId}" nhưng dùng tư thế "${actor.pose}" thay vì "sit".`,
+        autoFixable: true,
+        autoFixSuggestionVi: 'Ép tư thế về "sit" khi nhân vật ở trên sofa/ghế.',
+      });
+      issues.push({
+        code: 'STANDING_ON_FURNITURE',
+        severity: 'error',
+        sceneId,
+        shotId,
+        actorId: actor.actorId,
+        messageVi: `Cảnh ${shotId}: Nhân vật "${actor.actorId}" đang đứng trên ghế/sofa "${actor.anchorId}" (tư thế "${actor.pose}").`,
+        autoFixable: true,
+        autoFixSuggestionVi: 'Đổi sang tư thế "sit" hoặc dịch chân ra sàn đứng trước ghế.',
+      });
+    }
+
+    if (!isSitAnchor && !isPointInPolygonXZ(wx, wz, contract.floor.polygon)) {
       issues.push({
         code: 'FEET_OUTSIDE_FLOOR',
         severity: 'warning',
@@ -268,7 +328,7 @@ export function lintShotActors(params: {
       });
     }
 
-    if (!isSeatedAtAnchor) {
+    if (!isSitAnchor) {
       for (const blk of contract.blockers) {
         if (isPointInRect(wx, wz, blk, 0.02)) {
           issues.push({
@@ -281,12 +341,34 @@ export function lintShotActors(params: {
             autoFixable: true,
             autoFixSuggestionVi: `Dịch ra phía trước vật cản z >= ${(blk.maxZ + 0.25).toFixed(2)}m.`,
           });
+          issues.push({
+            code: 'FURNITURE_CLIPPING',
+            severity: 'error',
+            sceneId,
+            shotId,
+            actorId: actor.actorId,
+            messageVi: `Cảnh ${shotId}: Bàn chân/thân nhân vật "${actor.actorId}" cắt xuyên AABB nội thất "${blk.label}".`,
+            autoFixable: true,
+            autoFixSuggestionVi: `Giữ khoảng cách an toàn >= 0.25m ngoài AABB "${blk.id}".`,
+          });
+          if (/(sofa|table|desk|bench|chair|bed|counter)/i.test(`${blk.id} ${blk.label}`)) {
+            issues.push({
+              code: 'STANDING_ON_FURNITURE',
+              severity: 'error',
+              sceneId,
+              shotId,
+              actorId: actor.actorId,
+              messageVi: `Cảnh ${shotId}: Nhân vật "${actor.actorId}" đang đứng chồng lên nội thất "${blk.label}".`,
+              autoFixable: true,
+              autoFixSuggestionVi: 'Đưa nhân vật ra vùng sàn trống hoặc chuyển sang điểm neo ngồi (sit).',
+            });
+          }
         }
       }
     }
 
     // 3. Grounding / floating check (tolerance 0.04m on flat floor, 0.20m on raised pier)
-    if (wy > 0.22 || wy < -0.04) {
+    if (wy > 0.22 || wy < -0.04 || (!isSeatedAtAnchor && contract.isIndoor && wy > 0.05)) {
       issues.push({
         code: 'FEET_FLOATING',
         severity: 'error',
@@ -296,6 +378,16 @@ export function lintShotActors(params: {
         messageVi: `Cảnh ${shotId}: Nhân vật "${actor.actorId}" đang lơ lửng (y=${wy.toFixed(2)}m).`,
         autoFixable: true,
         autoFixSuggestionVi: 'Ép bàn chân tiếp xúc mặt sàn y=0.',
+      });
+      issues.push({
+        code: 'CHARACTER_FLOATING',
+        severity: 'error',
+        sceneId,
+        shotId,
+        actorId: actor.actorId,
+        messageVi: `Cảnh ${shotId}: Nhân vật "${actor.actorId}" không chạm sàn chuẩn (y=${wy.toFixed(2)}m != 0).`,
+        autoFixable: true,
+        autoFixSuggestionVi: 'Khóa feetY = 0 trên sàn 3D và chỉnh camera framing thay vì nhấc nhân vật lên.',
       });
     }
 
@@ -382,6 +474,41 @@ export function lintShotActors(params: {
     }
   }
 
+  // 9. Prop interaction reachability check (pick_up / hold / touch / use / open / close / turn_on / turn_off)
+  const REACH_ACTIONS = new Set(['pick_up', 'hold', 'touch', 'use', 'open', 'close', 'turn_on', 'turn_off']);
+  const MAX_INTERACTION_REACH_M = 1.35;
+  if (actions.length > 0 && props.length > 0) {
+    const actorById = new Map(actors.map((a) => [a.actorId, a]));
+    const propById = new Map(props.map((p) => [p.propId, p]));
+    for (const act of actions) {
+      if (!REACH_ACTIONS.has(act.do)) continue;
+      const rawRef = act.target ?? act.item;
+      if (!rawRef) continue;
+      const propId = rawRef.startsWith('prop:') ? rawRef.slice('prop:'.length) : rawRef;
+      const actor = actorById.get(act.actor);
+      const prop = propById.get(propId);
+      if (!actor || !prop) continue;
+      const shoulderY = actor.worldPos[1] + 1.35;
+      const distM = Math.hypot(
+        prop.worldPos[0] - actor.worldPos[0],
+        prop.worldPos[1] - shoulderY,
+        prop.worldPos[2] - actor.worldPos[2],
+      );
+      if (distM > MAX_INTERACTION_REACH_M) {
+        issues.push({
+          code: 'INTERACTION_TARGET_UNREACHABLE',
+          severity: 'error',
+          sceneId,
+          shotId,
+          actorId: actor.actorId,
+          messageVi: `Cảnh ${shotId}: Nhân vật "${actor.actorId}" thực hiện "${act.do}" với đạo cụ "${propId}" ở khoảng cách ${distM.toFixed(2)}m (> ${MAX_INTERACTION_REACH_M}m tầm với).`,
+          autoFixable: true,
+          autoFixSuggestionVi: `Thêm bước walk_to lại gần đạo cụ "${propId}" hoặc đặt đạo cụ trong tầm với <= 1.2m.`,
+        });
+      }
+    }
+  }
+
   return issues;
 }
 
@@ -419,20 +546,70 @@ export function lintVideoScriptForPack(script: Script, pack?: ProductionPack): L
   let sameShotSizeStreak = 0;
   let prevShotSize: string | null = null;
 
+  const knownSceneIds = new Set<string>([
+    ...BACKGROUND_IDS,
+    ...defaultSceneRegistry.listIds(),
+    ...(script.customBackgrounds ?? []).map((b) => b.id),
+  ]);
+
   for (const shot of script.shots) {
     checkedSceneIds.add(shot.backgroundId);
+    if (
+      !shot.customBackground &&
+      !shot.externalBackground &&
+      (!shot.backgroundId?.trim() || !knownSceneIds.has(shot.backgroundId))
+    ) {
+      issues.push({
+        code: 'UNKNOWN_SCENE_FALLBACK',
+        severity: 'warning',
+        sceneId: shot.backgroundId || 'living-room',
+        shotId: shot.id,
+        messageVi: `Cảnh ${shot.id}: Bối cảnh "${shot.backgroundId || '(trống)'}" chưa đăng ký — hệ thống sẽ fallback về phòng trung tính (không dùng phòng thí nghiệm).`,
+        autoFixable: true,
+        autoFixSuggestionVi: 'Thay bằng một mã bối cảnh hợp lệ như living-room, cafe, office hoặc street.',
+      });
+    }
+
     const contract = getScenePlacementContract(shot.backgroundId);
     const actors = buildActorSnapshotsFromShot(shot, contract);
+    const propSurfaceAnchor = contract.anchors.find((a) => a.kind === 'prop_surface');
+    const spanX = Math.max(2, contract.floor.bounds.maxX - contract.floor.bounds.minX);
+    const propSnapshots: LogicPropSnapshot[] = shot.props.map((p) => {
+      const normX = Math.max(0, Math.min(1, p.x / 1080));
+      const wx = contract.floor.bounds.minX + normX * spanX;
+      return {
+        propId: p.propId,
+        worldPos: [
+          Number(wx.toFixed(2)),
+          propSurfaceAnchor?.surfaceHeightM ?? 0.72,
+          propSurfaceAnchor?.position[2] ?? -0.5,
+        ],
+      };
+    });
     issues.push(
       ...lintShotActors({
         sceneId: shot.backgroundId,
         shotId: shot.id,
         actors,
+        props: propSnapshots,
+        actions: shot.actions ?? [],
         captionsEnabled: true,
       }),
     );
 
     if (!activePack) continue;
+
+    if (shot.explainer && !activePack.engine.allowExplainerBoard) {
+      issues.push({
+        code: 'EXPLAINER_NOT_ALLOWED_FOR_PACK',
+        severity: 'warning',
+        sceneId: shot.backgroundId,
+        shotId: shot.id,
+        messageVi: `Cảnh ${shot.id}: Gói "${activePack.meta.shortName}" không dùng bảng giải thích (explainer board) — bảng này sẽ bị ẩn khi kết xuất.`,
+        autoFixable: true,
+        autoFixSuggestionVi: 'Xóa trường explainer khỏi cảnh hoặc chuyển sang gói Motion Diagram.',
+      });
+    }
 
     // 1. Shot duration guard
     const maxDurationMs = activePack.skill.maxShotDurationSec * 1000;
@@ -631,27 +808,61 @@ export function lintVideoScriptForPack(script: Script, pack?: ProductionPack): L
 function buildActorSnapshotsFromShot(shot: Shot, contract: ScenePlacementContract): LogicActorSnapshot[] {
   const slotNormX: Record<'left' | 'center' | 'right', number> = { left: 0.28, center: 0.5, right: 0.72 };
   const activeSpeaker = shot.lines[0]?.speaker;
-  const spanX = Math.max(2, contract.floor.bounds.maxX - contract.floor.bounds.minX);
 
   return shot.characters.map((c) => {
-    const stageX = c.x ?? Math.round(slotNormX[c.slot] * 1080);
-    const stageY = c.y ?? contract.floor.stageYRange.defaultY;
-    const normX = Math.max(0, Math.min(1, stageX / 1080));
-    const wx = contract.floor.bounds.minX + normX * spanX;
-    const wz = Math.max(
-      contract.floor.bounds.minZ,
-      Math.min(contract.floor.bounds.maxZ, 0.35),
-    );
+    const requestedX = c.x ?? Math.round(slotNormX[c.slot] * 1080);
+    const requestedY = c.y ?? contract.floor.stageYRange.defaultY;
+
+    // If script explicitly authored an anchorId, inspect that anchor directly so bad authored placements
+    // (e.g. standing on sofa_seat or prop_surface) are caught by lintShotActors.
+    if (c.anchorId) {
+      const explicitAnchor = findPlacementAnchor(contract, c.anchorId);
+      const worldPos: [number, number, number] = explicitAnchor
+        ? [explicitAnchor.position[0], explicitAnchor.position[1], explicitAnchor.position[2]]
+        : [0, 0, 0];
+      const stageX = explicitAnchor ? Math.round(explicitAnchor.stageNormX * 1080) : requestedX;
+      const stageY = explicitAnchor ? Math.round(explicitAnchor.stageNormY * 1920) : requestedY;
+      return {
+        actorId: c.characterId,
+        anchorId: c.anchorId,
+        worldPos,
+        stageX,
+        stageY,
+        scaleRatio: c.scale ?? 1,
+        pose: c.initialPose,
+        facing: c.facing,
+        isSpeaking: activeSpeaker === c.characterId,
+        depthZIndex: Math.round(stageY),
+        explicitWave: c.initialPose === 'wave',
+      };
+    }
+
+    // When anchorId is omitted, resolve via PlacementContract so default slot placements map to real walkable floor
+    const safe = resolveSafeCharacterPlacement({
+      sceneId: shot.backgroundId,
+      stageWidth: 1080,
+      stageHeight: 1920,
+      requestedX,
+      requestedY,
+      pose: c.initialPose,
+      facing: c.facing,
+      isSpeaking: activeSpeaker === c.characterId,
+      isListening: activeSpeaker !== undefined && activeSpeaker !== c.characterId,
+      captionsEnabled: true,
+      explicitScriptedPose: c.initialPose === 'wave',
+      requestedScale: c.scale,
+    });
     return {
       actorId: c.characterId,
-      worldPos: [Number(wx.toFixed(2)), 0, Number(wz.toFixed(2))],
-      stageX,
-      stageY,
+      anchorId: safe.resolvedAnchorId,
+      worldPos: safe.worldPosition,
+      stageX: safe.stageX,
+      stageY: safe.stageY,
       scaleRatio: c.scale ?? 1,
       pose: c.initialPose,
       facing: c.facing,
       isSpeaking: activeSpeaker === c.characterId,
-      depthZIndex: Math.round(stageY),
+      depthZIndex: Math.round(safe.stageY),
       explicitWave: c.initialPose === 'wave',
     };
   });

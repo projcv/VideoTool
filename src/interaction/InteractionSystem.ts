@@ -8,13 +8,19 @@ import {
 import type { SceneDefinition, Vec3 } from '../scene3d/core/SceneDefinition';
 import { WalkableMap, type Point2D } from '../scene3d/core/WalkableMap';
 import { solveGazeAngles } from './GazeController';
-import { evaluateThrowTrajectory, resolveCapsuleAabbCollision } from './InverseKinematics';
+import {
+  evaluateThrowTrajectory,
+  resolveCapsuleAabbCollision,
+  solveCharacterArmReach2D,
+} from './InverseKinematics';
 import { createInitialPropStates, transitionPropState } from './PropStateMachine';
-import type {
-  ActorRuntimeState,
-  InteractionFrameSnapshot,
-  InteractionValidationIssue,
-  ScriptAction,
+import {
+  InteractionActionTypeSchema,
+  type ActorRuntimeState,
+  type InteractionFrameSnapshot,
+  type InteractionValidationIssue,
+  type PropRuntimeState,
+  type ScriptAction,
 } from './types';
 
 export interface InteractionActorSpawn {
@@ -29,13 +35,16 @@ export interface InteractionPropInit {
   id: string;
   position: Vec3;
   holdable?: boolean;
+  initialState?: PropRuntimeState['state'];
 }
+
+export type InteractionActionInput = Omit<ScriptAction, 'do'> & { do: string };
 
 export interface InteractionEvaluationContext {
   scene: SceneDefinition;
   actors: readonly InteractionActorSpawn[];
   props?: readonly InteractionPropInit[];
-  actions: readonly ScriptAction[];
+  actions: readonly InteractionActionInput[];
   dialogue?: ReadonlyArray<{ speaker: string; startSec: number; endSec: number; emotion?: string }>;
 }
 
@@ -178,11 +187,15 @@ export function evaluateInteractionsAtTime(
 
   // Initialize prop states
   const props = createInitialPropStates(
-    (context.props ?? []).map((p) => ({ id: p.id, position: p.position })),
+    (context.props ?? []).map((p) => ({
+      id: p.id,
+      position: p.position,
+      initialState: p.initialState,
+    })),
   );
 
   // Merge explicit actions with inferred dialogue gaze/talk actions if no explicit actions given
-  const effectiveActions: readonly ScriptAction[] =
+  const effectiveActions: readonly InteractionActionInput[] =
     context.actions.length > 0
       ? context.actions
       : context.dialogue
@@ -294,18 +307,41 @@ export function evaluateInteractionsAtTime(
       case 'hold': {
         const propId = stripPrefix(action.target ?? action.item, 'prop:');
         if (propId && props[propId]) {
+          const origPropPos: Vec3 = [...props[propId].position] as Vec3;
           const handPos: Vec3 = [
             actor.position[0] + Math.sin(actor.facingRad) * 0.34,
             actor.position[1] + actorHeights[actor.actorId] * 0.56,
             actor.position[2] + Math.cos(actor.facingRad) * 0.34,
           ];
+          const reachTarget = elapsed < Math.min(0.45, defaultDur * 0.4) ? origPropPos : handPos;
+          const ik = solveCharacterArmReach2D({
+            actorWorldPos: actor.position,
+            actorHeightM: actorHeights[actor.actorId],
+            facingRad: actor.facingRad,
+            targetWorldPos: reachTarget,
+            hand: 'right',
+          });
+          actor.ikArm = {
+            hand: 'right',
+            shoulderRot: ik.shoulderRot,
+            forearmRot: ik.forearmRot,
+            reachable: ik.reachable,
+            distanceM: ik.distanceM,
+            targetPropId: propId,
+          };
+          const eyePos: Vec3 = [actor.position[0], actorHeights[actor.actorId] * 0.9, actor.position[2]];
+          const gaze = solveGazeAngles(eyePos, actor.facingRad, reachTarget, Math.min(1, elapsed / 0.25 + 0.35));
+          actor.gazeYawRad = gaze.yawRad;
+          actor.gazePitchRad = gaze.pitchRad;
+          actor.gazeTargetId = `prop:${propId}`;
+
           props[propId] = transitionPropState(props[propId], 'pick_up', {
             actorId: actor.actorId,
             hand: 'right',
             targetPos: handPos,
           });
           actor.heldPropId = propId;
-          actor.handReachTarget = handPos;
+          actor.handReachTarget = reachTarget;
           actor.activeAction = action.do;
           if (elapsed <= defaultDur) {
             suggestedCameraPreset = 'closeup';
@@ -392,13 +428,52 @@ export function evaluateInteractionsAtTime(
       case 'open':
       case 'close':
       case 'turn_on':
-      case 'turn_off': {
-        const propId = stripPrefix(action.target, 'prop:');
+      case 'turn_off':
+      case 'use':
+      case 'touch': {
+        const propId = stripPrefix(action.target ?? action.item, 'prop:');
         if (propId && props[propId]) {
+          const targetPos: Vec3 = [...props[propId].position] as Vec3;
           const progress = Math.min(1, elapsed / Math.max(0.2, defaultDur));
           props[propId] = transitionPropState(props[propId], action.do, { progress01: progress });
+          const ik = solveCharacterArmReach2D({
+            actorWorldPos: actor.position,
+            actorHeightM: actorHeights[actor.actorId],
+            facingRad: actor.facingRad,
+            targetWorldPos: targetPos,
+            hand: 'right',
+          });
+          actor.handReachTarget = targetPos;
+          actor.ikArm = {
+            hand: 'right',
+            shoulderRot: ik.shoulderRot,
+            forearmRot: ik.forearmRot,
+            reachable: ik.reachable,
+            distanceM: ik.distanceM,
+            targetPropId: propId,
+          };
+          const eyePos: Vec3 = [actor.position[0], actorHeights[actor.actorId] * 0.9, actor.position[2]];
+          const gaze = solveGazeAngles(eyePos, actor.facingRad, targetPos, Math.min(1, elapsed / 0.25 + 0.4));
+          actor.gazeYawRad = gaze.yawRad;
+          actor.gazePitchRad = gaze.pitchRad;
+          actor.gazeTargetId = `prop:${propId}`;
           actor.activeAction = action.do;
         }
+        break;
+      }
+
+      case 'lean_on': {
+        const anchorId = stripPrefix(action.target, 'anchor:');
+        const anchor = anchorId ? findAnchorById(context.scene.anchors, anchorId) : undefined;
+        if (anchor && occupyAnchor(occupancy, anchor.id, actor.actorId)) {
+          actor.position = [anchor.position[0], 0, anchor.position[2]];
+          actor.facingRad = anchor.facingRad;
+          actor.occupiedAnchorId = anchor.id;
+        }
+        actor.isSitting = false;
+        actor.seatHeightM = 0;
+        actor.clip = 'idle';
+        actor.activeAction = 'lean_on';
         break;
       }
 
@@ -409,14 +484,18 @@ export function evaluateInteractionsAtTime(
       case 'hug':
       case 'high_five': {
         const other = action.target ? actors[action.target] : undefined;
-        const targetAnchor = !other && action.target
+        const propId = !other ? stripPrefix(action.target, 'prop:') : undefined;
+        const targetProp = propId ? props[propId] : undefined;
+        const targetAnchor = !other && !targetProp && action.target
           ? findAnchorById(context.scene.anchors, stripPrefix(action.target, 'anchor:') ?? '')
           : undefined;
         const targetPos: Vec3 | undefined = other
           ? [other.position[0], actorHeights[other.actorId] * 0.88, other.position[2]]
-          : targetAnchor
-            ? [targetAnchor.position[0], targetAnchor.position[1] + 1.2, targetAnchor.position[2]]
-            : undefined;
+          : targetProp
+            ? [...targetProp.position] as Vec3
+            : targetAnchor
+              ? [targetAnchor.position[0], targetAnchor.position[1] + 1.2, targetAnchor.position[2]]
+              : undefined;
 
         if (targetPos) {
           if (action.do !== 'look_at') {
@@ -426,7 +505,7 @@ export function evaluateInteractionsAtTime(
             other.facingRad = Math.atan2(actor.position[0] - other.position[0], actor.position[2] - other.position[2]);
           }
           const eyePos: Vec3 = [actor.position[0], actorHeights[actor.actorId] * 0.9, actor.position[2]];
-          const gaze = solveGazeAngles(eyePos, actor.facingRad, targetPos, Math.min(1, elapsed / 0.35));
+          const gaze = solveGazeAngles(eyePos, actor.facingRad, targetPos, Math.min(1, elapsed / 0.35 + 0.35));
           actor.gazeYawRad = gaze.yawRad;
           actor.gazePitchRad = gaze.pitchRad;
           actor.gazeTargetId = action.target;
@@ -452,18 +531,57 @@ export function evaluateInteractionsAtTime(
         break;
 
       case 'point_at':
+      case 'show': {
+        const propId = stripPrefix(action.target ?? action.item, 'prop:');
+        const targetProp = propId ? props[propId] : undefined;
+        const targetAnchor = !targetProp && action.target
+          ? findAnchorById(context.scene.anchors, stripPrefix(action.target, 'anchor:') ?? '')
+          : undefined;
+        const targetPos: Vec3 | undefined = targetProp
+          ? ([...targetProp.position] as Vec3)
+          : targetAnchor
+            ? [targetAnchor.position[0], targetAnchor.position[1] + 1.0, targetAnchor.position[2]]
+            : undefined;
+        if (targetPos) {
+          const ik = solveCharacterArmReach2D({
+            actorWorldPos: actor.position,
+            actorHeightM: actorHeights[actor.actorId],
+            facingRad: actor.facingRad,
+            targetWorldPos: targetPos,
+            hand: 'right',
+          });
+          actor.handReachTarget = targetPos;
+          actor.ikArm = {
+            hand: 'right',
+            shoulderRot: ik.shoulderRot,
+            forearmRot: ik.forearmRot,
+            reachable: ik.reachable,
+            distanceM: ik.distanceM,
+            targetPropId: propId,
+          };
+          const eyePos: Vec3 = [actor.position[0], actorHeights[actor.actorId] * 0.9, actor.position[2]];
+          const gaze = solveGazeAngles(eyePos, actor.facingRad, targetPos, Math.min(1, elapsed / 0.25 + 0.4));
+          actor.gazeYawRad = gaze.yawRad;
+          actor.gazePitchRad = gaze.pitchRad;
+          actor.gazeTargetId = action.target;
+        }
         if (elapsed <= defaultDur) actor.clip = 'point';
-        actor.activeAction = 'point_at';
+        actor.activeAction = action.do;
         break;
+      }
 
       case 'react_to':
         if (elapsed <= defaultDur) actor.clip = action.reaction ?? 'surprise';
         actor.activeAction = 'react_to';
         break;
 
-      default:
-        actor.activeAction = action.do;
+      default: {
+        const parsedAction = InteractionActionTypeSchema.safeParse(action.do);
+        if (parsedAction.success) {
+          actor.activeAction = parsedAction.data;
+        }
         break;
+      }
     }
   }
 

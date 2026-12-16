@@ -298,10 +298,10 @@ export function buildBackgroundLayer(backgroundId: string, customBg?: CustomBack
       );
     }
 
-    // Fallback tất định cho mọi backgroundId tùy chỉnh để không bao giờ vỡ render
+    // Fallback tất định trung tính cho mọi backgroundId tùy chỉnh (không bao giờ rơi về 'tech' phòng thí nghiệm hay 'studio' bảng giải thích)
     const rng = createPrng(hashStringToSeed(backgroundId));
     const picked = rng.pick(FALLBACK_PALETTES);
-    const styles: CustomBackground['style'][] = ['room', 'outdoor', 'studio', 'minimal', 'tech', 'nature', 'space'];
+    const styles: CustomBackground['style'][] = ['room', 'outdoor', 'minimal'];
     return drawCustomBackground(
       {
         id: backgroundId,

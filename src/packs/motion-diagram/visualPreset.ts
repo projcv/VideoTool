@@ -5,6 +5,7 @@ export const MOTION_DIAGRAM_ENGINE: PackEnginePreset = {
   lookId: 'diagram-math',
   lightingPreset: 'studio',
   dynamicPropLight: false,
+  allowExplainerBoard: true,
   cameraDefaults: {
     cameraPackId: 'camera-documentary-drift',
     defaultMove: 'static',

@@ -30,9 +30,31 @@ function formatNumberVi(value: number): string {
 }
 
 /**
+ * Returns true only when an ExplainerBlock carries intentional, non-empty authored content
+ * (a non-empty title or at least one data item). Prevents blank/placeholder explainer cards.
+ */
+export function hasRenderableExplainerContent(block?: ExplainerBlock | null): block is ExplainerBlock {
+  if (!block) return false;
+  const hasTitle = typeof block.title === 'string' && block.title.trim().length > 0;
+  const hasItems = Array.isArray(block.items) && block.items.length > 0;
+  return hasTitle || hasItems;
+}
+
+/**
+ * Single authoritative gate deciding whether an explainer board may render.
+ */
+export function canRenderExplainerBoard(
+  block: ExplainerBlock | null | undefined,
+  allowExplainerBoard = true,
+): block is ExplainerBlock {
+  return Boolean(allowExplainerBoard && hasRenderableExplainerContent(block));
+}
+
+/**
  * Dựng khối đồ họa giải thích nguyên lý chuyển động hoàn toàn tất định bằng PixiJS v8
  * (counter, bar-chart, flow-steps, compare) — chỉ phụ thuộc vào shotLocalTimeMs và shotDurationMs.
  * Khi theme === undefined (look classic), giữ nguyên 100% màu sắc & hình học gốc.
+ * Nếu `allowExplainerBoard === false` hoặc `block` rỗng, trả về Container rỗng (0 phần tử).
  */
 export function buildExplainerGraphic(params: {
   block: ExplainerBlock;
@@ -40,9 +62,13 @@ export function buildExplainerGraphic(params: {
   shotDurationMs: number;
   hasCharacters: boolean;
   theme?: ExplainerStyleTheme;
+  allowExplainerBoard?: boolean;
 }): Container {
-  const { block, shotLocalTimeMs, shotDurationMs, hasCharacters, theme } = params;
+  const { block, shotLocalTimeMs, shotDurationMs, hasCharacters, theme, allowExplainerBoard = true } = params;
   const container = new Container();
+  if (!canRenderExplainerBoard(block, allowExplainerBoard)) {
+    return container;
+  }
 
   const cardFill = theme?.cardFill ?? 0x0f172a;
   const cardAlpha = theme?.cardAlpha ?? 0.94;

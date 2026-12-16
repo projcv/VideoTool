@@ -332,12 +332,15 @@ export function ShotDetailEditor({
     });
   };
 
+  const allowExplainerBoard = activePack?.engine.allowExplainerBoard ?? true;
+
   const toggleExplainer = (enabled: boolean) => {
     if (!enabled) {
       const { explainer: _removed, ...rest } = shot;
       onChangeShot(rest);
       return;
     }
+    if (!allowExplainerBoard) return;
     const nextExp: ExplainerBlock = {
       type: 'bar-chart',
       title: 'So sánh số liệu chính',
@@ -1510,165 +1513,176 @@ export function ShotDetailEditor({
         </div>
       </Accordion>
 
-      {/* 5. Sơ đồ giải thích */}
-      <Accordion
-        title="5. Sơ đồ giải thích (Explainer)"
-        subtitle={shot.explainer ? `${EXPLAINER_TYPE_LABELS[shot.explainer.type]} · ${shot.explainer.items.length} mục` : 'Đang tắt'}
-        badge={<StatusPill tone={shot.explainer ? 'info' : 'neutral'}>{shot.explainer ? 'Đang bật' : 'Tắt'}</StatusPill>}
-        open={openGroups.explainer}
-        onOpenChange={toggleGroup('explainer')}
-      >
-        <div className="space-y-3.5">
-          <Switch
-            checked={Boolean(shot.explainer)}
-            onChange={toggleExplainer}
-            label="Hiển thị bảng sơ đồ / biểu đồ minh họa trong cảnh này"
-          />
+      {/* 5. Sơ đồ giải thích (chỉ hiển thị cho gói cho phép allowExplainerBoard; ẩn ở các gói kể chuyện) */}
+      {allowExplainerBoard ? (
+        <Accordion
+          title="5. Sơ đồ giải thích (Explainer)"
+          subtitle={shot.explainer ? `${EXPLAINER_TYPE_LABELS[shot.explainer.type]} · ${shot.explainer.items.length} mục` : 'Đang tắt'}
+          badge={<StatusPill tone={shot.explainer ? 'info' : 'neutral'}>{shot.explainer ? 'Đang bật' : 'Tắt'}</StatusPill>}
+          open={openGroups.explainer}
+          onOpenChange={toggleGroup('explainer')}
+        >
+          <div className="space-y-3.5">
+            <Switch
+              checked={Boolean(shot.explainer)}
+              onChange={toggleExplainer}
+              label="Hiển thị bảng sơ đồ / biểu đồ minh họa trong cảnh này"
+            />
 
-          {shot.explainer && (
-            <div className="space-y-3 pt-1">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <FormField label="Loại sơ đồ">
-                  {({ id }) => (
-                    <Select
-                      id={id}
-                      value={shot.explainer!.type}
-                      onChange={(e) =>
-                        onChangeShot({
-                          ...shot,
-                          explainer: { ...shot.explainer!, type: e.target.value as ExplainerBlock['type'] },
-                        })
-                      }
-                      options={Object.entries(EXPLAINER_TYPE_LABELS).map(([value, label]) => ({ value, label }))}
-                    />
-                  )}
-                </FormField>
-                <FormField label="Tiêu đề sơ đồ">
-                  {({ id }) => (
-                    <Input
-                      id={id}
-                      value={shot.explainer!.title}
-                      onChange={(e) =>
-                        onChangeShot({ ...shot, explainer: { ...shot.explainer!, title: e.target.value } })
-                      }
-                    />
-                  )}
-                </FormField>
-                <FormField label="Đơn vị">
-                  {({ id }) => (
-                    <Input
-                      id={id}
-                      value={shot.explainer!.unit ?? ''}
-                      onChange={(e) =>
-                        onChangeShot({ ...shot, explainer: { ...shot.explainer!, unit: e.target.value } })
-                      }
-                      placeholder="tr, %, năm..."
-                    />
-                  )}
-                </FormField>
-              </div>
+            {shot.explainer && (
+              <div className="space-y-3 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <FormField label="Loại sơ đồ">
+                    {({ id }) => (
+                      <Select
+                        id={id}
+                        value={shot.explainer!.type}
+                        onChange={(e) =>
+                          onChangeShot({
+                            ...shot,
+                            explainer: { ...shot.explainer!, type: e.target.value as ExplainerBlock['type'] },
+                          })
+                        }
+                        options={Object.entries(EXPLAINER_TYPE_LABELS).map(([value, label]) => ({ value, label }))}
+                      />
+                    )}
+                  </FormField>
+                  <FormField label="Tiêu đề sơ đồ">
+                    {({ id }) => (
+                      <Input
+                        id={id}
+                        value={shot.explainer!.title}
+                        onChange={(e) =>
+                          onChangeShot({ ...shot, explainer: { ...shot.explainer!, title: e.target.value } })
+                        }
+                      />
+                    )}
+                  </FormField>
+                  <FormField label="Đơn vị">
+                    {({ id }) => (
+                      <Input
+                        id={id}
+                        value={shot.explainer!.unit ?? ''}
+                        onChange={(e) =>
+                          onChangeShot({ ...shot, explainer: { ...shot.explainer!, unit: e.target.value } })
+                        }
+                        placeholder="tr, %, năm..."
+                      />
+                    )}
+                  </FormField>
+                </div>
 
-              <div className="space-y-2">
-                {shot.explainer.items.map((item, idx) => (
-                  <div key={idx} className="grid grid-cols-12 gap-2 items-center">
-                    <div className="col-span-6">
-                      <Input
-                        aria-label={`Nhãn mục ${idx + 1}`}
-                        value={item.label}
-                        onChange={(e) =>
-                          onChangeShot({
-                            ...shot,
-                            explainer: {
-                              ...shot.explainer!,
-                              items: shot.explainer!.items.map((it, i) =>
-                                i === idx ? { ...it, label: e.target.value } : it,
-                              ),
-                            },
-                          })
-                        }
-                      />
+                <div className="space-y-2">
+                  {shot.explainer.items.map((item, idx) => (
+                    <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                      <div className="col-span-6">
+                        <Input
+                          aria-label={`Nhãn mục ${idx + 1}`}
+                          value={item.label}
+                          onChange={(e) =>
+                            onChangeShot({
+                              ...shot,
+                              explainer: {
+                                ...shot.explainer!,
+                                items: shot.explainer!.items.map((it, i) =>
+                                  i === idx ? { ...it, label: e.target.value } : it,
+                                ),
+                              },
+                            })
+                          }
+                        />
+                      </div>
+                      <div className="col-span-3">
+                        <Input
+                          type="number"
+                          aria-label={`Giá trị mục ${idx + 1}`}
+                          className="font-mono tabular-nums"
+                          value={item.value}
+                          onChange={(e) =>
+                            onChangeShot({
+                              ...shot,
+                              explainer: {
+                                ...shot.explainer!,
+                                items: shot.explainer!.items.map((it, i) =>
+                                  i === idx ? { ...it, value: Number(e.target.value) || 0 } : it,
+                                ),
+                              },
+                            })
+                          }
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <input
+                          type="color"
+                          aria-label={`Màu mục ${idx + 1}`}
+                          value={item.color}
+                          onChange={(e) =>
+                            onChangeShot({
+                              ...shot,
+                              explainer: {
+                                ...shot.explainer!,
+                                items: shot.explainer!.items.map((it, i) =>
+                                  i === idx ? { ...it, color: e.target.value } : it,
+                                ),
+                              },
+                            })
+                          }
+                          className="w-full h-9 rounded-[var(--radius-sm)] border border-border-strong bg-transparent p-0.5 cursor-pointer"
+                        />
+                      </div>
+                      <div className="col-span-1 flex justify-end">
+                        <IconButton
+                          label="Xóa mục sơ đồ"
+                          size="sm"
+                          className="text-danger"
+                          icon={<Trash2 className="w-3.5 h-3.5" />}
+                          onClick={() =>
+                            onChangeShot({
+                              ...shot,
+                              explainer: {
+                                ...shot.explainer!,
+                                items: shot.explainer!.items.filter((_, i) => i !== idx),
+                              },
+                            })
+                          }
+                        />
+                      </div>
                     </div>
-                    <div className="col-span-3">
-                      <Input
-                        type="number"
-                        aria-label={`Giá trị mục ${idx + 1}`}
-                        className="font-mono tabular-nums"
-                        value={item.value}
-                        onChange={(e) =>
-                          onChangeShot({
-                            ...shot,
-                            explainer: {
-                              ...shot.explainer!,
-                              items: shot.explainer!.items.map((it, i) =>
-                                i === idx ? { ...it, value: Number(e.target.value) || 0 } : it,
-                              ),
-                            },
-                          })
-                        }
-                      />
-                    </div>
-                    <div className="col-span-2">
-                      <input
-                        type="color"
-                        aria-label={`Màu mục ${idx + 1}`}
-                        value={item.color}
-                        onChange={(e) =>
-                          onChangeShot({
-                            ...shot,
-                            explainer: {
-                              ...shot.explainer!,
-                              items: shot.explainer!.items.map((it, i) =>
-                                i === idx ? { ...it, color: e.target.value } : it,
-                              ),
-                            },
-                          })
-                        }
-                        className="w-full h-9 rounded-[var(--radius-sm)] border border-border-strong bg-transparent p-0.5 cursor-pointer"
-                      />
-                    </div>
-                    <div className="col-span-1 flex justify-end">
-                      <IconButton
-                        label="Xóa mục sơ đồ"
-                        size="sm"
-                        className="text-danger"
-                        icon={<Trash2 className="w-3.5 h-3.5" />}
-                        onClick={() =>
-                          onChangeShot({
-                            ...shot,
-                            explainer: {
-                              ...shot.explainer!,
-                              items: shot.explainer!.items.filter((_, i) => i !== idx),
-                            },
-                          })
-                        }
-                      />
-                    </div>
-                  </div>
-                ))}
-                <Button
-                  variant="soft"
-                  size="sm"
-                  leftIcon={<Plus className="w-4 h-4" />}
-                  onClick={() =>
-                    onChangeShot({
-                      ...shot,
-                      explainer: {
-                        ...shot.explainer!,
-                        items: [
-                          ...shot.explainer!.items,
-                          { label: `Mục ${shot.explainer!.items.length + 1}`, value: 10, color: '#38BDF8' },
-                        ],
-                      },
-                    })
-                  }
-                >
-                  Thêm dòng số liệu
-                </Button>
+                  ))}
+                  <Button
+                    variant="soft"
+                    size="sm"
+                    leftIcon={<Plus className="w-4 h-4" />}
+                    onClick={() =>
+                      onChangeShot({
+                        ...shot,
+                        explainer: {
+                          ...shot.explainer!,
+                          items: [
+                            ...shot.explainer!.items,
+                            { label: `Mục ${shot.explainer!.items.length + 1}`, value: 10, color: '#38BDF8' },
+                          ],
+                        },
+                      })
+                    }
+                  >
+                    Thêm dòng số liệu
+                  </Button>
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
+        </Accordion>
+      ) : shot.explainer ? (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-[var(--radius-lg)] bg-surface-muted border border-border text-xs text-text-secondary">
+          <span>
+            Gói <strong>{activePack?.meta.shortName}</strong> không hiển thị bảng sơ đồ (explainer board đã tự động ẩn khi dựng hình).
+          </span>
+          <Button variant="ghost" size="sm" onClick={() => toggleExplainer(false)}>
+            Gỡ dữ liệu thừa
+          </Button>
         </div>
-      </Accordion>
+      ) : null}
 
       {/* 6. Camera, Chuyển cảnh & SFX */}
       <Accordion

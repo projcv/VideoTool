@@ -1,7 +1,13 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { getDefaultPack, getPackById, type PackId } from '../packs';
+import {
+  buildPackAssetCatalog,
+  getDefaultPack,
+  getPackById,
+  pickNeutralFallbackScene,
+  type PackId,
+} from '../packs';
 import { DEFAULT_SETTINGS, STARTER_CHARACTERS } from '../shared/assets';
 import {
   AudioLineMetaSchema,
@@ -126,10 +132,8 @@ export class EphemeralSessionStore {
     }));
 
     const primaryChar = adaptedCharacters[0]!;
-    const defaultScene =
-      pack.assets.allowedSceneIds === '*'
-        ? 'living-room'
-        : (pack.assets.allowedSceneIds[0] ?? 'studio-board');
+    const packCatalog = buildPackAssetCatalog(pack.id);
+    const defaultScene = pickNeutralFallbackScene(packCatalog, pack);
 
     const freshStyle = {
       ...DEFAULT_PROJECT_STYLE,

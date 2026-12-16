@@ -5,6 +5,7 @@ export const CLASSIC_2D_CARTOON_ENGINE: PackEnginePreset = {
   lookId: 'classic',
   lightingPreset: 'day',
   dynamicPropLight: false,
+  allowExplainerBoard: false,
   cameraDefaults: {
     cameraPackId: 'camera-static-clean',
     defaultMove: 'static',

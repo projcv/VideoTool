@@ -39,7 +39,7 @@ import {
   resolveStandAtToStage,
 } from './cameraModel';
 import { buildEnhancedBackgroundLayers } from './enhancedBackgrounds';
-import { buildExplainerGraphic } from './explainer';
+import { buildExplainerGraphic, canRenderExplainerBoard } from './explainer';
 import { buildPropView } from './props';
 import { getSceneLightingProfile, getSceneReference } from './refs';
 import {
@@ -65,6 +65,9 @@ import {
 } from '../scene3d/core/PlacementContract';
 import type { ProductionPack } from '../packs/types';
 import { isPropEmittingLight } from '../interaction/PropStateMachine';
+import { evaluateInteractionsAtTime } from '../interaction/InteractionSystem';
+import { defaultSceneRegistry } from '../scene3d/core/SceneRegistry';
+import type { ProjectedActorScreenRect } from './threeStageRenderer';
 import { buildBeatOverlaysLayer } from './beatOverlays';
 
 export const STAGE_W = 1080;
@@ -126,6 +129,10 @@ export interface ComposeSceneOptions {
   skipExplainer?: boolean;
   /** Bỏ qua lớp chuyển cảnh trong PixiJS khi Remotion Transition đảm nhận lớp này */
   skipTransition?: boolean;
+  /** Tọa độ chiếu 2D từ ThreeStageRenderer cho nhân vật đã render bằng billboard 3D (có depth occlusion) */
+  projectedActors?: Record<string, ProjectedActorScreenRect>;
+  /** Khi true, nhân vật đã được render trong không gian 3D có Z-buffer (bỏ qua vẽ đè 2D trùng lặp) */
+  actorsRenderedInThree3D?: boolean;
 }
 
 export interface ComposeResult {
@@ -1281,17 +1288,10 @@ export function composeSceneOnStage(
     // Compute approximate partner X for natural two-person facing
     const approxCharXList = state.characters.map((cs) => cs.placement.x ?? slotX[cs.placement.slot]);
 
-    for (let charIdx = 0; charIdx < state.characters.length; charIdx += 1) {
-      const chState = state.characters[charIdx]!;
-      const rig = buildCharacterView(
-        chState.character,
-        activePack ? { stickerOutlinePx: activePack.character.stickerOutlinePx } : undefined,
-      );
+    // Pre-resolve safe grounded contract placements & evaluate InteractionSystem (IK, Gaze, PropStateMachine)
+    const sceneDefForInteraction = defaultSceneRegistry.get(state.shot.backgroundId);
+    const preResolvedPlacements = state.characters.map((chState, charIdx) => {
       const pl = chState.placement;
-
-      // Giải mã tọa độ chân nhân vật qua standAt (ưu tiên) hoặc x/y trực tiếp
-      // Trong 3D / chế độ chuẩn safe-zone: đặt bàn chân ở vùng sàn khô của PlacementContract để toàn thân nhân vật
-      // luôn nằm rõ trên sàn, không đứng trên mặt nước, không tụt xuống dưới 1080p ở 16:9 và không chạm dải phụ đề.
       const effectiveZone = metrics.isLandscape
         ? {
             minX: Math.round(primaryZone.minX * (stageW / STAGE_W)),
@@ -1329,7 +1329,6 @@ export function composeSceneOnStage(
             : st.yFeet;
         perspectiveScale = st.perspectiveScale;
       } else {
-        // Giữ chân nhân vật chạm đất hợp lý trong ranh giới khung hình (không bao giờ đẩy tụt xuống dưới đáy viewport)
         const minAllowedGroundY = Math.min(
           metrics.safeZone.characterGroundY,
           Math.max(groundTopY + Math.round(40 * heightScaleRatio), effectiveZone.minY),
@@ -1350,7 +1349,6 @@ export function composeSceneOnStage(
         }
       }
 
-      // Ground & calibrate character via unified ScenePlacementContract in 3D mode
       const partnerX =
         state.characters.length === 2 ? approxCharXList[charIdx === 0 ? 1 : 0] : undefined;
       const safeContractPlacement = useThree3D
@@ -1360,6 +1358,7 @@ export function composeSceneOnStage(
             stageHeight: stageH,
             requestedX: resolvedBaseX,
             requestedY: resolvedBaseY,
+            anchorId: pl.anchorId,
             pose: chState.pose,
             facing: pl.facing,
             isSpeaking: chState.isSpeaking,
@@ -1375,6 +1374,83 @@ export function composeSceneOnStage(
         resolvedBaseX = safeContractPlacement.stageX;
         resolvedBaseY = safeContractPlacement.stageY;
       }
+
+      return { resolvedBaseX, resolvedBaseY, perspectiveScale, safeContractPlacement };
+    });
+
+    const interactionSnapshot =
+      sceneDefForInteraction && ((state.shot.actions?.length ?? 0) > 0 || state.characters.length >= 2)
+        ? evaluateInteractionsAtTime(
+            {
+              scene: sceneDefForInteraction,
+              actors: state.characters.map((chState, idx) => {
+                const pre = preResolvedPlacements[idx]!;
+                const ageSpec = CHARACTER_HEIGHT_SPECS[chState.character.ageGroup] ?? CHARACTER_HEIGHT_SPECS.adult;
+                return {
+                  actorId: chState.character.id,
+                  anchorId: pre.safeContractPlacement?.resolvedAnchorId ?? chState.placement.anchorId,
+                  position: pre.safeContractPlacement?.worldPosition,
+                  facingRad: chState.placement.facing === 'left' ? -Math.PI * 0.5 : Math.PI * 0.5,
+                  heightM: ageSpec.realHeightM * chState.character.proportions.heightScale,
+                };
+              }),
+              props: state.shot.props.map((p) => {
+                const normX = Math.max(0, Math.min(1, p.x / Math.max(1, stageW)));
+                const spanX = Math.max(2, placementContract.floor.bounds.maxX - placementContract.floor.bounds.minX);
+                const wx = placementContract.floor.bounds.minX + normX * spanX;
+                const propSurfaceAnchor = placementContract.anchors.find((a) => a.kind === 'prop_surface');
+                const wy = propSurfaceAnchor?.surfaceHeightM ?? 0.72;
+                const wz = propSurfaceAnchor?.position[2] ?? -0.5;
+                return {
+                  id: p.propId,
+                  position: [wx, wy, wz] as [number, number, number],
+                  initialState: p.state === 'on' || p.state === 'off' || p.state === 'open' || p.state === 'closed' ? p.state : 'idle',
+                };
+              }),
+              actions: state.shot.actions ?? [],
+              dialogue: state.shot.lines.map((ln, idx) => ({
+                speaker: ln.speaker,
+                startSec: idx * 1.6,
+                endSec: (idx + 1) * 1.6,
+                emotion: ln.emotion,
+              })),
+            },
+            shotTimeSec,
+          )
+        : null;
+
+    for (let charIdx = 0; charIdx < state.characters.length; charIdx += 1) {
+      const chState = state.characters[charIdx]!;
+      const pl = chState.placement;
+      const pre = preResolvedPlacements[charIdx]!;
+      const { resolvedBaseX, resolvedBaseY, perspectiveScale, safeContractPlacement } = pre;
+      const actorIntState = interactionSnapshot?.actors[chState.character.id];
+
+      // Nếu nhân vật đã được render bằng 3D depth-tested billboard trong ThreeStageRenderer,
+      // dùng đúng tọa độ chiếu 3D cho phụ đề/sightline và bỏ qua vẽ đè 2D trùng lặp.
+      const projected3D = options.actorsRenderedInThree3D
+        ? options.projectedActors?.[chState.character.id]
+        : undefined;
+      if (projected3D && projected3D.inFront) {
+        const estScale = projected3D.heightPx / Math.max(240, RIG_ADULT_BASE_PX);
+        placedCharRecords.push({
+          x: projected3D.feetX,
+          yFeet: projected3D.feetY,
+          scale: estScale,
+          heightPx: projected3D.heightPx,
+        });
+        if (chState.isSpeaking) {
+          activeSpeakerX = projected3D.headX;
+          activeSpeakerHeadY = projected3D.headY;
+          activeSpeakerAnchorY = projected3D.headY;
+        }
+        continue;
+      }
+
+      const rig = buildCharacterView(
+        chState.character,
+        activePack ? { stickerOutlinePx: activePack.character.stickerOutlinePx } : undefined,
+      );
 
       // Chạy hàm chuyển động nhân vật dựa trên vị trí gốc đã chuẩn hóa
       const placementForMotion: ShotCharacterPlacement = {
@@ -1394,7 +1470,6 @@ export function composeSceneOnStage(
       );
 
       // Áp dụng hệ số chuẩn chiều cao thực theo nhóm tuổi (enhancedRigCorrection) & phối cảnh
-      // Đảm bảo ở 9:16 và 16:9 nhân vật 1.70m hiển thị đúng tỷ lệ kiến trúc (~42–48% khung), không quá khổ
       const ageSpec = CHARACTER_HEIGHT_SPECS[chState.character.ageGroup] ?? CHARACTER_HEIGHT_SPECS.adult;
       const viewportFitRatio =
         useThree3D || metrics.isLandscape
@@ -1459,11 +1534,16 @@ export function composeSceneOnStage(
         facing: trChar.facing,
       });
 
+      const isSeated =
+        safeContractPlacement?.anchorType === 'sit' ||
+        actorIntState?.isSitting === true ||
+        interactionRes.pose === 'sit';
+
       rig.root.x = trChar.x;
       rig.root.y = trChar.y;
       rig.root.rotation = trChar.rotation;
       updateCharacterView(rig, {
-        pose: interactionRes.pose,
+        pose: isSeated ? 'sit' : interactionRes.pose,
         prevPose: interactionRes.prevPose ?? chState.prevPose,
         poseBlend: interactionRes.poseBlend ?? chState.poseBlend,
         emotion: interactionRes.emotion,
@@ -1475,6 +1555,25 @@ export function composeSceneOnStage(
         facing: trChar.facing,
         walkBlend: trChar.walkBlend,
         snappyTransitions: activePack?.character.snappyTransitions,
+        gazeYawRad: actorIntState?.gazeYawRad,
+        gazePitchRad: actorIntState?.gazePitchRad,
+        ikRightArm:
+          actorIntState?.ikArm && actorIntState.ikArm.hand === 'right'
+            ? {
+                shoulderRot: actorIntState.ikArm.shoulderRot,
+                forearmRot: actorIntState.ikArm.forearmRot,
+                blend: 0.9,
+              }
+            : undefined,
+        ikLeftArm:
+          actorIntState?.ikArm && actorIntState.ikArm.hand === 'left'
+            ? {
+                shoulderRot: actorIntState.ikArm.shoulderRot,
+                forearmRot: actorIntState.ikArm.forearmRot,
+                blend: 0.9,
+              }
+            : undefined,
+        isSeated,
       });
       rig.root.scale.set(rig.root.scale.x * finalScale, rig.root.scale.y * finalScale);
 
@@ -1561,7 +1660,8 @@ export function composeSceneOnStage(
         perspectiveScale: pScale,
       });
 
-      const propGlowActive = isPropEmittingLight(prop.state, prop.glow ?? resolvedCustomObj?.glow);
+      const livePropState = interactionSnapshot?.props[prop.propId]?.state ?? prop.state;
+      const propGlowActive = isPropEmittingLight(livePropState, prop.glow ?? resolvedCustomObj?.glow);
       const pv = buildPropView(prop.propId, {
         label: prop.label,
         color: prop.color,
@@ -1698,6 +1798,8 @@ export function composeSceneOnStage(
 
     // 5. Tính toán góc máy phối cảnh + cỡ cảnh (shotSize) + chuyển động máy quay (cameraMove)
     const focusXForCamera = state.characters.length > 0 ? activeSpeakerX : stageW / 2;
+    const allowExplainerInComposer =
+      (activePack?.engine.allowExplainerBoard ?? resolvedShot?.allowExplainerBoard ?? true) && !options.skipExplainer;
     const perspCam = resolvePerspectiveCamera({
       cameraAngle,
       shotSize,
@@ -1705,7 +1807,7 @@ export function composeSceneOnStage(
       sceneHorizonOverride: sceneRef.horizonByAngle,
       focusX: focusXForCamera,
       focusEyeY: activeSpeakerHeadY,
-      hasExplainer: Boolean(state.shot.explainer),
+      hasExplainer: canRenderExplainerBoard(state.shot.explainer, allowExplainerInComposer),
     });
 
     const moveRes = computeCameraTransform({
@@ -1918,18 +2020,23 @@ export function composeSceneOnStage(
     }
   }
 
-  // Lớp 4.5: Đồ họa giải thích nguyên lý (biểu đồ, sơ đồ luồng, bộ đếm, so sánh) trong vùng an toàn
+  // Lớp 4.5: Đồ họa giải thích nguyên lý (CHỈ bật khi gói cho phép `allowExplainerBoard` và block có nội dung thực)
   const hasCharacters = state.characters.length > 0;
-  const hasExplainer = Boolean(state.shot.explainer);
-  if (state.shot.explainer && !options.skipExplainer) {
+  const allowExplainerBoard =
+    (activePack?.engine.allowExplainerBoard ?? resolvedShot?.allowExplainerBoard ?? true) && !options.skipExplainer;
+  const hasExplainer = canRenderExplainerBoard(state.shot.explainer, allowExplainerBoard);
+  if (hasExplainer && state.shot.explainer) {
     const explainerNode = buildExplainerGraphic({
       block: state.shot.explainer,
       shotLocalTimeMs: state.shotLocalTimeMs,
       shotDurationMs: state.timelineShot.durationMs,
       hasCharacters,
       theme: activeLook?.explainerTheme,
+      allowExplainerBoard,
     });
-    stage.addChild(explainerNode);
+    if (explainerNode.children.length > 0) {
+      stage.addChild(explainerNode);
+    }
   }
 
   // Lớp 5: Đã bỏ bong bóng lời thoại trên nhân vật — chỉ hiển thị phụ đề căn chính giữa khung hình

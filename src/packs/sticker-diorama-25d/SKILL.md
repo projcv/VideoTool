@@ -5,6 +5,7 @@
 - **Character Screen Presence (40%–55% Rule):** In vertical `9:16` (`1080x1920`, `30fps`), characters must occupy **40%–55%** of frame height. Never push actors so far back that facial expressions become unreadable.
 - **Anti-Occlusion Rule:** Foreground desks, tables, and counters stay strictly below the character's mid-torso/face sightline. Place hero props slightly left or right of center so faces remain 100% unobstructed.
 - **Light-to-Dark Storytelling (`dynamicPropLight: true`):** Start tension beats in dim/moody lighting (`light: night` or `candlelight` with `state=off`), then trigger a clear illumination jump (`state=active` / `state=powered` / `state=glow`) to spike the scene `PointLight` and selective bloom right on the realization beat.
+- **Scene Authenticity & No Explainer Boards (`allowExplainerBoard: false`):** Always choose a `scene:` that genuinely matches the story's setting (`living-room`, `cafe`, `office`, `street`, `park`, `classroom`, `forest-camp`, etc.). **Never** default to `science-lab`, `inventor-workshop`, or `studio-board` unless the narrative explicitly takes place in a lab/workshop. **Never** emit explainer boards, whiteboards, or chart overlays — tell the story visually through characters, props, and diorama staging.
 
 ## 2. Beat Pacing & Cause-Effect Momentum
 - **One Idea Per Shot:** Keep each shot focused on a single visual reveal or emotional reaction (**1.8–3.5 seconds** average; hard ceiling **5.5 seconds**).
@@ -38,7 +39,7 @@ cast:
   - host: Người Dẫn (male)
 ---
 
-## SH001 | scene: inventor-workshop | cam: desk_medium | light: night | duration: 3.0s
+## SH001 | scene: living-room | cam: desk_medium | light: night | duration: 3.0s
 - host [center]: pose=think, mood=worried
 - prop: lightbulb [right] state=off
 - sfx: click

@@ -17,7 +17,7 @@ export function createInitialPropStates(
 
 export function transitionPropState(
   prop: PropRuntimeState,
-  action: 'open' | 'close' | 'turn_on' | 'turn_off' | 'pick_up' | 'put_down' | 'give' | 'throw',
+  action: 'open' | 'close' | 'turn_on' | 'turn_off' | 'pick_up' | 'put_down' | 'give' | 'throw' | 'use' | 'touch',
   options?: {
     actorId?: string;
     hand?: 'left' | 'right';
@@ -37,6 +37,15 @@ export function transitionPropState(
       return { ...prop, state: 'on' };
     case 'turn_off':
       return { ...prop, state: 'off' };
+    case 'use':
+    case 'touch':
+      if (prop.state === 'closed') {
+        return { ...prop, state: (options?.progress01 ?? 1) < 0.85 ? 'opening' : 'open' };
+      }
+      if (prop.state === 'on') {
+        return { ...prop, state: 'on' };
+      }
+      return { ...prop, state: 'on' };
     case 'pick_up':
     case 'give':
       return {

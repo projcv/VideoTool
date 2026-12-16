@@ -240,3 +240,53 @@ export class WalkableMap {
     return smoothed;
   }
 }
+
+/** Minimum horizontal foot clearance radius (in meters) around solid furniture AABBs */
+export const MIN_FOOT_CLEARANCE_M = 0.25;
+
+/**
+ * Checks whether (x, z) is strictly inside walkable bounds AND maintains at least
+ * `clearanceM` (default 0.25m) distance from every obstacle AABB.
+ */
+export function isWalkableWithClearance(
+  spec: WalkableSpec,
+  x: number,
+  z: number,
+  clearanceM = MIN_FOOT_CLEARANCE_M,
+): boolean {
+  if (x < spec.minX || x > spec.maxX || z < spec.minZ || z > spec.maxZ) {
+    return false;
+  }
+  for (const obs of spec.obstacles) {
+    if (
+      x >= obs.minX - clearanceM &&
+      x <= obs.maxX + clearanceM &&
+      z >= obs.minZ - clearanceM &&
+      z <= obs.maxZ + clearanceM
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Deterministically snaps an XZ coordinate to the nearest walkable floor spot that
+ * maintains `clearanceM` (default 0.25m) from all solid furniture AABBs.
+ */
+export function snapToClearWalkableXZ(
+  spec: WalkableSpec,
+  x: number,
+  z: number,
+  clearanceM = MIN_FOOT_CLEARANCE_M,
+): Point2D {
+  const clampedX = Math.max(spec.minX, Math.min(spec.maxX, x));
+  const clampedZ = Math.max(spec.minZ, Math.min(spec.maxZ, z));
+  if (isWalkableWithClearance(spec, clampedX, clampedZ, clearanceM)) {
+    return { x: Number(clampedX.toFixed(3)), z: Number(clampedZ.toFixed(3)) };
+  }
+  const map = new WalkableMap(spec, Math.max(clearanceM, 0.25));
+  const snapped = map.clampToWalkable(clampedX, clampedZ);
+  return { x: Number(snapped.x.toFixed(3)), z: Number(snapped.z.toFixed(3)) };
+}
+

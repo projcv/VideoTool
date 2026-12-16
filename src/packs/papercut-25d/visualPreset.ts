@@ -5,6 +5,7 @@ export const PAPERCUT_25D_ENGINE: PackEnginePreset = {
   lookId: 'paper-cut',
   lightingPreset: 'indoor_warm',
   dynamicPropLight: false,
+  allowExplainerBoard: false,
   cameraDefaults: {
     cameraPackId: 'camera-dynamic-basic',
     defaultMove: 'zoom-in',

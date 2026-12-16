@@ -5,6 +5,7 @@ export const INK_CROSSHATCH_ENGINE: PackEnginePreset = {
   lookId: 'crosshatch',
   lightingPreset: 'night',
   dynamicPropLight: false,
+  allowExplainerBoard: false,
   cameraDefaults: {
     cameraPackId: 'camera-documentary-drift',
     defaultMove: 'zoom-in',

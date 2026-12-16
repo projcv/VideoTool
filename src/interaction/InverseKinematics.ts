@@ -54,6 +54,66 @@ export function solveTwoBoneIK(
   };
 }
 
+export interface ArmReach2DIKResult {
+  shoulderRot: number;
+  forearmRot: number;
+  reachable: boolean;
+  distanceM: number;
+}
+
+/**
+ * Converts a 3D world-space shoulder origin and target prop position into bounded,
+ * anatomically valid 2D PixiJS character rig arm rotations (`armPivot.rotation`, `forearmPivot.rotation`).
+ */
+export function solveCharacterArmReach2D(params: {
+  actorWorldPos: Vec3;
+  actorHeightM?: number;
+  facingRad: number;
+  targetWorldPos: Vec3;
+  hand?: 'left' | 'right';
+  upperArmM?: number;
+  forearmM?: number;
+}): ArmReach2DIKResult {
+  const heightM = Math.max(0.9, params.actorHeightM ?? 1.7);
+  const upperLenM = params.upperArmM ?? heightM * 0.19;
+  const lowerLenM = params.forearmM ?? heightM * 0.17;
+  const handSign = params.hand === 'left' ? -1 : 1;
+
+  // Shoulder sits at ~80% of standing height with subtle lateral offset
+  const shoulderOrigin: Vec3 = [
+    params.actorWorldPos[0] + Math.cos(params.facingRad) * 0.16 * handSign,
+    params.actorWorldPos[1] + heightM * 0.8,
+    params.actorWorldPos[2] - Math.sin(params.facingRad) * 0.16 * handSign,
+  ];
+
+  const dx = params.targetWorldPos[0] - shoulderOrigin[0];
+  const dy = params.targetWorldPos[1] - shoulderOrigin[1];
+  const dz = params.targetWorldPos[2] - shoulderOrigin[2];
+  const distanceM = Math.hypot(dx, dy, dz);
+
+  const ik3d = solveTwoBoneIK(shoulderOrigin, params.targetWorldPos, upperLenM, lowerLenM);
+
+  // Map 3D pitch & elbow bend to 2D rig space (0 rad = arm straight down, negative = reaching forward/up for right arm)
+  const horiz = Math.hypot(dx, dz);
+  const pitchFromDown = Math.atan2(horiz, Math.max(-1.5, -dy));
+  const rawShoulderRot = -handSign * Math.min(2.45, Math.max(0.12, pitchFromDown + ik3d.elbowBendRad * 0.35));
+  const rawForearmRot = -handSign * Math.min(1.85, Math.max(0.08, ik3d.elbowBendRad * 0.78));
+
+  const shoulderRot = Number.isFinite(rawShoulderRot)
+    ? Math.max(-2.5, Math.min(2.5, rawShoulderRot))
+    : -0.65 * handSign;
+  const forearmRot = Number.isFinite(rawForearmRot)
+    ? Math.max(-2.0, Math.min(2.0, rawForearmRot))
+    : -0.55 * handSign;
+
+  return {
+    shoulderRot: Number(shoulderRot.toFixed(4)),
+    forearmRot: Number(forearmRot.toFixed(4)),
+    reachable: ik3d.reachable || distanceM <= upperLenM + lowerLenM + 0.55,
+    distanceM: Number(distanceM.toFixed(4)),
+  };
+}
+
 /**
  * Resolves a character's vertical capsule (radiusM) against 2D AABB prop obstacles so
  * actors never clip through tables, sofas, or walls.

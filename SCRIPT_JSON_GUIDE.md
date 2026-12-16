@@ -65,10 +65,10 @@ Một file kịch bản JSON trọn gói gồm các khối cấp cao nhất sau:
 - **`shots[].location`** *(tùy chọn)*: `{ "region": "downtown_bus_hub", "landmark": "bus-stop" }` khi kịch bản gắn với thế giới liên kết `world: "coastal_valley_01"`.
 - **`shots[].worldTransition`** *(tùy chọn)*: `{ "from": "living-room", "to": "bus-stop", "mode": "walk" | "bus" | "boat" }`.
 - **Điểm neo & vùng an toàn cho các bối cảnh 3D trọng điểm** (hệ thống tự kẹp nhân vật vào vùng khô hợp lệ và kiểm tra bằng lệnh `npm run logic:lint`):
-- Scene "living-room" (indoor): anchors=[stand_default(stand), stand_left_rug(stand), stand_right_rug(stand), sit_sofa_L(sit), sit_sofa_R(sit), use_coffee_table(use), door_entry(enter), look_at_window(look_at)]; affordances=[sit:sofa_3seat@sit_sofa_L, sit:sofa_3seat@sit_sofa_R, drink:tea_cup_ceramic@use_coffee_table, place_on:coffee_table_tray@use_coffee_table, give:tea_cup_ceramic@stand_left_rug, look_at:living_window@look_at_window]
+- Scene "living-room" (indoor): anchors=[stand_default(stand), stand_left_rug(stand), stand_right_rug(stand), sofa_seat(sit), sit_sofa_L(sit), sit_sofa_R(sit), behind_coffee_table(behind_surface), coffee_table_top(prop_surface), use_coffee_table(use), door_entry(enter), look_at_window(look_at)]; affordances=[sit:sofa_3seat@sit_sofa_L, sit:sofa_3seat@sit_sofa_R, drink:tea_cup_ceramic@use_coffee_table, place_on:coffee_table_tray@use_coffee_table, give:tea_cup_ceramic@stand_left_rug, look_at:living_window@look_at_window]
 - Scene "lake-shore" (outdoor): anchors=[stand_shore_center(stand), stand_shore_left(stand), stand_shore_right(stand), sit_bench_lake(sit), stand_pier_head(stand), look_at_lake(look_at)]; affordances=[look_at:lake_horizon@look_at_lake, sit:shore_bench@sit_bench_lake, use:flat_pebble@stand_shore_left]
 - Scene "bus-stop" (outdoor): anchors=[stand_curb(stand), stand_shelter(stand), sit_bench_L(sit), sit_bench_R(sit), lean_pole(lean), read_timetable(read), board_bus(board), look_road(look_at)]; affordances=[read:bus_timetable_board@read_timetable, sit:bus_shelter_bench@sit_bench_L, sit:bus_shelter_bench@sit_bench_R, lean:bus_route_pole@lean_pole, board:city_bus_door@board_bus, look_at:bus_approach_lane@look_road]
-- Scene "ancient-library" (indoor): anchors=[stand_default(stand), sit_reading_L(sit), sit_reading_R(sit), look_at_globe(look_at)]; affordances=[read:open_leather_tome@sit_reading_L, look_at:antique_brass_globe@look_at_globe]
+- Scene "ancient-library" (indoor): anchors=[stand_default(stand), behind_reading_table(behind_surface), sit_reading_L(sit), sit_reading_R(sit), reading_table_top(prop_surface), look_at_globe(look_at)]; affordances=[read:open_leather_tome@sit_reading_L, look_at:antique_brass_globe@look_at_globe]
 - Scene "beach-coast" (outdoor): anchors=[stand_beach_center(stand), look_at_ocean(look_at)]; affordances=[look_at:ocean_horizon@look_at_ocean]
 
 ---
@@ -193,6 +193,8 @@ Mỗi nhân vật chỉ cần viết gọn các trường quan trọng ngay ở 
 ## 3. Bối cảnh dựng sẵn & Bối cảnh tùy biến (`backgrounds[]` / `shot.customBackground`)
 
 ### 3.1. 40 bối cảnh 3D dựng sẵn (`backgroundId`)
+> **Quy tắc chọn bối cảnh:** Luôn chọn `backgroundId` khớp đúng không gian câu chuyện (`living-room`, `cafe`, `office`, `street`, `park`, `classroom`, `forest-camp`...). **Không bao giờ** chọn mặc định `science-lab`, `inventor-workshop` hoặc `studio-board` trừ khi kịch bản thực sự diễn ra trong phòng thí nghiệm hoặc là bài giảng sơ đồ.
+
 | Mã `backgroundId` | Mô tả | Nhóm |
 | :--- | :--- | :--- |
 | `living-room` | Phòng khách chung cư | Cơ bản & Việt Nam |
@@ -431,7 +433,8 @@ Mỗi phần tử trong `props[]` hỗ trợ đầy đủ:
 | `lantern` | Đèn lồng phát sáng |
 | `soccer-ball` | Quả bóng thể thao |
 
-### 5.5. Khối đồ họa giải thích nguyên lý (`shots[].explainer`, tùy chọn)
+### 5.5. Khối đồ họa giải thích nguyên lý (`shots[].explainer`, chỉ bật chủ động cho gói sơ đồ)
+> **Lưu ý quan trọng:** Chỉ các gói cho phép bảng sơ đồ (`motion-diagram`, `riso-editorial`) mới hiển thị `explainer`. Năm gói kể chuyện (`sticker-diorama-25d`, `classic-2d-cartoon`, `painted-2d-parallax`, `papercut-25d`, `ink-crosshatch`) đặt `allowExplainerBoard: false` và tự động ẩn/gỡ bảng giải thích — không tự thêm `explainer` cho kịch bản kể chuyện.
 - `type`: "counter" (Số liệu tự chạy), "bar-chart" (Biểu đồ cột động), "flow-steps" (Sơ đồ quy trình từng bước), "compare" (Bảng so sánh 2 vế)
 - `title`: Tiêu đề khối biểu đồ (tối đa 100 ký tự), `unit`: Đơn vị (vd `"%"`, `"km/h"`, `"tr"`).
 - `items`: Mảng **1–5 mục**, mỗi mục `{ "label": "...", "value": <số>, "color": "#38BDF8" }`.

@@ -10,7 +10,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import { Application } from 'pixi.js';
+import { Application, Container } from 'pixi.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ProductionPack } from '../../../packs';
 import { generateCharacter } from '../../../character/poses';
@@ -178,6 +178,9 @@ const BUILTIN_CHARACTER_PRESETS: readonly CharacterPreset[] = [
     palette: { skin: '#EDBE93', hair: '#334155', shirt: '#1E293B', pants: '#0F172A', shoes: '#0F172A', accent: '#38BDF8' },
   },
 ];
+
+const CHAR_STAGE_W = 420;
+const CHAR_STAGE_H = 460;
 
 const SKIN_SWATCHES = ['#FCE0C6', '#FAD2B0', '#F6C69C', '#E8B082', '#D19363', '#A96B42'];
 const HAIR_SWATCHES = ['#0F172A', '#1E293B', '#3B2314', '#6D4C3D', '#B45309', '#64748B', '#E2E8F0'];
@@ -353,8 +356,8 @@ export function CharactersView({
     const app = new Application();
     app
       .init({
-        width: 420,
-        height: 460,
+        width: CHAR_STAGE_W,
+        height: CHAR_STAGE_H,
         backgroundColor: 0x0b101d,
         antialias: true,
         resolution: 1,
@@ -367,6 +370,7 @@ export function CharactersView({
         }
         app.canvas.style.width = '100%';
         app.canvas.style.height = '100%';
+        app.canvas.style.objectFit = 'contain';
         app.canvas.style.display = 'block';
         host.appendChild(app.canvas);
         pixiAppRef.current = app;
@@ -397,7 +401,7 @@ export function CharactersView({
     return { ...base, stickerOutline: previewSticker };
   }, [drawerOpen, draft, selectedItem, previewSticker]);
 
-  // Render live animated character
+  // Render live animated character inside an auto-fitted holder so updateCharacterView never overrides stage framing
   useEffect(() => {
     const app = pixiAppRef.current;
     if (!app || !pixiReady || !previewCharacter) return;
@@ -405,10 +409,54 @@ export function CharactersView({
     const removed = app.stage.removeChildren();
     for (const child of removed) child.destroy({ children: true });
 
-    const view = buildCharacterView(previewCharacter);
-    view.root.position.set(210, 415);
-    view.root.scale.set(0.86);
-    app.stage.addChild(view.root);
+    const holder = new Container();
+    const stickerPx = previewCharacter.stickerOutline
+      ? Math.max(8, activePack?.character.stickerOutlinePx || 10)
+      : 0;
+    const view = buildCharacterView(previewCharacter, { stickerOutlinePx: stickerPx });
+    holder.addChild(view.root);
+    app.stage.addChild(holder);
+
+    // Apply initial pose so view.root.scale (effectiveHeightScale) & limb transforms are reflected in bounds
+    updateCharacterView(view, {
+      pose: previewPose,
+      emotion: previewEmotion,
+      mouthShape: 'closed',
+      timeMs: 0,
+      isSpeaking: false,
+      facing: 'right',
+    });
+
+    // Compute exact bounds including hair, tall hats/accessories, sticker outline dilation, and animation headroom
+    const bounds = holder.getLocalBounds();
+    const outlinePad = previewCharacter.stickerOutline ? stickerPx + 14 : 10;
+    const motionPadTop = 20;
+    const motionPadBottom = 10;
+    const motionPadX = 24;
+
+    const minX = Number.isFinite(bounds.minX) ? bounds.minX - outlinePad - motionPadX : -120;
+    const maxX = Number.isFinite(bounds.maxX) ? bounds.maxX + outlinePad + motionPadX : 120;
+    const minY = Number.isFinite(bounds.minY) ? bounds.minY - outlinePad - motionPadTop : -520;
+    const maxY = Number.isFinite(bounds.maxY) ? bounds.maxY + outlinePad + motionPadBottom : 24;
+
+    const contentW = Math.max(140, maxX - minX);
+    const contentH = Math.max(240, maxY - minY);
+
+    const stagePadX = 20;
+    const stagePadTop = 20;
+    const stagePadBottom = 18;
+    const availW = CHAR_STAGE_W - stagePadX * 2;
+    const availH = CHAR_STAGE_H - stagePadTop - stagePadBottom;
+
+    const fitScale = Math.min(availW / contentW, availH / contentH, 0.84);
+    const centerX = (minX + maxX) * 0.5;
+    const centerY = (minY + maxY) * 0.5;
+
+    holder.scale.set(fitScale);
+    holder.position.set(
+      CHAR_STAGE_W * 0.5 - centerX * fitScale,
+      stagePadTop + availH * 0.5 - centerY * fitScale,
+    );
 
     let rafId = 0;
     const started = performance.now();
@@ -429,7 +477,7 @@ export function CharactersView({
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [pixiReady, previewCharacter, previewPose, previewEmotion]);
+  }, [pixiReady, previewCharacter, previewPose, previewEmotion, activePack?.character.stickerOutlinePx]);
 
   const existingIds = useMemo(() => new Set(savedCharacters.map((c) => c.id)), [savedCharacters]);
 
@@ -724,7 +772,7 @@ export function CharactersView({
             <div className="flex-1 min-h-0 bg-canvas flex items-center justify-center p-4 overflow-hidden">
               <div
                 ref={stageHostRef}
-                className="w-full max-w-[420px] aspect-[420/460] max-h-full rounded-[var(--radius-lg)] border border-border overflow-hidden shadow-[var(--shadow-md)] bg-[#0B101D]"
+                className="h-full max-h-[460px] max-w-full aspect-[420/460] rounded-[var(--radius-lg)] border border-border overflow-hidden shadow-[var(--shadow-md)] bg-[#0B101D]"
               />
             </div>
 

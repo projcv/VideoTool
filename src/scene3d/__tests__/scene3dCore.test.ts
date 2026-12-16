@@ -99,14 +99,14 @@ describe('P2: Modular src/scene3d Core Architecture & Legacy 2D -> 3D Migrator',
     const living = defaultSceneRegistry.get('living-room')!;
     const map = new WalkableMap(living.walkable);
 
-    // Center of coffee table is blocked
-    expect(map.isWalkable(0, 0.1)).toBe(false);
+    // Center of coffee table (z = -1.28 in threeScenes.ts) is blocked
+    expect(map.isWalkable(0, -1.28)).toBe(false);
     // Open walkways on left and right are walkable
-    expect(map.isWalkable(-1.8, 0.2)).toBe(true);
-    expect(map.isWalkable(1.8, 0.2)).toBe(true);
+    expect(map.isWalkable(-1.8, -1.28)).toBe(true);
+    expect(map.isWalkable(1.8, -1.28)).toBe(true);
 
-    const pathA = map.findPath({ x: -2.0, z: 0.15 }, { x: 2.0, z: 0.15 });
-    const pathB = map.findPath({ x: -2.0, z: 0.15 }, { x: 2.0, z: 0.15 });
+    const pathA = map.findPath({ x: -2.0, z: -1.28 }, { x: 2.0, z: -1.28 });
+    const pathB = map.findPath({ x: -2.0, z: -1.28 }, { x: 2.0, z: -1.28 });
 
     expect(pathA).toEqual(pathB); // Deterministic
     expect(pathA.length).toBeGreaterThanOrEqual(2);

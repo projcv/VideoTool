@@ -4,6 +4,7 @@
 - **Stage Architecture (`pixi-2d` + `crosshatch`):** Graphic pen-and-ink crosshatching with deep obsidian shadows, rim-lit silhouettes, and stark monochrome/sepia tension (`lightingPreset: night`).
 - **Shadow-First Composition:** Favor moody settings (`night`, `candlelight`, `dusk`) with crisp focal props (`magnifying-glass`, `lantern`, `keys`, `clock`, `document`) that anchor the viewer's eye through high-contrast light pools.
 - **Expressive Framing:** Keep actors at `36%–54%` screen height and leverage deliberate `low-angle` / `high-angle` perspectives to create authority, vulnerability, or suspense.
+- **Scene Authenticity & No Explainer Boards (`allowExplainerBoard: false`):** Choose atmospheric noir locations matching the investigation — **never** default to `science-lab`, `inventor-workshop`, or `studio-board`. **Never** emit explainer boards or chart overlays; show evidence through props and noir framing.
 
 ## 2. Suspenseful Pacing & Reveal Structure
 - **Deliberate Tension Cadence:** Hold shots for **2.8–5.5 seconds** (max `8.0s`) so atmospheric beats and dramatic pauses land with weight.

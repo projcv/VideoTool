@@ -4,6 +4,7 @@
 - **Stage Architecture (`three-25d` + `painted-depth`):** Painterly multi-layer environments with soft dusk/dawn color harmony, warm-to-cool depth separation, and organic ambient motion.
 - **90% Atmosphere / 10% Text Principle:** Let painted scenery, lighting shifts (`day`, `dusk`, `night`), and subtle weather particles (`sunbeams`, `leaves`, `rain`, `snow`, `night-vignette`) carry the emotional weight rather than crowding the frame with stickers or text callouts.
 - **Grounded Composition:** Frame characters at `32%–50%` vertical height so the sky, horizon, and painted background architecture breathe naturally around them.
+- **Scene Authenticity & No Explainer Boards (`allowExplainerBoard: false`):** Match `scene:` authentically to the story environment — **never** default to `science-lab`, `inventor-workshop`, or `studio-board`. **Never** emit explainer boards, whiteboards, or chart overlays.
 
 ## 2. Cinematic Camera & Pacing Discipline
 - **Contemplative Rhythm:** Hold shots for **3.0–6.0 seconds** (max `8.5s`) so parallax depth reads smoothly without jarring cuts.

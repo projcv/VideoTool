@@ -5,6 +5,7 @@ import { resolveAutoDirectForScript } from '../scene/autoDirect';
 import { getSafeZoneLayout } from '../layout/safeZones';
 import { getPackById } from '../packs';
 import { STAGE_H, STAGE_W } from '../scene/composer';
+import { canRenderExplainerBoard } from '../scene/explainer';
 import {
   DEFAULT_PROJECT_STYLE,
   type CaptionStyle,
@@ -303,30 +304,40 @@ export const CartoonVideoComposition: React.FC<CartoonVideoCompositionProps> = (
           </div>
         )}
 
-        {/* Lớp thẻ giải thích nguyên lý dựng bằng React/SVG + Remotion spring */}
-        {state?.shot.explainer && (
-          <RemotionExplainerOverlay
-            block={state.shot.explainer}
-            shotLocalTimeMs={state.shotLocalTimeMs}
-            hasCharacters={state.characters.length > 0}
-            theme={resolvedShot?.lookAdapter.explainerTheme}
-            stageWidth={stageW}
-            stageHeight={stageH}
-          />
-        )}
+        {/* Lớp thẻ giải thích nguyên lý dựng bằng React/SVG + Remotion spring (chỉ khi pack cho phép & có nội dung) */}
+        {(() => {
+          const effectiveAllowExplainer =
+            activePack?.engine.allowExplainerBoard ?? resolvedShot?.allowExplainerBoard ?? true;
+          const showExplainer = canRenderExplainerBoard(state?.shot.explainer, effectiveAllowExplainer);
+          return (
+            <>
+              {showExplainer && state?.shot.explainer && (
+                <RemotionExplainerOverlay
+                  block={state.shot.explainer}
+                  shotLocalTimeMs={state.shotLocalTimeMs}
+                  hasCharacters={state.characters.length > 0}
+                  theme={resolvedShot?.lookAdapter.explainerTheme}
+                  stageWidth={stageW}
+                  stageHeight={stageH}
+                  allowExplainerBoard={effectiveAllowExplainer}
+                />
+              )}
 
-        {/* Lớp phụ đề tiếng Việt căn chính giữa khung hình (tắt hoàn toàn bong bóng thoại nhân vật) */}
-        {captionsEnabled && state?.activeLine && (
-          <RemotionCaptionOverlay
-            activeLine={state.activeLine}
-            timeMs={timeMs}
-            stylePreset={activePack?.captions.presetId ?? captionStyle}
-            packCaption={activePack?.captions}
-            hasExplainer={Boolean(state.shot.explainer)}
-            stageWidth={stageW}
-            stageHeight={stageH}
-          />
-        )}
+              {/* Lớp phụ đề tiếng Việt căn chính giữa khung hình (tắt hoàn toàn bong bóng thoại nhân vật) */}
+              {captionsEnabled && state?.activeLine && (
+                <RemotionCaptionOverlay
+                  activeLine={state.activeLine}
+                  timeMs={timeMs}
+                  stylePreset={activePack?.captions.presetId ?? captionStyle}
+                  packCaption={activePack?.captions}
+                  hasExplainer={showExplainer}
+                  stageWidth={stageW}
+                  stageHeight={stageH}
+                />
+              )}
+            </>
+          );
+        })()}
 
         {/* Lớp phủ chuyển cảnh Remotion (paper-wipe, color-flash, whip-pan, wipe) */}
         {state && (

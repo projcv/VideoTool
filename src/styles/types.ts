@@ -140,6 +140,7 @@ export interface ResolvedShotStyle {
   cameraPackId: string;
   weather: WeatherFx;
   showSpeechBubble: boolean;
+  allowExplainerBoard: boolean;
   isLookSwitch: boolean;
   effectiveTransition: TransitionType;
   transitionAccentHex: string;
@@ -147,6 +148,7 @@ export interface ResolvedShotStyle {
 
 export interface ResolvedProjectStyles {
   config: ProjectStyleConfig;
+  allowExplainerBoard: boolean;
   shots: ResolvedShotStyle[];
   usedLookIds: string[];
   lookSwitchCount: number;

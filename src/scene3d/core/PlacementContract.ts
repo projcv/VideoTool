@@ -1,6 +1,11 @@
 import { defaultSceneRegistry } from './SceneRegistry';
 import type { SceneDefinition } from './SceneDefinition';
 import type { Pose } from '../../shared/schemas';
+import {
+  classifySemanticAnchorType,
+  type SemanticAnchorType,
+} from './Anchors';
+import { MIN_FOOT_CLEARANCE_M, snapToClearWalkableXZ } from './WalkableMap';
 
 export interface PlacementRect {
   id: string;
@@ -26,6 +31,8 @@ export interface PlacementOccluder {
 export type PlacementAnchorKind =
   | 'stand'
   | 'sit'
+  | 'behind_surface'
+  | 'prop_surface'
   | 'lean'
   | 'use'
   | 'read'
@@ -38,15 +45,25 @@ export type PlacementAnchorKind =
 export interface PlacementAnchor {
   id: string;
   kind: PlacementAnchorKind;
+  /** Explicit 4-category semantic anchor type (`stand` | `sit` | `behind_surface` | `prop_surface`) */
+  anchorType?: SemanticAnchorType;
   position: [number, number, number];
   facingRad: number;
+  /** Optional unit facing direction vector [dx, dy, dz] */
+  facingDir?: [number, number, number];
   surfaceHeightM?: number;
+  /** Seat height alias in meters for `sit` anchors */
+  seatHeight?: number;
   /** Normalized horizontal position on stage (0..1) */
   stageNormX: number;
   /** Normalized vertical foot position on 9:16 portrait stage (0..1) */
   stageNormY: number;
   capacity: number;
   affordanceIds: string[];
+}
+
+export function getAnchorSemanticType(anchor: Pick<PlacementAnchor, 'kind' | 'anchorType'>): SemanticAnchorType {
+  return anchor.anchorType ?? classifySemanticAnchorType(anchor.kind);
 }
 
 export type AffordanceAction =
@@ -145,14 +162,18 @@ const HANDCRAFTED_CONTRACTS: Record<string, ScenePlacementContract> = {
       portraitRigScale: 0.9,
     },
     floor: {
-      bounds: { minX: -2.8, maxX: 2.8, minZ: -1.8, maxZ: 2.1 },
-      polygon: rectToPolygon({ minX: -2.8, maxX: 2.8, minZ: -1.8, maxZ: 2.1 }),
+      bounds: { minX: -2.9, maxX: 2.9, minZ: -2.2, maxZ: 2.2 },
+      polygon: rectToPolygon({ minX: -2.9, maxX: 2.9, minZ: -2.2, maxZ: 2.2 }),
       stageYRange: { minY: 1320, maxY: 1470, defaultY: 1415 },
     },
     blockers: [
-      { id: 'living_sofa', label: 'Sofa', minX: -1.35, maxX: 1.35, minZ: -3.05, maxZ: -2.05, heightM: 0.84 },
-      { id: 'living_coffee_table', label: 'Coffee Table', minX: -0.68, maxX: 0.68, minZ: -1.62, maxZ: -0.94, heightM: 0.45 },
-      { id: 'living_low_cabinet', label: 'Credenza', minX: -2.95, maxX: -1.75, minZ: -2.8, maxZ: -2.1, heightM: 0.68 },
+      // Exact 3D furniture AABBs synchronized with src/scene/threeScenes.ts living-room
+      { id: 'living_sofa', label: 'Sofa', minX: -1.13, maxX: 1.13, minZ: -3.0, maxZ: -2.1, heightM: 0.85 },
+      { id: 'living_coffee_table', label: 'Coffee Table', minX: -0.62, maxX: 0.62, minZ: -1.61, maxZ: -0.95, heightM: 0.453 },
+      { id: 'living_bookshelf', label: 'Bookshelf', minX: -2.88, maxX: -1.76, minZ: -3.37, maxZ: -2.97, heightM: 2.15 },
+      { id: 'living_low_cabinet', label: 'Credenza', minX: 1.44, maxX: 2.92, minZ: -3.37, maxZ: -2.95, heightM: 0.58 },
+      { id: 'living_floor_lamp', label: 'Floor Lamp', minX: -1.73, maxX: -1.37, minZ: -2.9, maxZ: -2.54, heightM: 1.82 },
+      { id: 'living_potted_plant', label: 'Potted Plant', minX: 1.1, maxX: 1.66, minZ: -2.96, maxZ: -2.4, heightM: 1.12 },
     ],
     waterZones: [],
     roadZones: [],
@@ -160,10 +181,10 @@ const HANDCRAFTED_CONTRACTS: Record<string, ScenePlacementContract> = {
       {
         id: 'coffee_table_occluder',
         label: 'Oak Coffee Table',
-        minX: -0.66,
-        maxX: 0.66,
+        minX: -0.62,
+        maxX: 0.62,
         zM: -1.28,
-        heightM: 0.45,
+        heightM: 0.453,
         stageDepthY: 1412,
       },
     ],
@@ -171,18 +192,23 @@ const HANDCRAFTED_CONTRACTS: Record<string, ScenePlacementContract> = {
       {
         id: 'stand_default',
         kind: 'stand',
-        position: [0.0, 0, 0.25],
+        anchorType: 'stand',
+        // Front edge of walkable rug strictly clear of coffee table (maxZ = -0.95 -> clearance = 0.60m >= 0.25m)
+        position: [0.0, 0, -0.35],
         facingRad: 0,
+        facingDir: [0, 0, 1],
         stageNormX: 0.5,
-        stageNormY: 0.735,
+        stageNormY: 0.739,
         capacity: 1,
         affordanceIds: ['aff_look_window'],
       },
       {
         id: 'stand_left_rug',
         kind: 'stand',
-        position: [-0.95, 0, 0.28],
+        anchorType: 'stand',
+        position: [-1.05, 0, -0.35],
         facingRad: 0.35,
+        facingDir: [0.34, 0, 0.94],
         stageNormX: 0.3,
         stageNormY: 0.74,
         capacity: 1,
@@ -191,19 +217,38 @@ const HANDCRAFTED_CONTRACTS: Record<string, ScenePlacementContract> = {
       {
         id: 'stand_right_rug',
         kind: 'stand',
-        position: [0.95, 0, 0.28],
+        anchorType: 'stand',
+        position: [1.05, 0, -0.35],
         facingRad: -0.35,
+        facingDir: [-0.34, 0, 0.94],
         stageNormX: 0.7,
         stageNormY: 0.74,
         capacity: 1,
         affordanceIds: ['aff_give_cup'],
       },
       {
+        id: 'sofa_seat',
+        kind: 'sit',
+        anchorType: 'sit',
+        position: [0.0, 0, -2.35],
+        facingRad: 0,
+        facingDir: [0, 0, 1],
+        surfaceHeightM: 0.44,
+        seatHeight: 0.44,
+        stageNormX: 0.5,
+        stageNormY: 0.715,
+        capacity: 1,
+        affordanceIds: ['aff_sit_sofa_l', 'aff_drink_tea'],
+      },
+      {
         id: 'sit_sofa_L',
         kind: 'sit',
+        anchorType: 'sit',
         position: [-0.52, 0, -2.35],
         facingRad: 0,
-        surfaceHeightM: 0.45,
+        facingDir: [0, 0, 1],
+        surfaceHeightM: 0.44,
+        seatHeight: 0.44,
         stageNormX: 0.37,
         stageNormY: 0.715,
         capacity: 1,
@@ -212,20 +257,51 @@ const HANDCRAFTED_CONTRACTS: Record<string, ScenePlacementContract> = {
       {
         id: 'sit_sofa_R',
         kind: 'sit',
+        anchorType: 'sit',
         position: [0.52, 0, -2.35],
         facingRad: 0,
-        surfaceHeightM: 0.45,
+        facingDir: [0, 0, 1],
+        surfaceHeightM: 0.44,
+        seatHeight: 0.44,
         stageNormX: 0.63,
         stageNormY: 0.715,
         capacity: 1,
         affordanceIds: ['aff_sit_sofa_r', 'aff_drink_tea'],
       },
       {
+        id: 'behind_coffee_table',
+        kind: 'behind_surface',
+        anchorType: 'behind_surface',
+        // Standing at y=0 directly behind coffee table (minZ=-1.61, clearance 0.24m behind back edge, ahead of sofa maxZ=-2.10)
+        position: [0.0, 0, -1.85],
+        facingRad: 0,
+        facingDir: [0, 0, 1],
+        surfaceHeightM: 0.453,
+        stageNormX: 0.5,
+        stageNormY: 0.722,
+        capacity: 1,
+        affordanceIds: ['aff_drink_tea', 'aff_place_cup'],
+      },
+      {
+        id: 'coffee_table_top',
+        kind: 'prop_surface',
+        anchorType: 'prop_surface',
+        position: [0.0, 0.453, -1.28],
+        facingRad: 0,
+        surfaceHeightM: 0.453,
+        stageNormX: 0.5,
+        stageNormY: 0.656,
+        capacity: 4,
+        affordanceIds: ['aff_place_cup'],
+      },
+      {
         id: 'use_coffee_table',
         kind: 'use',
-        position: [0.0, 0, -0.58],
+        anchorType: 'stand',
+        position: [0.0, 0, -0.62],
         facingRad: Math.PI,
-        surfaceHeightM: 0.45,
+        facingDir: [0, 0, -1],
+        surfaceHeightM: 0.453,
         stageNormX: 0.5,
         stageNormY: 0.728,
         capacity: 1,
@@ -234,6 +310,7 @@ const HANDCRAFTED_CONTRACTS: Record<string, ScenePlacementContract> = {
       {
         id: 'door_entry',
         kind: 'enter',
+        anchorType: 'stand',
         position: [-2.45, 0, 0.35],
         facingRad: Math.PI * 0.45,
         stageNormX: 0.14,
@@ -683,19 +760,37 @@ const HANDCRAFTED_CONTRACTS: Record<string, ScenePlacementContract> = {
       {
         id: 'stand_default',
         kind: 'stand',
+        anchorType: 'stand',
         position: [0, 0, 0.55],
         facingRad: 0,
+        facingDir: [0, 0, 1],
         stageNormX: 0.5,
         stageNormY: 0.738,
         capacity: 1,
         affordanceIds: ['aff_read_tome'],
       },
       {
+        id: 'behind_reading_table',
+        kind: 'behind_surface',
+        anchorType: 'behind_surface',
+        position: [0, 0, -1.25],
+        facingRad: 0,
+        facingDir: [0, 0, 1],
+        surfaceHeightM: 0.78,
+        stageNormX: 0.5,
+        stageNormY: 0.725,
+        capacity: 1,
+        affordanceIds: ['aff_read_tome'],
+      },
+      {
         id: 'sit_reading_L',
         kind: 'sit',
-        position: [-0.62, 0, -0.45],
+        anchorType: 'sit',
+        position: [-0.62, 0, -1.18],
         facingRad: 0,
+        facingDir: [0, 0, 1],
         surfaceHeightM: 0.45,
+        seatHeight: 0.45,
         stageNormX: 0.36,
         stageNormY: 0.725,
         capacity: 1,
@@ -704,12 +799,27 @@ const HANDCRAFTED_CONTRACTS: Record<string, ScenePlacementContract> = {
       {
         id: 'sit_reading_R',
         kind: 'sit',
-        position: [0.62, 0, -0.45],
+        anchorType: 'sit',
+        position: [0.62, 0, -1.18],
         facingRad: 0,
+        facingDir: [0, 0, 1],
         surfaceHeightM: 0.45,
+        seatHeight: 0.45,
         stageNormX: 0.64,
         stageNormY: 0.725,
         capacity: 1,
+        affordanceIds: ['aff_read_tome'],
+      },
+      {
+        id: 'reading_table_top',
+        kind: 'prop_surface',
+        anchorType: 'prop_surface',
+        position: [0, 0.78, -0.5],
+        facingRad: 0,
+        surfaceHeightM: 0.78,
+        stageNormX: 0.5,
+        stageNormY: 0.62,
+        capacity: 4,
         affordanceIds: ['aff_read_tome'],
       },
       {
@@ -848,17 +958,21 @@ function deriveContractFromDefinition(def: SceneDefinition): ScenePlacementContr
     const resolvedKind: PlacementAnchorKind = isBoatDeck
       ? 'board'
       : a.kind === 'place_on'
-        ? 'place_on'
+        ? 'prop_surface'
         : (a.kind as PlacementAnchorKind);
+    const semanticType = classifySemanticAnchorType(resolvedKind);
     return {
       id: a.id,
       kind: resolvedKind,
+      anchorType: semanticType,
       position: [...a.position] as [number, number, number],
       facingRad: a.facingRad,
-      surfaceHeightM: a.surfaceHeightM,
+      facingDir: a.facingDir,
+      surfaceHeightM: a.surfaceHeightM ?? a.seatHeight,
+      seatHeight: a.seatHeight ?? (semanticType === 'sit' ? (a.surfaceHeightM ?? 0.45) : undefined),
       stageNormX: Number(normX.toFixed(3)),
       stageNormY: normY,
-      capacity: 1,
+      capacity: semanticType === 'prop_surface' ? 4 : 1,
       affordanceIds: [`aff_${def.id}_${a.id}`],
     };
   });
@@ -1028,6 +1142,16 @@ export interface SafePlacementResolution {
   stageX: number;
   stageY: number;
   worldPosition: [number, number, number];
+  /** Guaranteed ground-locked foot height (0 for floor standing/behind_surface/seated feet) */
+  feetY: number;
+  /** Resolved semantic anchor ID (if snapped or matched) */
+  resolvedAnchorId?: string;
+  /** Explicit semantic anchor type (`stand` | `sit` | `behind_surface` | `prop_surface`) */
+  anchorType: SemanticAnchorType;
+  /** Seat height in meters when seated on a `sit` anchor */
+  seatHeightM?: number;
+  /** Surface height in meters when behind a desk/table/counter (`behind_surface`) */
+  surfaceHeightM?: number;
   metricScaleFactor: number;
   resolvedPose: Pose;
   facing: 'left' | 'right';
@@ -1036,12 +1160,85 @@ export interface SafePlacementResolution {
   warnings: string[];
 }
 
+const ANCHOR_ID_ALIASES: Record<string, string[]> = {
+  sofa_center_seat: ['sofa_seat', 'sit_sofa_L', 'sofa_left'],
+  sofa_seat: ['sofa_seat', 'sit_sofa_L', 'sofa_left'],
+  sofa_left: ['sit_sofa_L', 'sofa_left', 'sofa_seat'],
+  sofa_right: ['sit_sofa_R', 'sofa_right', 'sofa_seat'],
+  sit_sofa_l: ['sit_sofa_L', 'sofa_left', 'sofa_seat'],
+  sit_sofa_r: ['sit_sofa_R', 'sofa_right', 'sofa_seat'],
+  behind_desk: ['behind_desk', 'behind_workbench', 'behind_reading_table', 'behind_coffee_table'],
+  behind_table: ['behind_coffee_table', 'behind_reading_table', 'behind_desk'],
+};
+
+export function findPlacementAnchor(
+  contract: ScenePlacementContract,
+  anchorId?: string,
+): PlacementAnchor | undefined {
+  if (!anchorId) return undefined;
+  const direct = contract.anchors.find((a) => a.id === anchorId);
+  if (direct) return direct;
+  const lower = anchorId.trim().toLowerCase();
+  const caseInsensitive = contract.anchors.find((a) => a.id.toLowerCase() === lower);
+  if (caseInsensitive) return caseInsensitive;
+  const aliases = ANCHOR_ID_ALIASES[lower];
+  if (aliases) {
+    for (const alias of aliases) {
+      const hit = contract.anchors.find((a) => a.id.toLowerCase() === alias.toLowerCase());
+      if (hit) return hit;
+    }
+  }
+  return undefined;
+}
+
+function isPositionClearOfBlockers(
+  x: number,
+  z: number,
+  contract: ScenePlacementContract,
+  clearanceM = MIN_FOOT_CLEARANCE_M,
+): boolean {
+  for (const blk of contract.blockers) {
+    if (isPointInRect(x, z, blk, clearanceM)) return false;
+  }
+  for (const wz of [...contract.waterZones, ...contract.roadZones]) {
+    if (isPointInRect(x, z, wz, 0.15)) return false;
+  }
+  return true;
+}
+
+function findNearestSafeAnchor(
+  contract: ScenePlacementContract,
+  targetX: number,
+  targetZ: number,
+  preferredTypes: readonly SemanticAnchorType[],
+): PlacementAnchor | undefined {
+  const candidates = contract.anchors.filter((a) => {
+    if (a.kind === 'look_at') return false;
+    const sem = getAnchorSemanticType(a);
+    if (sem === 'prop_surface') return false;
+    if (!preferredTypes.includes(sem)) return false;
+    if (sem === 'stand') {
+      return isPositionClearOfBlockers(a.position[0], a.position[2], contract, MIN_FOOT_CLEARANCE_M);
+    }
+    return true;
+  });
+  if (candidates.length === 0) return undefined;
+  candidates.sort((a, b) => {
+    const da = (a.position[0] - targetX) ** 2 + (a.position[2] - targetZ) ** 2;
+    const db = (b.position[0] - targetX) ** 2 + (b.position[2] - targetZ) ** 2;
+    if (Math.abs(da - db) > 1e-6) return da - db;
+    return a.id.localeCompare(b.id);
+  });
+  return candidates[0];
+}
+
 /**
  * Clamp and ground a character placement against the scene's PlacementContract:
- * - Guarantees dry walkable floor grounding (never standing on lake/ocean water or traffic lanes)
- * - Calibrates metric 1.70m scale so characters never look like 2.3m giants
- * - Replaces unscripted meaningless 'wave' idle with contextual scene idle
- * - Faces conversation partner or scene focal anchor rather than blankly staring at camera
+ * - Enforces strict semantic anchor rules (`stand`, `sit`, `behind_surface`; rejects `prop_surface`)
+ * - Guarantees feet locked to floor (`y = 0`) and >= 0.25m clearance from furniture AABBs
+ * - Auto-snaps standing characters out of sofas/tables/water/roads to nearest valid walkable spot
+ * - Auto-enforces `sit` pose when anchored on a `sit` anchor (standing on sofas/chairs is forbidden)
+ * - Calibrates metric 1.70m scale within +-15% bounds
  */
 export function resolveSafeCharacterPlacement(input: SafePlacementInput): SafePlacementResolution {
   const contract = getScenePlacementContract(input.sceneId);
@@ -1052,17 +1249,63 @@ export function resolveSafeCharacterPlacement(input: SafePlacementInput): SafePl
   let stageX = input.requestedX;
   let stageY = input.requestedY;
   let wasClamped = false;
+  let resolvedPose: Pose = input.pose;
+  let resolvedAnchorId: string | undefined;
+  let anchorType: SemanticAnchorType = 'stand';
+  let seatHeightM: number | undefined;
+  let surfaceHeightM: number | undefined;
 
-  // 1. If a known anchorId is requested, snap cleanly to that anchor
-  const anchor = input.anchorId ? contract.anchors.find((a) => a.id === input.anchorId) : undefined;
-  let worldPos: [number, number, number] = [0, 0, 0.35];
+  // 1. Resolve semantic anchor (with prop_surface rejection and pose-matched auto-snap)
+  let anchor = findPlacementAnchor(contract, input.anchorId);
+  if (anchor && getAnchorSemanticType(anchor) === 'prop_surface') {
+    warnings.push(
+      `Rejected character placement on prop_surface anchor '${anchor.id}' in ${input.sceneId}; auto-snapped to walkable floor.`,
+    );
+    wasClamped = true;
+    anchor = findNearestSafeAnchor(
+      contract,
+      anchor.position[0],
+      anchor.position[2],
+      resolvedPose === 'sit' ? ['sit'] : ['stand', 'behind_surface'],
+    );
+  }
+
+  // If script requested `sit` pose without a sit anchor, auto-snap to nearest valid `sit` anchor
+  if (!anchor && resolvedPose === 'sit') {
+    const spanX = Math.max(2, contract.floor.bounds.maxX - contract.floor.bounds.minX);
+    const normX = Math.max(0, Math.min(1, stageX / Math.max(1, input.stageWidth)));
+    const approxWx = contract.floor.bounds.minX + normX * spanX;
+    const sitAnchor = findNearestSafeAnchor(contract, approxWx, -1.5, ['sit']);
+    if (sitAnchor) {
+      anchor = sitAnchor;
+      wasClamped = true;
+    }
+  }
+
+  let worldPos: [number, number, number] = [0, 0, -0.35];
 
   if (anchor) {
+    const sem = getAnchorSemanticType(anchor);
+    anchorType = sem;
+    resolvedAnchorId = anchor.id;
     stageX = Math.round(anchor.stageNormX * input.stageWidth);
     stageY = Math.round(anchor.stageNormY * input.stageHeight);
-    worldPos = [...anchor.position];
+    worldPos = [Number(anchor.position[0].toFixed(3)), 0, Number(anchor.position[2].toFixed(3))];
+
+    if (sem === 'sit') {
+      seatHeightM = anchor.seatHeight ?? anchor.surfaceHeightM ?? 0.45;
+      if (resolvedPose !== 'sit') {
+        warnings.push(
+          `Enforced 'sit' pose on sit anchor '${anchor.id}' (standing on furniture is forbidden).`,
+        );
+        resolvedPose = 'sit';
+        wasClamped = true;
+      }
+    } else if (sem === 'behind_surface') {
+      surfaceHeightM = anchor.surfaceHeightM ?? 0.75;
+    }
   } else {
-    // Map stage X/Y back to approximate world XZ for contract validation
+    // Map stage X/Y into world XZ and enforce dry walkable bounds + >= 0.25m furniture AABB clearance
     const spanX = Math.max(2, contract.floor.bounds.maxX - contract.floor.bounds.minX);
     const normX = Math.max(0, Math.min(1, stageX / Math.max(1, input.stageWidth)));
     const wx = contract.floor.bounds.minX + normX * spanX;
@@ -1087,6 +1330,7 @@ export function resolveSafeCharacterPlacement(input: SafePlacementInput): SafePl
       wasClamped = true;
     }
 
+    // Prefer snapping near an existing clear standing anchor when stage request is near default center/left/right
     const depthT = Math.max(0, Math.min(1, (stageY - minStageY) / Math.max(1, maxStageY - minStageY)));
     let wz = contract.floor.bounds.minZ + depthT * (contract.floor.bounds.maxZ - contract.floor.bounds.minZ);
     let safeWx = Math.max(contract.floor.bounds.minX, Math.min(contract.floor.bounds.maxX, wx));
@@ -1100,15 +1344,54 @@ export function resolveSafeCharacterPlacement(input: SafePlacementInput): SafePl
       }
     }
 
-    // Push out of solid blockers unless sitting/using an adjacent anchor
-    for (const blk of contract.blockers) {
-      if (isPointInRect(safeWx, wz, blk, 0.08)) {
-        wz = blk.maxZ + 0.25;
-        wasClamped = true;
+    // Enforce >= 0.25m furniture AABB clearance via WalkableMap / semantic stand anchors
+    const hitsBlocker = contract.blockers.some((blk) =>
+      isPointInRect(safeWx, wz, blk, MIN_FOOT_CLEARANCE_M),
+    );
+    if (hitsBlocker) {
+      const safeAnchor = findNearestSafeAnchor(contract, safeWx, wz, ['stand', 'behind_surface']);
+      if (safeAnchor) {
+        safeWx = safeAnchor.position[0];
+        wz = safeAnchor.position[2];
+        resolvedAnchorId = safeAnchor.id;
+        anchorType = getAnchorSemanticType(safeAnchor);
+        surfaceHeightM = safeAnchor.surfaceHeightM;
+      } else {
+        const snapped = snapToClearWalkableXZ(
+          {
+            minX: contract.floor.bounds.minX,
+            maxX: contract.floor.bounds.maxX,
+            minZ: contract.floor.bounds.minZ,
+            maxZ: contract.floor.bounds.maxZ,
+            cellSizeM: 0.2,
+            obstacles: contract.blockers.map((b) => ({
+              id: b.id,
+              minX: b.minX,
+              maxX: b.maxX,
+              minZ: b.minZ,
+              maxZ: b.maxZ,
+            })),
+          },
+          safeWx,
+          wz,
+          MIN_FOOT_CLEARANCE_M,
+        );
+        safeWx = snapped.x;
+        wz = snapped.z;
+      }
+      wasClamped = true;
+      warnings.push(`Auto-snapped character out of furniture AABB with >=${MIN_FOOT_CLEARANCE_M}m clearance in ${input.sceneId}`);
+    } else if (Math.abs(safeWx) < 0.35) {
+      // Snap cleanly to scene's primary stand anchor when near default center so SH001 framing is canonical
+      const primaryStand = findNearestSafeAnchor(contract, safeWx, wz, ['stand']);
+      if (primaryStand && Math.abs(primaryStand.position[0] - safeWx) <= 0.45) {
+        safeWx = primaryStand.position[0];
+        wz = primaryStand.position[2];
+        resolvedAnchorId = primaryStand.id;
       }
     }
 
-    worldPos = [Number(safeWx.toFixed(2)), 0, Number(wz.toFixed(2))];
+    worldPos = [Number(safeWx.toFixed(3)), 0, Number(wz.toFixed(3))];
   }
 
   // 2. Calibrate 1.70m metric scale within +-15% bounds
@@ -1121,7 +1404,6 @@ export function resolveSafeCharacterPlacement(input: SafePlacementInput): SafePl
   const metricScaleFactor = Number((basePortraitRatio * (clampedReq / Math.max(0.01, reqScale))).toFixed(4));
 
   // 3. Contextual idle behavior: avoid unscripted meaningless 'wave'
-  let resolvedPose: Pose = input.pose;
   if (!input.explicitScriptedPose && resolvedPose === 'wave' && !input.isSpeaking) {
     resolvedPose = input.isListening ? 'idle' : contract.defaultIdlePose;
   }
@@ -1136,6 +1418,11 @@ export function resolveSafeCharacterPlacement(input: SafePlacementInput): SafePl
     stageX: Math.round(stageX),
     stageY: Math.round(stageY),
     worldPosition: worldPos,
+    feetY: 0,
+    resolvedAnchorId,
+    anchorType,
+    seatHeightM,
+    surfaceHeightM,
     metricScaleFactor,
     resolvedPose,
     facing,

@@ -99,16 +99,18 @@ export function buildProjectStyleFromPack(
 
 /**
  * Suy luận loại cảnh (sceneType) tất định khi kịch bản không khai báo tường minh.
+ * Khi `allowExplainerBoard === false` (các gói kể chuyện), không tự gán cảnh thành
+ * `'explainer'` hoặc `'data'` khi tác giả không chủ đích dùng bảng sơ đồ.
  */
-export function inferSceneType(shot: Shot): SceneType {
+export function inferSceneType(shot: Shot, allowExplainerBoard = true): SceneType {
   if (shot.sceneType) return shot.sceneType;
-  if (shot.explainer) {
+  if (allowExplainerBoard && shot.explainer) {
     if (shot.explainer.type === 'bar-chart' || shot.explainer.type === 'counter' || shot.explainer.type === 'compare') {
       return 'data';
     }
     return 'explainer';
   }
-  if (shot.characters.length === 0) {
+  if (allowExplainerBoard && shot.characters.length === 0) {
     return 'explainer';
   }
   return 'story';
@@ -203,6 +205,8 @@ export function resolveProjectStyles(
   }
 
   const allowedSet = new Set(config.allowedLooks);
+  const packAllowExplainerBoard = activePack ? activePack.engine.allowExplainerBoard : true;
+  const allowExplainerInference = packAllowExplainerBoard || allowedSet.has('diagram-math');
   const primaryAdapter = registry.getLook(config.primaryLook) ?? registry.getDefaultLook();
   const primaryAccentHex = primaryAdapter.manifest.preview.accentHex;
   const resolvedShots: ResolvedShotStyle[] = [];
@@ -211,7 +215,7 @@ export function resolveProjectStyles(
 
   for (let i = 0; i < script.shots.length; i += 1) {
     const shot = script.shots[i]!;
-    const sceneType = inferSceneType(shot);
+    const sceneType = inferSceneType(shot, allowExplainerInference);
     const requestedLook = shot.look ? normalizeStylePackId(shot.look) : undefined;
 
     let chosenLookId = config.primaryLook;
@@ -237,6 +241,7 @@ export function resolveProjectStyles(
         chosenLookId = requestedLook;
       }
     } else if (
+      allowExplainerInference &&
       (sceneType === 'data' || sceneType === 'explainer') &&
       allowedSet.has('diagram-math') &&
       registry.hasLook('diagram-math')
@@ -315,6 +320,7 @@ export function resolveProjectStyles(
       cameraPackId: config.camera,
       weather: shot.weather ?? 'none',
       showSpeechBubble: false,
+      allowExplainerBoard: packAllowExplainerBoard || lookAdapter.manifest.id === 'diagram-math',
       isLookSwitch,
       effectiveTransition,
       transitionAccentHex,
@@ -354,6 +360,7 @@ export function resolveProjectStyles(
 
   return {
     config,
+    allowExplainerBoard: packAllowExplainerBoard,
     shots: resolvedShots,
     usedLookIds: Array.from(usedLookSet),
     lookSwitchCount,

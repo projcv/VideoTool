@@ -78,6 +78,8 @@ export interface PackEnginePreset {
   lookId: string;
   lightingPreset: PackLightingPreset;
   dynamicPropLight: boolean;
+  /** Strictly gates whether Explainer Board overlays (bar-chart, flow-steps, compare, counter) may render in this pack */
+  allowExplainerBoard: boolean;
   cameraDefaults: PackCameraDefaults;
 }
 

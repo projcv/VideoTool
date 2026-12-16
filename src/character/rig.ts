@@ -1181,12 +1181,15 @@ function drawFace(
   facialHair: FacialHair,
   hairColor: number,
   ageGroup: AgeGroup,
+  gazeOffset?: { x: number; y: number },
 ): void {
   g.clear();
 
-  // 1. Mắt trái & phải
+  // 1. Mắt trái & phải (có dịch chuyển con ngươi theo hướng nhìn gazeYawRad/gazePitchRad)
   const eyeY = -92;
   const eyeOffsets = [-28, 28];
+  const gx = Math.max(-5, Math.min(5, gazeOffset?.x ?? 0));
+  const gy = Math.max(-4, Math.min(4, gazeOffset?.y ?? 0));
   for (const ex of eyeOffsets) {
     if (isBlinking || emotion === 'happy') {
       if (emotion === 'happy' && !isBlinking) {
@@ -1198,8 +1201,8 @@ function drawFace(
       }
     } else {
       const r = emotion === 'surprised' ? 11 : ageGroup === 'kid' ? 9.8 : 8.5;
-      g.circle(ex, eyeY, r).fill({ color: OUTLINE });
-      g.circle(ex + 3, eyeY - 3, 2.8).fill({ color: 0xffffff });
+      g.circle(ex + gx, eyeY + gy, r).fill({ color: OUTLINE });
+      g.circle(ex + 3 + gx, eyeY - 3 + gy, 2.8).fill({ color: 0xffffff });
     }
   }
 
@@ -1320,6 +1323,16 @@ export function updateCharacterView(
     walkBlend?: number;
     /** When true (e.g. sticker-diorama-25d), snap pose transitions crisply on beat without sluggish interpolation lag */
     snappyTransitions?: boolean;
+    /** Head/eye horizontal gaze yaw in radians (from GazeController) */
+    gazeYawRad?: number;
+    /** Head/eye vertical gaze pitch in radians (from GazeController) */
+    gazePitchRad?: number;
+    /** Optional 2-bone IK arm reach override for right arm */
+    ikRightArm?: { shoulderRot: number; forearmRot: number; blend?: number };
+    /** Optional 2-bone IK arm reach override for left arm */
+    ikLeftArm?: { shoulderRot: number; forearmRot: number; blend?: number };
+    /** Explicit seated flag (from sit anchor) to reinforce seated hip/leg readability */
+    isSeated?: boolean;
   },
 ): void {
   const idle = computeDeterministicIdle(view.character.seed, params.timeMs);
@@ -1333,12 +1346,13 @@ export function updateCharacterView(
         ? 1
         : Math.min(1, params.poseBlend / 0.18)
       : params.poseBlend;
+  const effectivePoseKey: Pose = params.isSeated && !isWalking ? 'sit' : params.pose;
   const basePose: PoseData =
     params.walkBlend !== undefined
       ? interpolatePose(POSES['walk-1'], POSES['walk-2'], params.walkBlend)
       : params.prevPose && effectivePoseBlend !== undefined && effectivePoseBlend < 1
-        ? interpolatePose(POSES[params.prevPose], POSES[params.pose], effectivePoseBlend)
-        : POSES[params.pose];
+        ? interpolatePose(POSES[params.prevPose], POSES[effectivePoseKey], effectivePoseBlend)
+        : POSES[effectivePoseKey];
 
   const emoMod = getEmotionBodyMod(params.emotion);
   const emphasis = params.isSpeaking ? Math.max(0.32, MOUTH_EMPHASIS[params.mouthShape]) : 0;
@@ -1346,7 +1360,7 @@ export function updateCharacterView(
   const primaryWave = idle.talkGestureWave * speechDrive;
   const accentWave = idle.secondaryWave * speechDrive;
 
-  // Phản ứng tự nhiên khi lắng nghe (gật đầu đồng thuận dịu nhẹ + hơi thở chuyển trọng tâm thay vì đứng cứng đơ)
+  // Phản ứng tự nhiên khi lắng nghe & chuyển trọng tâm nhẹ ở trạng thái nghỉ (loại bỏ dáng A-pose cứng)
   const timeSec = params.timeMs / 1000;
   const seedPhase = ((view.character.seed * 73) % 628) / 100;
   const listenerNod =
@@ -1357,7 +1371,14 @@ export function updateCharacterView(
   const listenerWeightShift =
     params.isListening && !params.isSpeaking && !isWalking
       ? Math.sin(timeSec * 0.85 + seedPhase) * 0.016
-      : 0;
+      : !isWalking && effectivePoseKey === 'idle'
+        ? Math.sin(timeSec * 0.62 + seedPhase) * 0.014
+        : 0;
+
+  // GazeController: hướng đầu & ánh mắt nhẹ nhàng về phía vật thể hoặc người đối thoại
+  const gazeYaw = Math.max(-0.85, Math.min(0.85, params.gazeYawRad ?? 0));
+  const gazePitch = Math.max(-0.55, Math.min(0.55, params.gazePitchRad ?? 0));
+  const gazeHeadTilt = -gazePitch * 0.28 + gazeYaw * 0.08;
 
   // Nhịp gật đầu tinh tế theo ngữ điệu khi nói (khớp độ mở khẩu hình + sóng điều hòa)
   const headCadence = params.isSpeaking
@@ -1367,7 +1388,7 @@ export function updateCharacterView(
   let torsoY = basePose.torsoY + idle.breatheY + (isWalking ? 0 : emoMod.torsoY) - emphasis * 1.5;
   let torsoRot =
     basePose.torsoRot + (isWalking ? 0 : emoMod.torsoRot) + accentWave * 0.1 + listenerWeightShift;
-  let headRot = basePose.headRot + emoMod.headRot + headCadence;
+  let headRot = basePose.headRot + emoMod.headRot + headCadence + gazeHeadTilt;
   let leftArmRot = basePose.leftArmRot;
   let rightArmRot = basePose.rightArmRot;
   let leftForearmRot = basePose.leftForearmRot;
@@ -1379,31 +1400,31 @@ export function updateCharacterView(
     if (params.walkBlend !== undefined) {
       torsoY += -Math.sin(params.walkBlend * Math.PI) * 5.0;
     }
-  } else if (params.pose === 'think') {
+  } else if (effectivePoseKey === 'think') {
     // Chống cằm suy nghĩ: giữ chặt tay trái ở đúng cằm, chỉ rung rất nhẹ theo nhịp thở/gật đầu
     leftArmRot += idle.breatheY * 0.005;
     leftForearmRot -= idle.breatheY * 0.005;
     rightArmRot += accentWave * 0.2;
-  } else if (params.pose === 'point') {
+  } else if (effectivePoseKey === 'point') {
     // Chỉ tay giải thích: giữ thẳng hướng chỉ, thêm nhịp nhấn cổ tay/cẳng tay gọn theo ngữ điệu
     rightArmRot += primaryWave * 0.22;
     rightForearmRot += accentWave * 0.34 - emphasis * 0.05;
     leftArmRot -= accentWave * 0.26;
     leftForearmRot += accentWave * 0.3;
-  } else if (params.pose === 'shrug') {
+  } else if (effectivePoseKey === 'shrug') {
     // Nhún vai: nhún đều hai tay và vai nhịp nhàng theo sắc thái bối rối
     const shrugPulse = primaryWave * 0.42;
     leftArmRot += shrugPulse;
     rightArmRot -= shrugPulse;
     leftForearmRot += accentWave * 0.48;
     rightForearmRot -= accentWave * 0.48;
-  } else if (params.pose === 'wave') {
+  } else if (effectivePoseKey === 'wave') {
     // Vẫy tay chào sôi nổi nhưng tự nhiên, cổ tay/cẳng tay phải lắc nhịp đều
     const waveOsc = Math.sin(timeSec * 8.4 + seedPhase) * 0.42;
     rightArmRot += Math.sin(timeSec * 4.2 + seedPhase) * 0.08;
     rightForearmRot += waveOsc;
     leftArmRot += idle.breatheY * 0.008;
-  } else if (params.pose === 'cheer') {
+  } else if (effectivePoseKey === 'cheer') {
     // Ăn mừng giơ hai tay hân hoan
     const cheerBounce = Math.sin(timeSec * 7.2 + seedPhase);
     torsoY -= Math.abs(cheerBounce) * 7;
@@ -1412,10 +1433,10 @@ export function updateCharacterView(
     leftForearmRot += cheerBounce * 0.12;
     rightForearmRot -= cheerBounce * 0.12;
   } else if (
-    params.pose === 'hold' ||
-    params.pose === 'throw-windup' ||
-    params.pose === 'throw' ||
-    params.pose === 'crouch-pickup'
+    effectivePoseKey === 'hold' ||
+    effectivePoseKey === 'throw-windup' ||
+    effectivePoseKey === 'throw' ||
+    effectivePoseKey === 'crouch-pickup'
   ) {
     // Tư thế cầm vật thể / lấy đà / ném / cúi nhặt: giữ tay cầm ổn định, chỉ thở nhẹ
     rightArmRot += idle.breatheY * 0.006;
@@ -1427,11 +1448,24 @@ export function updateCharacterView(
     rightForearmRot += primaryWave * 0.56 + accentWave * 0.65 - emphasis * 0.08;
     leftArmRot -= primaryWave * 0.42 - emphasis * 0.035;
     leftForearmRot -= primaryWave * 0.38 - accentWave * 0.52;
-    if (params.isListening && !params.isSpeaking) {
-      // Thả lỏng nhẹ hai cánh tay theo nhịp thở khi lắng nghe
-      leftArmRot += idle.breatheY * 0.008;
+    if (!params.isSpeaking) {
+      // Thả lỏng nhẹ hai cánh tay theo nhịp thở khi nghỉ/lắng nghe
+      leftArmRot += idle.breatheY * 0.01;
       rightArmRot -= idle.breatheY * 0.008;
+      leftForearmRot += Math.sin(timeSec * 0.9 + seedPhase) * 0.03;
     }
+  }
+
+  // Áp dụng góc 2-bone IK khi nhân vật đang chạm/cầm/dùng đạo cụ trong bối cảnh
+  if (params.ikRightArm && Number.isFinite(params.ikRightArm.shoulderRot) && Number.isFinite(params.ikRightArm.forearmRot)) {
+    const b = Math.max(0, Math.min(1, params.ikRightArm.blend ?? 1));
+    rightArmRot = rightArmRot + (params.ikRightArm.shoulderRot - rightArmRot) * b;
+    rightForearmRot = rightForearmRot + (params.ikRightArm.forearmRot - rightForearmRot) * b;
+  }
+  if (params.ikLeftArm && Number.isFinite(params.ikLeftArm.shoulderRot) && Number.isFinite(params.ikLeftArm.forearmRot)) {
+    const b = Math.max(0, Math.min(1, params.ikLeftArm.blend ?? 1));
+    leftArmRot = leftArmRot + (params.ikLeftArm.shoulderRot - leftArmRot) * b;
+    leftForearmRot = leftForearmRot + (params.ikLeftArm.forearmRot - leftForearmRot) * b;
   }
 
   // Giới hạn góc khớp giải phẫu để cẳng tay không bẻ ngược bất thường khi cảm xúc mạnh
@@ -1451,6 +1485,11 @@ export function updateCharacterView(
   };
 
   applyPoseData(view, finalPose);
+
+  const gazeOffset = {
+    x: (params.facing === 'left' ? -1 : 1) * gazeYaw * 5.2,
+    y: -gazePitch * 5.0,
+  };
   const rigStyle = view.character.rigStyle ?? 'classic';
   if (rigStyle === 'stick-sticker') {
     drawStickStickerFace(
@@ -1460,9 +1499,10 @@ export function updateCharacterView(
       idle.isBlinking,
       view.character.parts.facialHair ?? 'none',
       hexToNum(view.character.palette.hair),
+      gazeOffset,
     );
   } else if (rigStyle === 'chibi') {
-    drawChibiFace(view.faceLayer, params.emotion, params.mouthShape, idle.isBlinking);
+    drawChibiFace(view.faceLayer, params.emotion, params.mouthShape, idle.isBlinking, gazeOffset);
   } else if (rigStyle === 'flat-minimal') {
     drawFlatMinimalFace(
       view.faceLayer,
@@ -1471,6 +1511,7 @@ export function updateCharacterView(
       idle.isBlinking,
       view.character.parts.facialHair ?? 'none',
       hexToNum(view.character.palette.hair),
+      gazeOffset,
     );
   } else {
     drawFace(
@@ -1481,6 +1522,7 @@ export function updateCharacterView(
       view.character.parts.facialHair ?? 'none',
       hexToNum(view.character.palette.hair),
       view.character.ageGroup ?? 'adult',
+      gazeOffset,
     );
   }
 

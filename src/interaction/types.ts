@@ -25,6 +25,7 @@ export const InteractionActionTypeSchema = z.enum([
   'receive',
   'throw',
   'use',
+  'touch',
   'point_at',
   'show',
   // Character-to-character actions
@@ -77,6 +78,15 @@ export interface PropRuntimeState {
   heldHand?: 'left' | 'right';
 }
 
+export interface ActorArmIKPose {
+  hand: 'left' | 'right';
+  shoulderRot: number;
+  forearmRot: number;
+  reachable: boolean;
+  distanceM: number;
+  targetPropId?: string;
+}
+
 export interface ActorRuntimeState {
   actorId: string;
   position: Vec3;
@@ -89,6 +99,7 @@ export interface ActorRuntimeState {
   gazePitchRad: number;
   gazeTargetId?: string;
   handReachTarget?: Vec3;
+  ikArm?: ActorArmIKPose;
   activePath?: Array<{ x: number; z: number }>;
   isSitting: boolean;
   seatHeightM: number;

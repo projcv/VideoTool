@@ -421,6 +421,7 @@ export type CharacterInteraction = z.infer<typeof CharacterInteractionSchema>;
 export const ShotCharacterPlacementSchema = z.object({
   characterId: KebabIdSchema,
   slot: CharacterSlotSchema.default('center'),
+  anchorId: z.string().min(1).max(64).optional(),
   facing: z.enum(['left', 'right']).default('right'),
   initialPose: PoseSchema.default('idle'),
   initialEmotion: EmotionSchema.default('neutral'),

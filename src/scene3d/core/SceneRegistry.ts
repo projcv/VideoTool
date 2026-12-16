@@ -9,6 +9,7 @@ import {
   type SceneGenre,
   type WalkableSpec,
 } from './SceneDefinition';
+import { MIN_FOOT_CLEARANCE_M, snapToClearWalkableXZ } from './WalkableMap';
 
 interface BuiltinSceneMeta {
   enName: string;
@@ -69,23 +70,31 @@ const BUILTIN_SCENE_METADATA: Record<string, BuiltinSceneMeta> = {
     genres: ['residential'],
     isIndoor: true,
     lighting: 'indoor_warm',
-    bounds: { w: 7.4, d: 6.4, h: 3.1 },
+    bounds: { w: 6.8, d: 7.4, h: 3.2 },
     extraAnchors: [
-      { id: 'rug_center', kind: 'stand', position: [0, 0, 0.65], facingRad: 0, tags: ['center', 'talk'] },
-      { id: 'sofa_left', kind: 'sit', position: [-0.45, 0, -0.75], facingRad: 0, surfaceHeightM: 0.44, tags: ['sofa'] },
-      { id: 'sofa_right', kind: 'sit', position: [0.45, 0, -0.75], facingRad: 0, surfaceHeightM: 0.44, tags: ['sofa'] },
-      { id: 'coffee_table_top', kind: 'place_on', position: [0, 0.45, 0.15], facingRad: 0, surfaceHeightM: 0.45, tags: ['table'] },
+      { id: 'stand_default', kind: 'stand', position: [0, 0, -0.35], facingRad: 0, tags: ['primary', 'center', 'talk'] },
+      { id: 'stand_left_rug', kind: 'stand', position: [-1.05, 0, -0.35], facingRad: 0.35, tags: ['secondary', 'talk'] },
+      { id: 'stand_right_rug', kind: 'stand', position: [1.05, 0, -0.35], facingRad: -0.35, tags: ['secondary', 'talk'] },
+      { id: 'rug_center', kind: 'stand', position: [0, 0, 0.35], facingRad: 0, tags: ['center', 'talk'] },
+      { id: 'sofa_left', kind: 'sit', position: [-0.52, 0, -2.35], facingRad: 0, facingDir: [0, 0, 1], surfaceHeightM: 0.44, seatHeight: 0.44, tags: ['sofa'] },
+      { id: 'sofa_right', kind: 'sit', position: [0.52, 0, -2.35], facingRad: 0, facingDir: [0, 0, 1], surfaceHeightM: 0.44, seatHeight: 0.44, tags: ['sofa'] },
+      { id: 'behind_coffee_table', kind: 'behind_surface', position: [0, 0, -1.85], facingRad: 0, facingDir: [0, 0, 1], surfaceHeightM: 0.453, tags: ['table', 'behind_surface'] },
+      { id: 'coffee_table_top', kind: 'prop_surface', position: [0, 0.453, -1.28], facingRad: 0, surfaceHeightM: 0.453, tags: ['table', 'prop_surface'] },
     ],
     walkable: {
-      minX: -3.0,
-      maxX: 3.0,
+      minX: -2.9,
+      maxX: 2.9,
       minZ: -2.2,
       maxZ: 2.2,
       cellSizeM: 0.2,
       obstacles: [
-        { id: 'living_sofa', minX: -1.1, maxX: 1.1, minZ: -1.35, maxZ: -0.45 },
-        { id: 'living_coffee_table', minX: -0.62, maxX: 0.62, minZ: -0.2, maxZ: 0.48 },
-        { id: 'living_low_cabinet', minX: -2.85, maxX: -1.4, minZ: -2.45, maxZ: -1.9 },
+        // Matches threeScenes.ts living-room exact 3D mesh positions
+        { id: 'living_sofa', minX: -1.13, maxX: 1.13, minZ: -3.0, maxZ: -2.1 },
+        { id: 'living_coffee_table', minX: -0.62, maxX: 0.62, minZ: -1.61, maxZ: -0.95 },
+        { id: 'living_bookshelf', minX: -2.88, maxX: -1.76, minZ: -3.37, maxZ: -2.97 },
+        { id: 'living_low_cabinet', minX: 1.44, maxX: 2.92, minZ: -3.37, maxZ: -2.95 },
+        { id: 'living_floor_lamp', minX: -1.73, maxX: -1.37, minZ: -2.9, maxZ: -2.54 },
+        { id: 'living_potted_plant', minX: 1.1, maxX: 1.66, minZ: -2.96, maxZ: -2.4 },
       ],
     },
   },
@@ -96,8 +105,18 @@ const BUILTIN_SCENE_METADATA: Record<string, BuiltinSceneMeta> = {
     lighting: 'day',
     bounds: { w: 8.0, d: 6.5, h: 3.2 },
     extraAnchors: [
-      { id: 'desk_seat', kind: 'use', position: [0, 0, -0.6], facingRad: 0, surfaceHeightM: 0.46, tags: ['desk', 'work'] },
+      { id: 'behind_desk', kind: 'behind_surface', position: [0, 0, -1.35], facingRad: 0, facingDir: [0, 0, 1], surfaceHeightM: 0.76, tags: ['desk', 'work'] },
+      { id: 'desk_seat', kind: 'sit', position: [0, 0, -1.35], facingRad: 0, facingDir: [0, 0, 1], surfaceHeightM: 0.46, seatHeight: 0.46, tags: ['desk', 'work'] },
+      { id: 'desk_top', kind: 'prop_surface', position: [0, 0.76, -0.75], facingRad: 0, surfaceHeightM: 0.76, tags: ['desk', 'prop_surface'] },
     ],
+    walkable: {
+      minX: -3.2,
+      maxX: 3.2,
+      minZ: -2.2,
+      maxZ: 2.2,
+      cellSizeM: 0.2,
+      obstacles: [{ id: 'office_desk', minX: -0.95, maxX: 0.95, minZ: -1.12, maxZ: -0.38 }],
+    },
   },
   street: {
     enName: 'Saigon City Street',
@@ -112,6 +131,9 @@ const BUILTIN_SCENE_METADATA: Record<string, BuiltinSceneMeta> = {
     isIndoor: true,
     lighting: 'day',
     bounds: { w: 8.5, d: 7.0, h: 3.5 },
+    extraAnchors: [
+      { id: 'behind_counter', kind: 'behind_surface', position: [0, 0, -1.55], facingRad: 0, facingDir: [0, 0, 1], surfaceHeightM: 1.02, tags: ['counter'] },
+    ],
   },
   apartment: {
     enName: 'High-Rise Apartment Complex',
@@ -127,8 +149,10 @@ const BUILTIN_SCENE_METADATA: Record<string, BuiltinSceneMeta> = {
     lighting: 'indoor_warm',
     bounds: { w: 7.6, d: 6.8, h: 3.2 },
     extraAnchors: [
-      { id: 'table_left', kind: 'sit', position: [-1.1, 0, -0.35], facingRad: Math.PI * 0.4, surfaceHeightM: 0.45, tags: ['cafe_seat'] },
-      { id: 'table_right', kind: 'sit', position: [1.1, 0, -0.35], facingRad: -Math.PI * 0.4, surfaceHeightM: 0.45, tags: ['cafe_seat'] },
+      { id: 'table_left', kind: 'sit', position: [-1.1, 0, -0.35], facingRad: Math.PI * 0.4, facingDir: [0.95, 0, 0.31], surfaceHeightM: 0.45, seatHeight: 0.45, tags: ['cafe_seat'] },
+      { id: 'table_right', kind: 'sit', position: [1.1, 0, -0.35], facingRad: -Math.PI * 0.4, facingDir: [-0.95, 0, 0.31], surfaceHeightM: 0.45, seatHeight: 0.45, tags: ['cafe_seat'] },
+      { id: 'behind_bar_counter', kind: 'behind_surface', position: [0, 0, -2.05], facingRad: 0, facingDir: [0, 0, 1], surfaceHeightM: 1.0, tags: ['counter'] },
+      { id: 'cafe_table_top', kind: 'prop_surface', position: [0, 0.74, -0.35], facingRad: 0, surfaceHeightM: 0.74, tags: ['prop_surface'] },
     ],
   },
   bedroom: {
@@ -214,6 +238,20 @@ const BUILTIN_SCENE_METADATA: Record<string, BuiltinSceneMeta> = {
     isIndoor: true,
     lighting: 'candlelight',
     bounds: { w: 8.0, d: 6.8, h: 3.4 },
+    extraAnchors: [
+      { id: 'stand_default', kind: 'stand', position: [0, 0, 1.38], facingRad: 0, tags: ['primary', 'talk'] },
+      { id: 'stand_front', kind: 'stand', position: [-1.05, 0, 1.38], facingRad: 0.25, tags: ['secondary', 'talk'] },
+      { id: 'behind_workbench', kind: 'behind_surface', position: [0, 0, -0.35], facingRad: 0, facingDir: [0, 0, 1], surfaceHeightM: 0.82, tags: ['primary', 'workbench'] },
+      { id: 'workbench_top', kind: 'prop_surface', position: [0, 0.82, 0.55], facingRad: 0, surfaceHeightM: 0.82, tags: ['workbench', 'prop_surface'] },
+    ],
+    walkable: {
+      minX: -3.2,
+      maxX: 3.2,
+      minZ: -2.2,
+      maxZ: 2.0,
+      cellSizeM: 0.2,
+      obstacles: [{ id: 'inventor_workbench', minX: -1.45, maxX: 1.45, minZ: 0.15, maxZ: 0.98 }],
+    },
   },
   'lake-shore': {
     enName: 'Peaceful Lakeside Shore',
@@ -221,6 +259,10 @@ const BUILTIN_SCENE_METADATA: Record<string, BuiltinSceneMeta> = {
     isIndoor: false,
     lighting: 'day',
     bounds: { w: 18.0, d: 16.0, h: 10.0 },
+    extraAnchors: [
+      { id: 'stand_shore_center', kind: 'stand', position: [0, 0, 0.35], facingRad: Math.PI, tags: ['primary'] },
+      { id: 'sit_bench_lake', kind: 'sit', position: [1.85, 0, 0.8], facingRad: -Math.PI * 0.82, facingDir: [-0.54, 0, -0.84], surfaceHeightM: 0.45, seatHeight: 0.45, tags: ['bench'] },
+    ],
   },
   'beach-coast': {
     enName: 'Tropical Beach Coastline',
@@ -270,6 +312,20 @@ const BUILTIN_SCENE_METADATA: Record<string, BuiltinSceneMeta> = {
     isIndoor: true,
     lighting: 'candlelight',
     bounds: { w: 9.2, d: 8.0, h: 4.2 },
+    extraAnchors: [
+      { id: 'behind_reading_table', kind: 'behind_surface', position: [0, 0, -1.25], facingRad: 0, facingDir: [0, 0, 1], surfaceHeightM: 0.78, tags: ['table', 'behind_surface'] },
+      { id: 'sit_reading_L', kind: 'sit', position: [-0.62, 0, -1.18], facingRad: 0, facingDir: [0, 0, 1], surfaceHeightM: 0.45, seatHeight: 0.45, tags: ['read'] },
+      { id: 'sit_reading_R', kind: 'sit', position: [0.62, 0, -1.18], facingRad: 0, facingDir: [0, 0, 1], surfaceHeightM: 0.45, seatHeight: 0.45, tags: ['read'] },
+      { id: 'reading_table_top', kind: 'prop_surface', position: [0, 0.78, -0.5], facingRad: 0, surfaceHeightM: 0.78, tags: ['prop_surface'] },
+    ],
+    walkable: {
+      minX: -3.2,
+      maxX: 3.2,
+      minZ: -2.0,
+      maxZ: 2.1,
+      cellSizeM: 0.2,
+      obstacles: [{ id: 'reading_table_main', minX: -1.2, maxX: 1.2, minZ: -0.95, maxZ: -0.05 }],
+    },
   },
 };
 
@@ -291,8 +347,16 @@ export class SceneRegistry {
         bounds: { w: 8.0, d: 6.5, h: 3.2 },
       };
 
-      const anchors = [...makeStandardAnchors(meta.isIndoor), ...(meta.extraAnchors ?? [])];
       const walkable = meta.walkable ?? makeStandardWalkable(meta.bounds.w, meta.bounds.d);
+      const standardAnchors = makeStandardAnchors(meta.isIndoor).map((anchor) => {
+        if (anchor.kind !== 'stand' || walkable.obstacles.length === 0) return anchor;
+        const clear = snapToClearWalkableXZ(walkable, anchor.position[0], anchor.position[2], MIN_FOOT_CLEARANCE_M);
+        return {
+          ...anchor,
+          position: [Number(clear.x.toFixed(3)), 0, Number(clear.z.toFixed(3))] as [number, number, number],
+        };
+      });
+      const anchors = [...standardAnchors, ...(meta.extraAnchors ?? [])];
 
       const def = SceneDefinitionSchema.parse({
         id: bg.id,

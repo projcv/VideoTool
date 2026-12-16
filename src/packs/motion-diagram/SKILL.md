@@ -11,7 +11,7 @@
 ## 2. Step-by-Step Explainer Pacing
 - **Stable Camera Framing:** Default to `cam: static` (`preferStaticExplainer: true`) so viewers can read relationships effortlessly. Use gentle `zoom-in` or `slide` transitions only when stepping into a sub-component.
 - **Progressive Reveal Cadence:** Hold each conceptual step for **3.0–6.0 seconds** (max `8.5s`). Reveal one causal stage per shot: Input → Process/Mechanism → Output/Metric → Summary.
-- **Allowed Clean Environments:** Stick to clean analytical boards/spaces (`studio-board`, `classroom`, `science-lab`, `space-station`, `office`, `bank`, `ancient-library`, `inventor-workshop`).
+- **Allowed Clean Environments (`allowExplainerBoard: true`):** Default analytical canvas is `studio-board`; only select `science-lab` or `inventor-workshop` when the script explicitly discusses laboratory experiments or mechanical invention (`studio-board`, `classroom`, `office`, `bank`, `ancient-library`, `science-lab`, `space-station`, `inventor-workshop`). Only attach `explainer` blocks with intentional non-empty data items.
 
 ## 3. Props & Visual Contract
 - Pair each explanation step with clean conceptual icons (`gear`, `arrow-right`, `chart-up`, `chart-down`, `atom`, `lightbulb`, `battery`, `calculator`, `document`, `clock`).

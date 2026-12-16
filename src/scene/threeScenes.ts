@@ -5236,62 +5236,9 @@ export function buildThreeScene(opts: BuildThreeSceneOptions): BuiltThreeScene {
     }
 
     // -----------------------------------------------------------------------
-    // 16. SÂN KHẤU BẢNG GIẢI THÍCH 3D (STUDIO-BOARD)
+    // 16. SÂN KHẤU BẢNG GIẢI THÍCH 3D (STUDIO-BOARD — CHỈ KHI CHỌN TƯỜNG MINH)
     // -----------------------------------------------------------------------
-    case 'studio-board':
-    default: {
-      const fallbackNature = backgroundId !== 'studio-board' ? detectNatureTheme(backgroundId) : null;
-      if (fallbackNature && fallbackNature.kind === 'ocean') {
-        isIndoor = false;
-        backgroundHex = isNight ? 0x061024 : isSunset ? 0xd96e32 : 0x38bdf8;
-        fogHex = isNight ? 0x0c1a36 : isSunset ? 0xef9c66 : 0xbbe6ff;
-        fogNear = 26;
-        fogFar = 82;
-        buildOceanBeach3D(t, bgGroup, animables, timeOfDay, seed, maxAnisotropy, enableShadows);
-        break;
-      }
-      if (fallbackNature && (fallbackNature.kind === 'forest' || fallbackNature.kind === 'meadow-wind')) {
-        isIndoor = false;
-        backgroundHex = isNight ? 0x061024 : isSunset ? 0xd96e32 : 0x4ba0f2;
-        fogHex = isNight ? 0x0c1a36 : isSunset ? 0xef9c66 : 0xaad6fc;
-        fogNear = 24;
-        fogFar = 78;
-        addSkyDome(t, bgGroup, timeOfDay, seed, maxAnisotropy);
-        addSkyCelestials(t, bgGroup, timeOfDay);
-        addStandardLightRig(bgGroup, {
-          skyHex: isNight ? 0x1e3a8a : isSunset ? 0xfdba74 : 0xcce9ff,
-          groundHex: 0x3f6212,
-          hemiIntensity: isNight ? 0.38 : 0.68,
-          keyHex: isSunset ? 0xffa654 : 0xfff5d6,
-          keyIntensity: isNight ? 0.55 : 1.75,
-          keyPos: [-7, 12, 7],
-          enableShadows,
-        });
-        const meadowGround = t.makeBox(
-          140,
-          0.2,
-          140,
-          t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x1a2e1a : 0x4d7c0f, roughness: 0.92 })),
-          false,
-          true,
-        );
-        meadowGround.position.set(0, -0.1, -22);
-        bgGroup.add(meadowGround);
-        buildRollingHills3D(t, bgGroup, timeOfDay);
-        for (const [tx, tz, th, wp] of [
-          [-3.1, -5.8, 4.2, 0.3],
-          [3.3, -6.8, 4.5, 1.8],
-          [-4.8, -11.5, 5.0, 3.1],
-          [4.9, -12.8, 4.7, 4.4],
-        ] as const) {
-          const tr = buildTree3D(t, th, 0x16a34a, isNight, false, false, animables, wp, maxAnisotropy);
-          tr.position.set(tx, 0, tz);
-          bgGroup.add(tr);
-        }
-        addWindRibbons3D(t, bgGroup, animables, timeOfDay, seed + 41, 5);
-        break;
-      }
-
+    case 'studio-board': {
       isIndoor = true;
       backgroundHex = isNight ? 0x050914 : isSunset ? 0x1a1230 : 0x0a1326;
       fogHex = backgroundHex;
@@ -5351,6 +5298,137 @@ export function buildThreeScene(opts: BuildThreeSceneOptions): BuiltThreeScene {
           innerRing.rotation.x = Math.cos(timeSec * 0.35) * 0.25;
         },
       });
+      break;
+    }
+
+    // -----------------------------------------------------------------------
+    // 17. FALLBACK TRUNG TÍNH (KHÔNG BAO GIỜ RƠI VỀ PHÒNG THÍ NGHIỆM / TECH STAGE)
+    // -----------------------------------------------------------------------
+    default: {
+      const fallbackNature = detectNatureTheme(backgroundId);
+      if (fallbackNature && fallbackNature.kind === 'ocean') {
+        isIndoor = false;
+        backgroundHex = isNight ? 0x061024 : isSunset ? 0xd96e32 : 0x38bdf8;
+        fogHex = isNight ? 0x0c1a36 : isSunset ? 0xef9c66 : 0xbbe6ff;
+        fogNear = 26;
+        fogFar = 82;
+        buildOceanBeach3D(t, bgGroup, animables, timeOfDay, seed, maxAnisotropy, enableShadows);
+        break;
+      }
+      if (fallbackNature && (fallbackNature.kind === 'forest' || fallbackNature.kind === 'meadow-wind')) {
+        isIndoor = false;
+        backgroundHex = isNight ? 0x061024 : isSunset ? 0xd96e32 : 0x4ba0f2;
+        fogHex = isNight ? 0x0c1a36 : isSunset ? 0xef9c66 : 0xaad6fc;
+        fogNear = 24;
+        fogFar = 78;
+        addSkyDome(t, bgGroup, timeOfDay, seed, maxAnisotropy);
+        addSkyCelestials(t, bgGroup, timeOfDay);
+        addStandardLightRig(bgGroup, {
+          skyHex: isNight ? 0x1e3a8a : isSunset ? 0xfdba74 : 0xcce9ff,
+          groundHex: 0x3f6212,
+          hemiIntensity: isNight ? 0.38 : 0.68,
+          keyHex: isSunset ? 0xffa654 : 0xfff5d6,
+          keyIntensity: isNight ? 0.55 : 1.75,
+          keyPos: [-7, 12, 7],
+          enableShadows,
+        });
+        const meadowGround = t.makeBox(
+          140,
+          0.2,
+          140,
+          t.trackMat(new THREE.MeshStandardMaterial({ color: isNight ? 0x1a2e1a : 0x4d7c0f, roughness: 0.92 })),
+          false,
+          true,
+        );
+        meadowGround.position.set(0, -0.1, -22);
+        bgGroup.add(meadowGround);
+        buildRollingHills3D(t, bgGroup, timeOfDay);
+        for (const [tx, tz, th, wp] of [
+          [-3.1, -5.8, 4.2, 0.3],
+          [3.3, -6.8, 4.5, 1.8],
+          [-4.8, -11.5, 5.0, 3.1],
+          [4.9, -12.8, 4.7, 4.4],
+        ] as const) {
+          const tr = buildTree3D(t, th, 0x16a34a, isNight, false, false, animables, wp, maxAnisotropy);
+          tr.position.set(tx, 0, tz);
+          bgGroup.add(tr);
+        }
+        addWindRibbons3D(t, bgGroup, animables, timeOfDay, seed + 41, 5);
+        break;
+      }
+
+      // Phòng nội thất ấm áp trung tính (neutral living-room shell, không lưới kỹ thuật hay dụng cụ phòng thí nghiệm)
+      isIndoor = true;
+      backgroundHex = isNight ? 0x111a2c : isSunset ? 0x5c3a28 : 0xeae2d5;
+      fogHex = backgroundHex;
+      fogNear = 16;
+      fogFar = 36;
+
+      addStandardLightRig(bgGroup, {
+        skyHex: isNight ? 0x334155 : isSunset ? 0xfdba74 : 0xe0f2fe,
+        groundHex: 0x4a2f1a,
+        hemiIntensity: isNight ? 0.44 : 0.72,
+        keyHex: isNight ? 0xffc875 : isSunset ? 0xff9b54 : 0xfff5e4,
+        keyIntensity: isNight ? 0.95 : 1.55,
+        keyPos: [2.8, 5.2, 4.4],
+        enableShadows,
+        fillHex: isNight ? 0x60a5fa : 0xe2e8f0,
+        fillIntensity: 0.42,
+      });
+
+      const neutralFloorTex = getWoodPlankTexture(
+        isNight ? '#5C402B' : '#B8895C',
+        '#78502C',
+        '#3E2614',
+        4,
+        4,
+        seed,
+        maxAnisotropy,
+      );
+      const neutralFloor = t.makeBox(
+        14,
+        0.1,
+        14,
+        t.trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, map: neutralFloorTex ?? null, roughness: 0.56 })),
+        false,
+        true,
+      );
+      neutralFloor.name = 'neutral_fallback_floor';
+      neutralFloor.position.set(0, -0.05, -1);
+      bgGroup.add(neutralFloor);
+
+      const neutralWallMat = t.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: isNight ? 0x263147 : isSunset ? 0xd9b38c : 0xede6da,
+          roughness: 0.86,
+        }),
+      );
+      const neutralTrimMat = t.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: isNight ? 0x3b2a1e : 0x7a5436,
+          roughness: 0.65,
+        }),
+      );
+
+      const backWall = t.makeBox(14, 6.8, 0.2, neutralWallMat, false, true);
+      backWall.name = 'neutral_fallback_wall_back';
+      backWall.position.set(0, 3.4, -5.2);
+      bgGroup.add(backWall);
+
+      const leftWall = t.makeBox(0.2, 6.8, 13, neutralWallMat, false, true);
+      leftWall.name = 'neutral_fallback_wall_left';
+      leftWall.position.set(-4.2, 3.4, 0.5);
+      bgGroup.add(leftWall);
+
+      const rightWall = t.makeBox(0.2, 6.8, 13, neutralWallMat, false, true);
+      rightWall.name = 'neutral_fallback_wall_right';
+      rightWall.position.set(4.2, 3.4, 0.5);
+      bgGroup.add(rightWall);
+
+      const baseboard = t.makeBox(14, 0.22, 0.26, neutralTrimMat, false, true);
+      baseboard.name = 'neutral_fallback_baseboard';
+      baseboard.position.set(0, 0.11, -5.08);
+      bgGroup.add(baseboard);
       break;
     }
   }

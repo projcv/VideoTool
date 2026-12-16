@@ -1271,11 +1271,14 @@ export function drawStickStickerFace(
   isBlinking: boolean,
   facialHair: FacialHair,
   hairColor: number,
+  gazeOffset?: { x: number; y: number },
 ): void {
   g.clear();
   const eyeY = -80;
   const eyeX = 21;
   const mouthY = -46;
+  const gx = Math.max(-5, Math.min(5, gazeOffset?.x ?? 0));
+  const gy = Math.max(-4, Math.min(4, gazeOffset?.y ?? 0));
 
   // 1. Mắt & Chân mày siêu biểu cảm kiểu Shorts
   if (isBlinking && emotion !== 'surprised') {
@@ -1285,8 +1288,8 @@ export function drawStickStickerFace(
     // Mắt tròn trắng trợn to + con ngươi chấm nhỏ (giống cảnh giật điện/sốc trong video!)
     g.circle(-eyeX, eyeY - 2, 16).fill({ color: 0xffffff }).stroke({ width: 4.5, color: INK_DARK });
     g.circle(eyeX, eyeY - 2, 16).fill({ color: 0xffffff }).stroke({ width: 4.5, color: INK_DARK });
-    g.circle(-eyeX + 2, eyeY - 2, 4.5).fill({ color: INK_DARK });
-    g.circle(eyeX - 2, eyeY - 2, 4.5).fill({ color: INK_DARK });
+    g.circle(-eyeX + 2 + gx, eyeY - 2 + gy, 4.5).fill({ color: INK_DARK });
+    g.circle(eyeX - 2 + gx, eyeY - 2 + gy, 4.5).fill({ color: INK_DARK });
     // Mày nhướng cao
     g.moveTo(-eyeX - 14, eyeY - 25).quadraticCurveTo(-eyeX, eyeY - 33, -eyeX + 12, eyeY - 24).stroke({ width: 4.5, color: INK_DARK, cap: 'round' });
     g.moveTo(eyeX - 12, eyeY - 24).quadraticCurveTo(eyeX, eyeY - 33, eyeX + 14, eyeY - 25).stroke({ width: 4.5, color: INK_DARK, cap: 'round' });
@@ -1303,8 +1306,8 @@ export function drawStickStickerFace(
     g.moveTo(eyeX - 10, eyeY - 18).quadraticCurveTo(eyeX, eyeY - 24, eyeX + 12, eyeY - 18).stroke({ width: 4, color: INK_DARK, cap: 'round' });
   } else {
     // Mắt chấm đen đặc trưng Stick-Bean (neutral / thinking / worried / sad)
-    g.circle(-eyeX, eyeY, 6.5).fill({ color: INK_DARK });
-    g.circle(eyeX, eyeY, 6.5).fill({ color: INK_DARK });
+    g.circle(-eyeX + gx, eyeY + gy, 6.5).fill({ color: INK_DARK });
+    g.circle(eyeX + gx, eyeY + gy, 6.5).fill({ color: INK_DARK });
     if (emotion === 'sad' || emotion === 'worried') {
       g.moveTo(-eyeX - 12, eyeY - 14).lineTo(-eyeX + 10, eyeY - 24).stroke({ width: 4.5, color: INK_DARK, cap: 'round' });
       g.moveTo(eyeX + 12, eyeY - 14).lineTo(eyeX - 10, eyeY - 24).stroke({ width: 4.5, color: INK_DARK, cap: 'round' });
@@ -1364,11 +1367,14 @@ export function drawChibiFace(
   emotion: Emotion,
   mouthShape: MouthShape,
   isBlinking: boolean,
+  gazeOffset?: { x: number; y: number },
 ): void {
   g.clear();
   const eyeY = -76;
   const eyeX = 28;
   const mouthY = -40;
+  const gx = Math.max(-4.5, Math.min(4.5, gazeOffset?.x ?? 0));
+  const gy = Math.max(-3.5, Math.min(3.5, gazeOffset?.y ?? 0));
 
   if (isBlinking) {
     g.moveTo(-eyeX - 13, eyeY).quadraticCurveTo(-eyeX, eyeY + 8, -eyeX + 13, eyeY).stroke({ width: 4.5, color: CHIBI_INK, cap: 'round' });
@@ -1380,9 +1386,9 @@ export function drawChibiFace(
     // Mắt Chibi to tròn có 2 chấm sáng lung linh
     const rY = emotion === 'surprised' ? 18 : 16;
     for (const sx of [-eyeX, eyeX]) {
-      g.ellipse(sx, eyeY, 13, rY).fill({ color: CHIBI_INK });
-      g.circle(sx - 4, eyeY - 5, 5).fill({ color: 0xffffff });
-      g.circle(sx + 4, eyeY + 5, 2.5).fill({ color: 0xffffff, alpha: 0.85 });
+      g.ellipse(sx + gx * 0.6, eyeY + gy * 0.6, 13, rY).fill({ color: CHIBI_INK });
+      g.circle(sx - 4 + gx, eyeY - 5 + gy, 5).fill({ color: 0xffffff });
+      g.circle(sx + 4 + gx, eyeY + 5 + gy, 2.5).fill({ color: 0xffffff, alpha: 0.85 });
     }
     if (emotion === 'angry') {
       g.moveTo(-eyeX - 14, eyeY - 22).lineTo(-eyeX + 12, eyeY - 12).stroke({ width: 4.5, color: CHIBI_INK, cap: 'round' });
@@ -1430,12 +1436,15 @@ export function drawFlatMinimalFace(
   isBlinking: boolean,
   facialHair: FacialHair,
   hairColor: number,
+  gazeOffset?: { x: number; y: number },
 ): void {
   g.clear();
   const eyeY = -84;
   const eyeX = 22;
   const mouthY = -48;
   const ink = 0x1e293b;
+  const gx = Math.max(-4.5, Math.min(4.5, gazeOffset?.x ?? 0));
+  const gy = Math.max(-3.5, Math.min(3.5, gazeOffset?.y ?? 0));
 
   if (isBlinking) {
     g.moveTo(-eyeX - 8, eyeY).lineTo(-eyeX + 8, eyeY).stroke({ width: 3.5, color: ink, cap: 'round' });
@@ -1445,8 +1454,8 @@ export function drawFlatMinimalFace(
     g.moveTo(eyeX - 9, eyeY + 2).quadraticCurveTo(eyeX, eyeY - 9, eyeX + 9, eyeY + 2).stroke({ width: 4, color: ink, cap: 'round' });
   } else {
     const r = emotion === 'surprised' ? 8 : 5.5;
-    g.circle(-eyeX, eyeY, r).fill({ color: ink });
-    g.circle(eyeX, eyeY, r).fill({ color: ink });
+    g.circle(-eyeX + gx, eyeY + gy, r).fill({ color: ink });
+    g.circle(eyeX + gx, eyeY + gy, r).fill({ color: ink });
   }
 
   // Chân mày phẳng gọn

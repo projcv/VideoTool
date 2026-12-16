@@ -269,6 +269,7 @@ export function PropsManager({
         }
         app.canvas.style.width = '100%';
         app.canvas.style.height = '100%';
+        app.canvas.style.objectFit = 'contain';
         app.canvas.style.display = 'block';
         host.appendChild(app.canvas);
         appRef.current = app;
@@ -332,9 +333,17 @@ export function PropsManager({
       const holder = new Container();
       holder.addChild(propNode);
 
+      const propBounds = propNode.getLocalBounds();
+      const outlinePad = previewSticker ? 24 : 10;
+      const propW = Number.isFinite(propBounds.width) ? Math.max(60, propBounds.width + outlinePad * 2) : 140;
+      const propH = Number.isFinite(propBounds.height) ? Math.max(60, propBounds.height + outlinePad * 2) : 140;
+      const propCenterX = Number.isFinite(propBounds.minX) ? (propBounds.minX + propBounds.maxX) * 0.5 : 0;
+      const propCenterY = Number.isFinite(propBounds.minY) ? (propBounds.minY + propBounds.maxY) * 0.5 : 0;
+      propNode.position.set(-propCenterX, -propCenterY);
+
       let cx = PREVIEW_W / 2;
-      let cy = PREVIEW_H / 2 - 6;
-      let scale = 1.3;
+      let cy = PREVIEW_H / 2;
+      let scale = Math.min(1.3, (PREVIEW_W - 110) / propW, (PREVIEW_H - 96) / propH);
       let rot = 0;
 
       switch (previewMotion) {
@@ -735,7 +744,7 @@ export function PropsManager({
             <div className="flex-1 min-h-0 bg-canvas flex items-center justify-center p-4 overflow-hidden">
               <div
                 ref={canvasHostRef}
-                className="w-full max-w-[460px] aspect-[460/400] max-h-full rounded-[var(--radius-lg)] border border-border overflow-hidden shadow-[var(--shadow-md)] bg-[#0B101D]"
+                className="h-full max-h-[400px] max-w-full aspect-[460/400] rounded-[var(--radius-lg)] border border-border overflow-hidden shadow-[var(--shadow-md)] bg-[#0B101D]"
               />
             </div>
 

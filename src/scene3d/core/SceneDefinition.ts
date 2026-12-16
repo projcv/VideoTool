@@ -21,6 +21,8 @@ export type SceneMode = z.infer<typeof SceneModeSchema>;
 export const AnchorKindSchema = z.enum([
   'stand',
   'sit',
+  'behind_surface',
+  'prop_surface',
   'lie',
   'lean',
   'use',
@@ -53,8 +55,12 @@ export const SceneAnchorSchema = z.object({
   position: Vec3Schema,
   /** Facing yaw in radians (0 = facing +Z toward camera) */
   facingRad: z.number().default(0),
-  /** Optional seat/surface height in meters for sit/place_on anchors */
+  /** Optional explicit unit facing vector [dx, dy, dz] for semantic sit/behind_surface anchors */
+  facingDir: Vec3Schema.optional(),
+  /** Optional seat/surface height in meters for sit/behind_surface/prop_surface anchors */
   surfaceHeightM: z.number().min(0).optional(),
+  /** Explicit alias for seat cushion height in meters on sit anchors */
+  seatHeight: z.number().min(0).optional(),
   tags: z.array(z.string()).default([]),
 });
 export type SceneAnchor = z.infer<typeof SceneAnchorSchema>;

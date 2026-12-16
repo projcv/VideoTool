@@ -5,6 +5,7 @@ export const PAINTED_2D_PARALLAX_ENGINE: PackEnginePreset = {
   lookId: 'painted-depth',
   lightingPreset: 'dusk',
   dynamicPropLight: false,
+  allowExplainerBoard: false,
   cameraDefaults: {
     cameraPackId: 'camera-documentary-drift',
     defaultMove: 'drift',

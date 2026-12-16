@@ -86,6 +86,7 @@ export interface AutoDirectPackTuning {
   defaultMove?: CameraMove;
   preferStaticExplainer?: boolean;
   snappyCloseUps?: boolean;
+  allowExplainerBoard?: boolean;
 }
 
 export function resolveAutoDirectForScript(
@@ -101,6 +102,7 @@ export function resolveAutoDirectForScript(
   const defaultAngle: CameraAngle = packTuning?.defaultAngle ?? 'eye-level';
   const preferStaticExplainer = packTuning?.preferStaticExplainer ?? false;
   const snappyCloseUps = packTuning?.snappyCloseUps ?? false;
+  const allowExplainerBoard = packTuning?.allowExplainerBoard ?? true;
 
   let prevBgId: string | null = null;
   let lastShotSize: ShotSize | null = null;
@@ -126,7 +128,8 @@ export function resolveAutoDirectForScript(
       continue;
     }
 
-    const isExplainerOrEmpty = Boolean(shot.explainer) || shot.characters.length === 0;
+    const hasActiveExplainer = allowExplainerBoard && Boolean(shot.explainer);
+    const isExplainerOrEmpty = hasActiveExplainer || shot.characters.length === 0;
     const isNewLocation = i === 0 || shot.backgroundId !== prevBgId;
     const peakEmotion = hasEmotionalPeak(shot);
     const dominantEmotion = getDominantEmotion(shot);

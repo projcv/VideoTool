@@ -63,6 +63,49 @@ function pickRepresentation(
   };
 }
 
+export const LAB_SCENE_IDS: ReadonlySet<string> = new Set([
+  'science-lab',
+  'inventor-workshop',
+]);
+
+export const NEUTRAL_FALLBACK_SCENES: readonly string[] = [
+  'living-room',
+  'cafe',
+  'office',
+  'street',
+  'park',
+  'minimal-studio',
+];
+
+/**
+ * Picks a neutral, topic-agnostic fallback scene for a pack whenever a shot omits
+ * or requests an unknown scene ID. Never falls back to laboratory scenes
+ * (`science-lab`, `inventor-workshop`) and never falls back to `studio-board`
+ * for storytelling packs that disallow explainer boards.
+ */
+export function pickNeutralFallbackScene(
+  catalog: PackAssetCatalog,
+  pack: ProductionPack,
+): string {
+  const availableIds = new Set(catalog.scenes.map((s) => s.id));
+  if (pack.engine.stageMode === 'remotion-diagram') {
+    if (availableIds.has('studio-board')) return 'studio-board';
+    const firstNonLab = catalog.scenes.find((s) => !LAB_SCENE_IDS.has(s.id));
+    return firstNonLab?.id ?? 'studio-board';
+  }
+
+  for (const candidate of NEUTRAL_FALLBACK_SCENES) {
+    if (availableIds.has(candidate)) {
+      return candidate;
+    }
+  }
+
+  const firstSafeScene = catalog.scenes.find(
+    (s) => !LAB_SCENE_IDS.has(s.id) && (pack.engine.allowExplainerBoard || s.id !== 'studio-board'),
+  );
+  return firstSafeScene?.id ?? 'living-room';
+}
+
 export function resolveAssetForPack(
   assetType: ResolvableAssetType,
   assetId: string,
@@ -105,9 +148,9 @@ export function resolveAssetForPack(
       };
     }
 
-    const fallbackScene = catalog.scenes[0]?.id ?? 'living-room';
+    const fallbackScene = pickNeutralFallbackScene(catalog, pack);
     diagnostics.push(
-      `Scene "${assetId}" is not available in pack "${pack.id}"; falling back to "${fallbackScene}".`,
+      `Scene "${assetId}" is not available in pack "${pack.id}"; falling back to neutral scene "${fallbackScene}".`,
     );
     return {
       assetType,

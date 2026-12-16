@@ -1,9 +1,30 @@
-import { Application, Container, Texture } from 'pixi.js';
+import { Application, Container, Rectangle, Texture } from 'pixi.js';
+import { buildCharacterView, updateCharacterView } from '../character/rig';
+import { evaluateInteractionsAtTime } from '../interaction/InteractionSystem';
 import { computeDynamicPropLightIntensity } from '../interaction/PropStateMachine';
 import { getPackById, resolveAssetForPack } from '../packs';
-import { composeSceneOnStage, STAGE_H, STAGE_W, type ComposeResult, type ComposeSceneOptions } from '../scene/composer';
+import {
+  composeSceneOnStage,
+  resolveCharacterInteractionState,
+  STAGE_H,
+  STAGE_W,
+  type ComposeResult,
+  type ComposeSceneOptions,
+} from '../scene/composer';
 import { getSceneReference } from '../scene/refs';
-import { ThreeStageRenderer, type ThreePropGlowLight } from '../scene/threeStageRenderer';
+import {
+  computeGroundedCameraFraming,
+  ThreeStageRenderer,
+  type ProjectedActorScreenRect,
+  type ThreePropGlowLight,
+  type ThreeStickerBillboardSpec,
+} from '../scene/threeStageRenderer';
+import { CHARACTER_HEIGHT_SPECS } from '../scene/worldScale';
+import {
+  getScenePlacementContract,
+  resolveSafeCharacterPlacement,
+} from '../scene3d/core/PlacementContract';
+import { defaultSceneRegistry } from '../scene3d/core/SceneRegistry';
 import type { CameraAngle, Character, SceneQuality, Script, ShotSize, Timeline } from '../shared/schemas';
 import { frameToMs, resolveStateAt } from '../shared/timeline';
 import { StyleResourceCache } from '../styles/cache';
@@ -13,6 +34,10 @@ const SLOT_X_NORM: Record<'left' | 'center' | 'right', number> = {
   center: 0.5,
   right: 780 / STAGE_W,
 };
+
+const BILLBOARD_EXTRACT_W = 520;
+const BILLBOARD_EXTRACT_H = 576;
+const BILLBOARD_FEET_Y = 560;
 
 export interface RendererDimensions {
   width: number;
@@ -167,6 +192,8 @@ export class DeterministicFrameRenderer {
 
     let threeBackdropTexture = options.threeBackdropTexture ?? null;
     let threeForegroundTexture = options.threeForegroundTexture ?? null;
+    let projectedActors: Record<string, ProjectedActorScreenRect> | undefined = options.projectedActors;
+    let actorsRenderedInThree3D = Boolean(options.actorsRenderedInThree3D);
 
     const activePack = options.activePack ?? (script.packId ? getPackById(script.packId) : undefined);
     const effectiveSceneQuality: SceneQuality =
@@ -189,6 +216,8 @@ export class DeterministicFrameRenderer {
           ? resolveAssetForPack('scene', state.shot.backgroundId, activePack.id).resolvedId
           : state.shot.backgroundId;
       const sceneRef = getSceneReference(resolvedSceneId, state.customBackground);
+      const sceneDef = defaultSceneRegistry.get(resolvedSceneId);
+      const placementContract = getScenePlacementContract(resolvedSceneId);
       const autoDecision = options.autoDirectByShotId?.get(state.shot.id);
       const cameraAngle: CameraAngle =
         state.shot.cameraAngle ??
@@ -219,12 +248,193 @@ export class DeterministicFrameRenderer {
           : SLOT_X_NORM[speakingChar.placement.slot]
         : 0.5;
 
+      // 1. Resolve floor-locked world placement for every character via unified PlacementContract
+      const approxCharX = state.characters.map(
+        (cs) => cs.placement.x ?? Math.round(SLOT_X_NORM[cs.placement.slot] * stageW),
+      );
+      const resolvedActors = state.characters.map((chState, idx) => {
+        const pl = chState.placement;
+        const reqX = pl.x ?? Math.round(SLOT_X_NORM[pl.slot] * stageW);
+        const reqY = pl.y ?? Math.round(stageH * 0.76);
+        const partnerX = state.characters.length === 2 ? approxCharX[idx === 0 ? 1 : 0] : undefined;
+        const safe = resolveSafeCharacterPlacement({
+          sceneId: resolvedSceneId,
+          stageWidth: stageW,
+          stageHeight: stageH,
+          requestedX: reqX,
+          requestedY: reqY,
+          anchorId: pl.anchorId,
+          pose: chState.pose,
+          facing: pl.facing,
+          isSpeaking: chState.isSpeaking,
+          isListening: chState.isListening,
+          partnerX,
+          captionsEnabled: options.captionsEnabled,
+          explicitScriptedPose: pl.initialPose === 'wave',
+          requestedScale: pl.scale,
+        });
+        const ageSpec = CHARACTER_HEIGHT_SPECS[chState.character.ageGroup] ?? CHARACTER_HEIGHT_SPECS.adult;
+        const charHeightM = Math.max(
+          0.95,
+          Math.min(2.15, ageSpec.realHeightM * chState.character.proportions.heightScale * (pl.scale ?? 1)),
+        );
+        return { chState, safe, charHeightM };
+      });
+
+      // 2. Evaluate InteractionSystem (IK, Gaze, PropStateMachine) at shot local time
+      const shotTimeSec = state.shotLocalTimeMs / 1000;
+      const interactionSnapshot =
+        sceneDef && ((state.shot.actions?.length ?? 0) > 0 || state.characters.length >= 2)
+          ? evaluateInteractionsAtTime(
+              {
+                scene: sceneDef,
+                actors: resolvedActors.map(({ chState, safe, charHeightM }) => ({
+                  actorId: chState.character.id,
+                  anchorId: safe.resolvedAnchorId ?? chState.placement.anchorId,
+                  position: safe.worldPosition,
+                  facingRad: safe.facing === 'left' ? -Math.PI * 0.5 : Math.PI * 0.5,
+                  heightM: charHeightM,
+                })),
+                props: state.shot.props.map((p) => {
+                  const normX = Math.max(0, Math.min(1, p.x / Math.max(1, stageW)));
+                  const spanX = Math.max(2, placementContract.floor.bounds.maxX - placementContract.floor.bounds.minX);
+                  const wx = placementContract.floor.bounds.minX + normX * spanX;
+                  const surfaceAnchor = placementContract.anchors.find((a) => a.kind === 'prop_surface');
+                  return {
+                    id: p.propId,
+                    position: [
+                      wx,
+                      surfaceAnchor?.surfaceHeightM ?? 0.72,
+                      surfaceAnchor?.position[2] ?? -0.5,
+                    ] as [number, number, number],
+                    initialState:
+                      p.state === 'on' || p.state === 'off' || p.state === 'open' || p.state === 'closed'
+                        ? p.state
+                        : 'idle',
+                  };
+                }),
+                actions: state.shot.actions ?? [],
+                dialogue: state.shot.lines.map((ln, idx) => ({
+                  speaker: ln.speaker,
+                  startSec: idx * 1.6,
+                  endSec: (idx + 1) * 1.6,
+                  emotion: ln.emotion,
+                })),
+              },
+              shotTimeSec,
+            )
+          : null;
+
+      // 3. Extract transparent 2D sticker character rigs into depth-tested 3D billboard specs
+      const stickerBillboards: ThreeStickerBillboardSpec[] = [];
+      const extractApi = (this.app.renderer as unknown as {
+        extract?: { canvas?: (opts: unknown) => HTMLCanvasElement };
+      })?.extract;
+      if (extractApi && typeof extractApi.canvas === 'function' && !this.isGlContextLost()) {
+        for (const { chState, safe, charHeightM } of resolvedActors) {
+          const pl = chState.placement;
+          const actorInt = interactionSnapshot?.actors[chState.character.id];
+          const isSeated = safe.anchorType === 'sit' || actorInt?.isSitting === true || safe.resolvedPose === 'sit';
+          const interactionRes = resolveCharacterInteractionState({
+            placement: pl,
+            basePose: safe.resolvedPose,
+            baseEmotion: chState.emotion,
+            shotLocalTimeMs: state.shotLocalTimeMs,
+            shotDurationMs: state.timelineShot.durationMs,
+            charX: safe.stageX,
+            charY: safe.stageY,
+            facing: safe.facing,
+          });
+          try {
+            const rig = buildCharacterView(
+              chState.character,
+              activePack ? { stickerOutlinePx: activePack.character.stickerOutlinePx } : undefined,
+            );
+            updateCharacterView(rig, {
+              pose: isSeated ? 'sit' : interactionRes.pose,
+              prevPose: interactionRes.prevPose ?? chState.prevPose,
+              poseBlend: interactionRes.poseBlend ?? chState.poseBlend,
+              emotion: interactionRes.emotion,
+              mouthShape: chState.mouthShape,
+              timeMs: state.timeMs,
+              isSpeaking: chState.isSpeaking,
+              isListening: chState.isListening,
+              listenerLookBias: chState.listenerLookBias,
+              facing: safe.facing,
+              snappyTransitions: activePack?.character.snappyTransitions,
+              gazeYawRad: actorInt?.gazeYawRad,
+              gazePitchRad: actorInt?.gazePitchRad,
+              ikRightArm:
+                actorInt?.ikArm && actorInt.ikArm.hand === 'right'
+                  ? {
+                      shoulderRot: actorInt.ikArm.shoulderRot,
+                      forearmRot: actorInt.ikArm.forearmRot,
+                      blend: 0.9,
+                    }
+                  : undefined,
+              ikLeftArm:
+                actorInt?.ikArm && actorInt.ikArm.hand === 'left'
+                  ? {
+                      shoulderRot: actorInt.ikArm.shoulderRot,
+                      forearmRot: actorInt.ikArm.forearmRot,
+                      blend: 0.9,
+                    }
+                  : undefined,
+              isSeated,
+            });
+            const holder = new Container();
+            rig.root.position.set(BILLBOARD_EXTRACT_W * 0.5, BILLBOARD_FEET_Y);
+            holder.addChild(rig.root);
+            const canvas = extractApi.canvas({
+              target: holder,
+              frame: new Rectangle(0, 0, BILLBOARD_EXTRACT_W, BILLBOARD_EXTRACT_H),
+              clearColor: 'rgba(0,0,0,0)',
+            });
+            holder.destroy({ children: true });
+            const effectiveBillboardH = isSeated ? charHeightM * 0.84 : charHeightM;
+            stickerBillboards.push({
+              id: chState.character.id,
+              worldPosition: [safe.worldPosition[0], 0, safe.worldPosition[2]],
+              widthM: Number((effectiveBillboardH * (BILLBOARD_EXTRACT_W / BILLBOARD_EXTRACT_H)).toFixed(3)),
+              heightM: Number(effectiveBillboardH.toFixed(3)),
+              feetOffsetY: 0,
+              canvas,
+            });
+          } catch {
+            // Fall back cleanly to 2D composite if offscreen extraction fails on software WebGL
+          }
+        }
+      }
+
+      // 4. Solve grounded 3D camera framing from primary actor's floor-locked world position
+      const primaryActor =
+        resolvedActors.find((a) => a.chState.isSpeaking) ?? resolvedActors[0];
+      const groundedFraming =
+        primaryActor && stickerBillboards.length > 0 && !state.customBackground
+          ? computeGroundedCameraFraming({
+              anchorWorldPos: primaryActor.safe.worldPosition,
+              characterHeightM:
+                primaryActor.safe.anchorType === 'sit'
+                  ? primaryActor.charHeightM * 0.84
+                  : primaryActor.charHeightM,
+              stageWidth: stageW,
+              stageHeight: stageH,
+              screenHeightRatio: activePack?.character.screenHeightRatio,
+              safeZoneBottomPct: activePack?.captions.safeZoneBottomPct,
+              cameraPreset: state.shot.cameraPreset,
+              shotSize,
+              cameraAngle,
+              isIndoor: sceneDef?.isIndoor ?? true,
+            })
+          : undefined;
+
       const dynamicPropLightEnabled = Boolean(activePack?.engine.dynamicPropLight);
       const timeSec = state.timeMs / 1000;
       const glowLights: ThreePropGlowLight[] = [];
       for (const prop of state.shot.props) {
+        const liveState = interactionSnapshot?.props[prop.propId]?.state ?? prop.state;
         const lightInfo = computeDynamicPropLightIntensity({
-          state: prop.state,
+          state: liveState,
           explicitGlow: prop.glow,
           dynamicPropLightEnabled,
           timeSec,
@@ -259,6 +469,10 @@ export class DeterministicFrameRenderer {
         lightingPreset: activePack?.engine.lightingPreset,
         dynamicPropLight: dynamicPropLightEnabled,
         glowLights,
+        stickerBillboards: stickerBillboards.length > 0 ? stickerBillboards : undefined,
+        groundedFraming,
+        logicalStageWidth: stageW,
+        logicalStageHeight: stageH,
       });
 
       if (stageOut) {
@@ -279,12 +493,18 @@ export class DeterministicFrameRenderer {
         } else {
           threeForegroundTexture = null;
         }
+
+        if (stickerBillboards.length > 0 && Object.keys(stageOut.projectedActors).length > 0) {
+          projectedActors = stageOut.projectedActors;
+          actorsRenderedInThree3D = true;
+        }
       }
     }
 
     const result = composeSceneOnStage(this.logicalStage, state, {
       ...options,
       activePack,
+      skipExplainer: options.skipExplainer || (activePack ? !activePack.engine.allowExplainerBoard : false),
       sceneQuality: effectiveSceneQuality,
       renderer: options.renderer ?? this.app.renderer,
       stageWidth: options.stageWidth ?? stageW,
@@ -294,6 +514,8 @@ export class DeterministicFrameRenderer {
       styleCache: options.styleCache ?? this.styleCache,
       threeBackdropTexture,
       threeForegroundTexture,
+      projectedActors,
+      actorsRenderedInThree3D,
     });
 
     if (this.isGlContextLost()) {

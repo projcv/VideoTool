@@ -85,3 +85,45 @@ export function findNearestAvailableAnchor(
 
   return candidates[0];
 }
+
+/**
+ * Canonical 4-category semantic classification for scene anchors:
+ * - `stand`: walkable floor spot (y = 0, >= 0.25m furniture clearance)
+ * - `sit`: sofa/chair/bench (requires seatHeight, strictly enforces sitting pose)
+ * - `behind_surface`: standing at y = 0 behind a desk/table/counter facing across it
+ * - `prop_surface`: tabletop/shelf/pedestal strictly reserved for props (NEVER characters)
+ */
+export type SemanticAnchorType = 'stand' | 'sit' | 'behind_surface' | 'prop_surface';
+
+export function classifySemanticAnchorType(
+  kind: AnchorKind | 'read' | 'board' | 'behind_surface' | 'prop_surface',
+): SemanticAnchorType {
+  switch (kind) {
+    case 'sit':
+    case 'lie':
+      return 'sit';
+    case 'behind_surface':
+      return 'behind_surface';
+    case 'prop_surface':
+    case 'place_on':
+    case 'hold':
+      return 'prop_surface';
+    case 'stand':
+    case 'lean':
+    case 'use':
+    case 'read':
+    case 'look_at':
+    case 'enter':
+    case 'exit':
+    case 'board':
+    default:
+      return 'stand';
+  }
+}
+
+export function isCharacterEligibleAnchorKind(
+  kind: AnchorKind | 'read' | 'board' | 'behind_surface' | 'prop_surface',
+): boolean {
+  return classifySemanticAnchorType(kind) !== 'prop_surface' && kind !== 'look_at';
+}
+

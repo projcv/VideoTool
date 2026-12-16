@@ -35,6 +35,7 @@ import {
 import { estimateLineDurationMs } from '../../shared/timeline';
 import { normalizeVietnameseForTts } from '../../shared/viNormalizer';
 import { buildPackAssetCatalog, type PackAssetCatalog } from '../assetCatalog';
+import { pickNeutralFallbackScene } from '../assetResolver';
 import { getDefaultPack, getPackById, isValidPackId, PACK_IDS } from '../registry';
 import type { PackId, ProductionPack } from '../types';
 import { proposeFuzzyQuickFix } from './fuzzyHeal';
@@ -256,6 +257,7 @@ function applyPackAutoDirect(script: Script, pack: ProductionPack, enabled: bool
     defaultMove: pack.engine.cameraDefaults.defaultMove,
     preferStaticExplainer: pack.scriptRules.preferStaticExplainer,
     snappyCloseUps: pack.scriptRules.snappyCloseUps,
+    allowExplainerBoard: pack.engine.allowExplainerBoard,
   });
 
   return {
@@ -424,11 +426,22 @@ function compileLegacyJson(
     });
 
     const durationHintMs = shot.durationHintMs ?? estimateShotDurationMsFromLines(shot.lines);
+    let effectiveExplainer = shot.explainer;
+    if (effectiveExplainer && !pack.engine.allowExplainerBoard) {
+      effectiveExplainer = undefined;
+      diagnostics.push({
+        severity: 'warning',
+        code: 'EXPLAINER_SUPPRESSED_FOR_PACK',
+        shotId: shot.id,
+        message: `Cảnh ${shot.id}: Đã bỏ bảng giải thích (explainer) vì pack "${pack.id}" không cho phép chèn explainer board.`,
+      });
+    }
     return {
       ...shot,
       backgroundId,
       props: patchedProps,
       durationHintMs,
+      explainer: effectiveExplainer,
     };
   });
 
@@ -644,8 +657,8 @@ export function compileInputScript(
   );
   const defaultSpeakerId = characters[0]?.id ?? 'host';
 
-  // State inheritance across sequential shots
-  let inheritedScene: string = sceneIds[0] ?? 'living-room';
+  // State inheritance across sequential shots (neutral non-lab default, never science-lab/inventor-workshop)
+  let inheritedScene: string = pickNeutralFallbackScene(catalog, pack);
   let inheritedLight: string = pack.engine.lightingPreset;
   let inheritedActors = new Map<string, ShotCharacterPlacement>();
   let inheritedProps = new Map<string, ShotPropPlacement>();
@@ -657,7 +670,7 @@ export function compileInputScript(
     const pShot = parsed.shots[i]!;
     const shotId = pShot.id;
 
-    // 1. Scene (inherits previous shot's scene if omitted)
+    // 1. Scene (inherits previous shot's scene if omitted; warns when SH001 omits scene)
     let resolvedScene = inheritedScene;
     if (pShot.scene) {
       const r = resolveField({
@@ -675,6 +688,14 @@ export function compileInputScript(
       } else {
         hasBlockingError = true;
       }
+    } else if (i === 0) {
+      diagnostics.push({
+        severity: 'warning',
+        code: 'UNKNOWN_SCENE_FALLBACK',
+        shotId,
+        lineNumber: pShot.lineNumber,
+        message: `Cảnh mở đầu ${shotId} chưa khai báo "scene:"; tự động dùng bối cảnh trung tính "${resolvedScene}" (không dùng phòng thí nghiệm).`,
+      });
     }
     inheritedScene = resolvedScene;
 
@@ -818,12 +839,18 @@ export function compileInputScript(
       const slot: CharacterSlot = a.anchor
         ? anchorToSlot(a.anchor, aIdx)
         : prev?.slot ?? anchorToSlot(undefined, nextActors.size);
+      const rawAnchorNorm = a.anchor?.trim().toLowerCase();
+      const semanticAnchorId =
+        rawAnchorNorm && rawAnchorNorm !== 'left' && rawAnchorNorm !== 'right' && rawAnchorNorm !== 'center'
+          ? a.anchor!.trim()
+          : prev?.anchorId;
       const facing: 'left' | 'right' =
         a.facing ?? prev?.facing ?? (slot === 'right' ? 'left' : 'right');
 
       nextActors.set(a.actorId, {
         characterId: a.actorId,
         slot,
+        ...(semanticAnchorId ? { anchorId: semanticAnchorId } : {}),
         facing,
         initialPose: pose,
         initialEmotion: emotion,

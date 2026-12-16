@@ -7,6 +7,7 @@
   - Never flip left/right positions mid-conversation in the same scene.
   - Only **one character speaks at a time** per dialogue beat; the listener shifts pose/mood reactively (`idle`, `think`, `surprised`, `happy`).
 - **Character Screen Presence:** Maintain `36%–56%` vertical screen height on `9:16` (`1080x1920`, `30fps`), grounded cleanly on walkable floor zones.
+- **Scene Authenticity & No Explainer Boards (`allowExplainerBoard: false`):** Match `scene:` to the real story location (`cafe`, `living-room`, `office`, `street`, `park`, etc.) — **never** default to `science-lab`, `inventor-workshop`, or `studio-board`. **Never** add explainer boards, whiteboards, or chart overlays in this storytelling pack.
 
 ## 2. Directing Cadence & Narrative Flow
 - **One Idea Per Shot:** Keep shots crisp at **2.5–5.5 seconds** (max `8.5s`). Follow the 4-beat arc: hook (`SH001`) → friction/question → clear proof/example → warm payoff & subscribe call-to-action.

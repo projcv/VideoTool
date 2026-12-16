@@ -4,6 +4,7 @@
 - **Stage Architecture (`three-25d` + `paper-cut`):** Warm handcrafted paper layers with subtle deckle edges (`stickerOutlinePx: 4`), soft drop shadows between depth planes, and cozy studio illumination (`lightingPreset: indoor_warm`).
 - **Tactile Depth Staging:** Treat each shot like a page in a pop-up storybook — separate background paper hills/walls, mid-ground actors (`34%–52%` screen height), and clean foreground paper props so shadow depth shines.
 - **Cozy Color Discipline:** Favor warm paper creams, terracotta, sage, and ochre moods (`indoor_warm`, `day`, `dusk`) over harsh neon contrast.
+- **Scene Authenticity & No Explainer Boards (`allowExplainerBoard: false`):** Always match `scene:` to the narrative setting — **never** default to `science-lab`, `inventor-workshop`, or `studio-board`. **Never** inject explainer boards or chart overlays; convey ideas via handcrafted paper props and storybook staging.
 
 ## 2. Storytelling Cadence & Tactile Transitions
 - **Page-Turn Pacing:** Keep shots warm and unhurried at **2.8–5.5 seconds** (max `7.5s`), revealing one clear crafted idea per page.

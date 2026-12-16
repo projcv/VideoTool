@@ -1781,9 +1781,8 @@ function populateSceneLayers(
       break;
     }
 
-    case 'studio-board':
-    default: {
-      // Sân khấu bảng giải thích chuyên nghiệp có chiều sâu gradient + lưới kỹ thuật phối cảnh
+    case 'studio-board': {
+      // Sân khấu bảng giải thích chuyên nghiệp có chiều sâu gradient + lưới kỹ thuật phối cảnh (chỉ khi chọn tường minh)
       const topHex = isNight ? '#060A14' : isSunset ? '#1E1B4B' : '#0F172A';
       const midHex = isNight ? '#0F172A' : isSunset ? '#312E81' : '#1E293B';
       const botHex = isNight ? '#0B1120' : isSunset ? '#1E1B4B' : '#111827';
@@ -1804,6 +1803,29 @@ function populateSceneLayers(
         mid.moveTo(0, gy).lineTo(W, gy).stroke({ width: 1, color: 0x38bdf8, alpha: 0.09 });
       }
       drawPerspectiveGround(nearGround, groundTopY, clampedHorizon, 0x111827, 0x060a14, 0x38bdf8, 0.18, 8);
+      break;
+    }
+
+    default: {
+      // Fallback phòng nội thất ấm áp trung tính (không lưới kỹ thuật hay bối cảnh phòng thí nghiệm)
+      const topHex = isNight ? '#1E293B' : isSunset ? '#9A5B3C' : '#F3EDE2';
+      const midHex = isNight ? '#283548' : isSunset ? '#C68B64' : '#EAE1D2';
+      const botHex = isNight ? '#1B2536' : isSunset ? '#A56A46' : '#DFD4C2';
+      drawVerticalGradient(sky, -PAD, -PAD, W + PAD * 2, H + PAD * 2, topHex, midHex, botHex, 18);
+      // Len tường ấm nhẹ phân tách tường và sàn
+      mid
+        .rect(-PAD, groundTopY - 26, W + PAD * 2, 26)
+        .fill({ color: isNight ? 0x3b2a1e : 0x8b6240, alpha: 0.85 });
+      drawPerspectiveGround(
+        nearGround,
+        groundTopY,
+        clampedHorizon,
+        isNight ? 0x3d2b1f : 0xc0956a,
+        isNight ? 0x241810 : 0x8d633c,
+        0x5a3b22,
+        0.22,
+        8,
+      );
       break;
     }
   }

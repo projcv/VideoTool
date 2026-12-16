@@ -637,6 +637,8 @@ ${formatEnumTable(ACCESSORY_LABELS)}
 ## 3. Bối cảnh dựng sẵn & Bối cảnh tùy biến (\`backgrounds[]\` / \`shot.customBackground\`)
 
 ### 3.1. ${allBuiltInBackgrounds.length} bối cảnh 3D dựng sẵn (\`backgroundId\`)
+> **Quy tắc chọn bối cảnh:** Luôn chọn \`backgroundId\` khớp đúng không gian câu chuyện (\`living-room\`, \`cafe\`, \`office\`, \`street\`, \`park\`, \`classroom\`, \`forest-camp\`...). **Không bao giờ** chọn mặc định \`science-lab\`, \`inventor-workshop\` hoặc \`studio-board\` trừ khi kịch bản thực sự diễn ra trong phòng thí nghiệm hoặc là bài giảng sơ đồ.
+
 | Mã \`backgroundId\` | Mô tả | Nhóm |
 | :--- | :--- | :--- |
 ${bgRows}
@@ -730,7 +732,8 @@ ${formatEnumTable(PROP_MOTION_LABELS)}
 | :--- | :--- |
 ${propRows}
 
-### 5.5. Khối đồ họa giải thích nguyên lý (\`shots[].explainer\`, tùy chọn)
+### 5.5. Khối đồ họa giải thích nguyên lý (\`shots[].explainer\`, chỉ bật chủ động cho gói sơ đồ)
+> **Lưu ý quan trọng:** Chỉ các gói cho phép bảng sơ đồ (\`motion-diagram\`, \`riso-editorial\`) mới hiển thị \`explainer\`. Năm gói kể chuyện (\`sticker-diorama-25d\`, \`classic-2d-cartoon\`, \`painted-2d-parallax\`, \`papercut-25d\`, \`ink-crosshatch\`) đặt \`allowExplainerBoard: false\` và tự động ẩn/gỡ bảng giải thích — không tự thêm \`explainer\` cho kịch bản kể chuyện.
 - \`type\`: ${formatEnumInline(EXPLAINER_TYPE_LABELS)}
 - \`title\`: Tiêu đề khối biểu đồ (tối đa 100 ký tự), \`unit\`: Đơn vị (vd \`"%"\`, \`"km/h"\`, \`"tr"\`).
 - \`items\`: Mảng **1–5 mục**, mỗi mục \`{ "label": "...", "value": <số>, "color": "#38BDF8" }\`.
@@ -917,13 +920,13 @@ ${existingCharacters}
 - Cảm xúc (emotion): ${formatEnumInline(EMOTION_LABELS)}
 - Máy quay (camera): ${formatEnumInline(CAMERA_LABELS)}
 - Chuyển cảnh (transition): ${formatEnumInline(TRANSITION_LABELS)}
-- Khối đồ họa giải thích (explainer.type): ${formatEnumInline(EXPLAINER_TYPE_LABELS)}
+- Khối đồ họa giải thích (explainer.type — CHỈ dùng chủ động trong gói sơ đồ/biên tập, KHÔNG tự chèn vào video kể chuyện): ${formatEnumInline(EXPLAINER_TYPE_LABELS)}
 
 [6. QUY TẮC BẮT BUỘC]
 1. Chỉ trả về DUY NHẤT 1 đối tượng JSON hợp lệ (UTF-8), không viết chữ giải thích thừa.
 2. Mảng "shots" có đúng ${shotCount} cảnh, mã cảnh tăng dần "SH001" .. "${lastShotId}".
-3. Mọi mã id (nhân vật, bối cảnh, vật thể, gói phong cách) là chữ thường không dấu kebab-case.
-4. Mỗi cảnh có 1–10 câu thoại tiếng Việt tự nhiên (<= 400 ký tự/câu). Cảnh vũ trụ / động vật / nguyên lý có thể để "characters": [].
+3. Mọi mã id (nhân vật, bối cảnh, vật thể, gói phong cách) là chữ thường không dấu kebab-case. Chọn "backgroundId" đúng bối cảnh thực của chủ đề — KHÔNG tự chọn mặc định "science-lab", "inventor-workshop" hoặc "studio-board" trừ khi kịch bản thực sự diễn ra ở đó.
+4. Mỗi cảnh có 1–10 câu thoại tiếng Việt tự nhiên (<= 400 ký tự/câu). Chỉ dùng "explainer" khi chủ đề thực sự cần biểu đồ/sơ đồ và gói hiện tại cho phép; không tự chèn bảng giải thích vào cảnh kể chuyện.
 5. YÊU CẦU TỐC ĐỘ LỜI THOẠI (${SCRIPT_WPM_MIN}–${SCRIPT_WPM_MAX} từ/phút): Tổng số từ toàn kịch bản phải nằm trong khoảng ${minWordBudget}–${maxWordBudget} từ (khuyên dùng ${sweetMinWords}–${sweetMaxWords} từ, tương đương ${SCRIPT_WPM_SWEET_MIN}–${SCRIPT_WPM_SWEET_MAX} từ/phút). Viết câu ngắn gọn ~8–18 từ, có dấu phẩy/chấm ngắt nghỉ rõ để giọng đọc chậm rãi, chuẩn xác, không bị đọc gấp.
 6. YÊU CẦU MỞ ĐẦU & KẾT THÚC:
    - Cảnh đầu tiên (SH001) BẮT BUỘC có phần mở đầu giới thiệu (chào khán giả + giới thiệu chủ đề hấp dẫn trong 2–3 giây đầu).

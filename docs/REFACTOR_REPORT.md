@@ -305,5 +305,15 @@ Phase 3 engine synchronization, flagship `sticker-diorama-25d` craft polish, ful
 ### Residual Risks / Manual Checks
 - **Real GPU WebGL2 Visual Check:** Automated suites verify headless deterministic scene assembly, shader/lighting parameters, safe-zone math, and audio curves without launching a physical browser GPU. Performing Clicks 4–5 above on target local hardware completes final pixel-level sign-off (WebGL2 bloom intensity and Vietnamese font diacritics at 1080×1920).
 
+---
+
+### Post-Release Audit & Hardening — Laboratory Fallback & Explainer Board Remediation
+- **Full Root-Cause Audit & Fix Report:** See [`docs/LAB_EXPLAINER_AUDIT.md`](./LAB_EXPLAINER_AUDIT.md) for the complete audit and verification of eliminating unintended laboratory/sci-fi tech-stage fallbacks (`science-lab`, `inventor-workshop`, `studio-board`) and enforcing pack-scoped `allowExplainerBoard` gating across all 7 packs, renderers, AI prompts, and UI editors (**23/23 test files — 200/200 Vitest tests passing**, `tsc --noEmit` & `vite build` clean).
+
+### Post-Release Audit & Hardening — Character–Scene Grounding, 3D Depth Occlusion & Logical Interaction
+- **Full Root-Cause Audit & Fix Report:** See [`docs/INTERACTION_GROUNDING_AUDIT.md`](./INTERACTION_GROUNDING_AUDIT.md) for the complete fix of grounded 3D camera framing (`y = 0`), Z-buffer depth-tested 3D sticker billboards (`depthTest`/`depthWrite` + contact shadows), semantic furniture/seat anchors, natural poses + 2-bone IK + pupil gaze + prop state coupling, and 5 new spatial linter rules (**24/24 test files — 205/205 Vitest tests passing**, `tsc --noEmit` & `vite build` clean).
+
+
+
 
 

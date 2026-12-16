@@ -34,6 +34,61 @@ export interface ThreeInWorldActorSpec {
   clip?: ProceduralClipId;
 }
 
+export interface ThreeStickerBillboardSpec {
+  id: string;
+  /** World-space feet position in meters; feet Y MUST be locked to floor (0) or raised deck surface */
+  worldPosition: [number, number, number];
+  /** Physical card width in meters (matched to extracted character canvas aspect ratio) */
+  widthM: number;
+  /** Physical character height in meters (e.g. 1.70m adult standing, ~1.30m seated) */
+  heightM: number;
+  /** Optional vertical lift above worldPosition[1] (defaults to 0 so feet sit strictly at y = 0) */
+  feetOffsetY?: number;
+  /** Contact shadow half-width in meters */
+  shadowRadiusX?: number;
+  /** Contact shadow half-depth in meters */
+  shadowRadiusZ?: number;
+  /** Contact shadow opacity (0..1) */
+  shadowAlpha?: number;
+  /** Transparent character canvas extracted from PixiJS rig (with sticker outline & held prop) */
+  canvas?: HTMLCanvasElement | null;
+}
+
+export interface GroundedCameraFramingInput {
+  anchorWorldPos: [number, number, number];
+  characterHeightM: number;
+  stageWidth: number;
+  stageHeight: number;
+  screenHeightRatio?: readonly [number, number];
+  safeZoneBottomPct?: number;
+  cameraPreset?: CameraPreset;
+  shotSize?: ShotSize;
+  cameraAngle?: CameraAngle;
+  isIndoor?: boolean;
+  yawOffsetRad?: number;
+}
+
+export interface GroundedCameraFramingResult {
+  cameraPos: [number, number, number];
+  targetPos: [number, number, number];
+  fov: number;
+  projectedFeet: ProjectedScreenPoint;
+  projectedHead: ProjectedScreenPoint;
+  screenHeightRatioActual: number;
+  groundedFeetY: number;
+}
+
+export interface ProjectedActorScreenRect {
+  id: string;
+  feetX: number;
+  feetY: number;
+  headX: number;
+  headY: number;
+  heightPx: number;
+  screenRatio: number;
+  inFront: boolean;
+}
+
 export interface ThreePropGlowLight {
   /** Tọa độ ngang chuẩn hóa 0..1 trên khung hình */
   xNorm: number;
@@ -75,12 +130,20 @@ export interface ThreeStageRenderParams {
   glowLights?: readonly ThreePropGlowLight[];
   /** Optional 3D characters rendered directly inside the Three.js scene with true depth testing and shadows */
   inWorldActors?: readonly ThreeInWorldActorSpec[];
+  /** 2D/2.5D sticker characters rendered as depth-tested 3D billboard meshes inside bgScene with grounded contact shadows */
+  stickerBillboards?: readonly ThreeStickerBillboardSpec[];
+  /** Grounded 3D camera framing computed from true floor-locked anchor coordinates (never lifts 2D feet off y=0) */
+  groundedFraming?: GroundedCameraFramingResult;
+  /** Logical stage dimensions (e.g. 1080x1920 or 1920x1080) used when returning projectedActors screen coordinates */
+  logicalStageWidth?: number;
+  logicalStageHeight?: number;
 }
 
 export interface ThreeStageRenderOutput {
   bgCanvas: HTMLCanvasElement;
   fgCanvas: HTMLCanvasElement | null;
   hasForegroundDesk: boolean;
+  projectedActors: Record<string, ProjectedActorScreenRect>;
 }
 
 export interface ProjectedScreenPoint {
@@ -293,6 +356,196 @@ export function resolveEffectiveCameraPreset(
   return 'wide';
 }
 
+/**
+ * Compute grounded 3D camera position, target Y, and FOV so a floor-locked character
+ * (feet strictly at `anchorWorldPos[1]`, normally `y = 0`) hits the pack's vertical
+ * `screenHeightRatio` (e.g. 40%–55%) and stays cleanly above the bottom safe zone
+ * WITHOUT EVER lifting the character's 2D feet off the 3D floor.
+ */
+export function computeGroundedCameraFraming(
+  input: GroundedCameraFramingInput,
+): GroundedCameraFramingResult {
+  const stageW = Math.max(240, input.stageWidth);
+  const stageH = Math.max(240, input.stageHeight);
+  const isLandscape = stageW >= stageH;
+  const effectivePreset = resolveEffectiveCameraPreset(
+    input.cameraPreset,
+    input.shotSize ?? 'wide',
+    input.cameraAngle ?? 'eye-level',
+  );
+  const presetCfg = CAMERA_FRAMING_PRESETS[effectivePreset];
+
+  const [minRatio, maxRatio] = input.screenHeightRatio ?? (isLandscape ? [0.42, 0.58] : [0.42, 0.54]);
+  const targetRatio = Math.max(0.28, Math.min(0.72, (minRatio + maxRatio) * 0.5));
+  const safeBottomPct = Math.max(0.08, Math.min(0.32, input.safeZoneBottomPct ?? (isLandscape ? 0.14 : 0.22)));
+
+  let fov = isLandscape ? presetCfg.fovLandscape : presetCfg.fovPortrait;
+  if (input.cameraAngle === 'low-angle') fov += 2;
+  const halfFovRad = ((fov * 0.5) * Math.PI) / 180;
+  const tanHalfFov = Math.max(0.18, Math.tan(halfFovRad));
+
+  const charH = Math.max(0.9, Math.min(2.3, input.characterHeightM || 1.7));
+  const [ax, ay, az] = input.anchorWorldPos;
+  const groundedFeetY = ay;
+
+  // Solve camera distance analytically: visible height at character depth = 2 * dist * tan(fov/2)
+  // => targetRatio = charH / (2 * dist * tanHalfFov) => dist = charH / (2 * targetRatio * tanHalfFov)
+  const idealDist = charH / (2 * targetRatio * tanHalfFov);
+  const minDist = input.isIndoor === false ? 2.4 : 2.15;
+  const maxDist = input.isIndoor === false ? 7.8 : 6.4;
+  const dist = Math.max(minDist, Math.min(maxDist, idealDist));
+
+  // Position feet above subtitle safe zone by aiming camera slightly downward (targetY < mid-height)
+  const visibleHeightAtActor = 2 * dist * tanHalfFov;
+  const desiredFeetNormY = Math.min(0.84, Math.max(0.62, 1 - safeBottomPct - 0.035));
+  // NDC y = 1 - 2 * normY => feet should sit at offset (0.5 - desiredFeetNormY) * visibleHeight below targetY
+  const desiredTargetY = Math.max(
+    groundedFeetY + charH * 0.28,
+    Math.min(
+      groundedFeetY + charH * 0.78,
+      groundedFeetY + (desiredFeetNormY - 0.5) * visibleHeightAtActor,
+    ),
+  );
+
+  let camHeight = Math.max(1.15, Math.min(2.1, desiredTargetY + 0.28));
+  if (input.cameraAngle === 'low-angle') {
+    camHeight = Math.max(0.82, groundedFeetY + 0.92);
+  } else if (input.cameraAngle === 'high-angle') {
+    camHeight = groundedFeetY + 2.35;
+  } else if (input.cameraAngle === 'top-down') {
+    camHeight = groundedFeetY + 4.3;
+  }
+
+  const yaw = (input.yawOffsetRad ?? 0) + presetCfg.yawOffsetRad;
+  const camX = ax + Math.sin(yaw) * dist;
+  const camZ = az + Math.cos(yaw) * dist;
+
+  const probeCam = new THREE.PerspectiveCamera(fov, stageW / stageH, 0.1, 140);
+  probeCam.position.set(camX, camHeight, camZ);
+  probeCam.lookAt(ax, desiredTargetY, az);
+  probeCam.updateMatrixWorld();
+  probeCam.updateProjectionMatrix();
+
+  const feetVec = new THREE.Vector3(ax, groundedFeetY, az);
+  const headVec = new THREE.Vector3(ax, groundedFeetY + charH, az);
+  const projectedFeet = projectWorldToScreen(feetVec, probeCam, stageW, stageH);
+  const projectedHead = projectWorldToScreen(headVec, probeCam, stageW, stageH);
+  const screenHeightRatioActual = Math.abs(projectedFeet.y - projectedHead.y) / stageH;
+
+  return {
+    cameraPos: [Number(camX.toFixed(3)), Number(camHeight.toFixed(3)), Number(camZ.toFixed(3))],
+    targetPos: [Number(ax.toFixed(3)), Number(desiredTargetY.toFixed(3)), Number(az.toFixed(3))],
+    fov,
+    projectedFeet,
+    projectedHead,
+    screenHeightRatioActual: Number(screenHeightRatioActual.toFixed(4)),
+    groundedFeetY,
+  };
+}
+
+export interface BuiltStickerBillboardMesh {
+  group: THREE.Group;
+  planeMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  shadowMesh: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
+  texture: THREE.CanvasTexture | null;
+  dispose: () => void;
+}
+
+let sharedContactShadowTex: THREE.CanvasTexture | null = null;
+
+function getSharedContactShadowTexture(): THREE.CanvasTexture | null {
+  if (sharedContactShadowTex) return sharedContactShadowTex;
+  if (typeof document === 'undefined') return null;
+  try {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    const grad = ctx.createRadialGradient(64, 64, 8, 64, 64, 62);
+    grad.addColorStop(0, 'rgba(6, 10, 22, 0.85)');
+    grad.addColorStop(0.52, 'rgba(6, 10, 22, 0.42)');
+    grad.addColorStop(1, 'rgba(6, 10, 22, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    sharedContactShadowTex = tex;
+    return tex;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Builds a true 3D depth-tested sticker character billboard plane anchored strictly at
+ * `spec.worldPosition` (`y = 0` floor contact) with a soft radial ground contact shadow at `y = 0.005`.
+ * Setting `depthTest: true` and `depthWrite: true` lets foreground 3D furniture (coffee table, desk,
+ * counter, sofa backrest) naturally occlude the character's legs and lower body.
+ */
+export function createStickerBillboardMesh(spec: ThreeStickerBillboardSpec): BuiltStickerBillboardMesh {
+  const group = new THREE.Group();
+  group.name = `sticker_billboard_${spec.id}`;
+  group.position.set(spec.worldPosition[0], spec.worldPosition[1], spec.worldPosition[2]);
+
+  let texture: THREE.CanvasTexture | null = null;
+  if (spec.canvas) {
+    texture = new THREE.CanvasTexture(spec.canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.generateMipmaps = false;
+    texture.minFilter = THREE.LinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.needsUpdate = true;
+  }
+
+  const planeGeo = new THREE.PlaneGeometry(Math.max(0.3, spec.widthM), Math.max(0.5, spec.heightM));
+  const planeMat = new THREE.MeshBasicMaterial({
+    map: texture,
+    transparent: true,
+    alphaTest: 0.42,
+    depthTest: true,
+    depthWrite: true,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+  const planeMesh = new THREE.Mesh(planeGeo, planeMat);
+  planeMesh.name = `sticker_billboard_plane_${spec.id}`;
+  // Bottom edge strictly locked to feet level (worldPosition[1] + feetOffsetY)
+  planeMesh.position.set(0, Math.max(0.5, spec.heightM) * 0.5 + (spec.feetOffsetY ?? 0), 0);
+  group.add(planeMesh);
+
+  const shadowGeo = new THREE.CircleGeometry(1, 28);
+  const shadowMat = new THREE.MeshBasicMaterial({
+    map: getSharedContactShadowTexture(),
+    color: 0x050816,
+    transparent: true,
+    opacity: spec.shadowAlpha ?? 0.36,
+    depthTest: true,
+    depthWrite: false,
+  });
+  const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
+  shadowMesh.name = `sticker_contact_shadow_${spec.id}`;
+  shadowMesh.rotation.x = -Math.PI / 2;
+  shadowMesh.position.set(0, 0.005, 0);
+  shadowMesh.scale.set(spec.shadowRadiusX ?? 0.38, spec.shadowRadiusZ ?? 0.22, 1);
+  group.add(shadowMesh);
+
+  return {
+    group,
+    planeMesh,
+    shadowMesh,
+    texture,
+    dispose: () => {
+      planeGeo.dispose();
+      planeMat.dispose();
+      shadowGeo.dispose();
+      shadowMat.dispose();
+      texture?.dispose();
+    },
+  };
+}
+
 function parseHexColorInt(hex: string, fallback = 0x38bdf8): number {
   const clean = hex.replace('#', '');
   const parsed = Number.parseInt(clean, 16);
@@ -369,6 +622,11 @@ export class ThreeStageRenderer {
   private activeFgGroup: THREE.Group | null = null;
   private inWorldActorGroup: THREE.Group | null = null;
   private readonly cachedActors = new Map<string, BuiltThreeCharacter>();
+  private stickerBillboardGroup: THREE.Group | null = null;
+  private readonly cachedBillboards = new Map<
+    string,
+    { built: BuiltStickerBillboardMesh; widthM: number; heightM: number; canvas: HTMLCanvasElement | null }
+  >();
 
   private width = 540;
   private height = 960;
@@ -543,6 +801,72 @@ export class ThreeStageRenderer {
     }
   }
 
+  private syncStickerBillboards(specs: readonly ThreeStickerBillboardSpec[] | undefined): void {
+    if (!this.bgScene || !this.camera) return;
+    if (!specs || specs.length === 0) {
+      if (this.stickerBillboardGroup) {
+        this.stickerBillboardGroup.visible = false;
+      }
+      return;
+    }
+
+    if (!this.stickerBillboardGroup) {
+      this.stickerBillboardGroup = new THREE.Group();
+      this.stickerBillboardGroup.name = 'sticker_billboards';
+      this.bgScene.add(this.stickerBillboardGroup);
+    }
+    this.stickerBillboardGroup.visible = true;
+
+    const activeIds = new Set<string>();
+    const camX = this.camera.position.x;
+    const camZ = this.camera.position.z;
+
+    for (const spec of specs) {
+      activeIds.add(spec.id);
+      let entry = this.cachedBillboards.get(spec.id);
+      const dimsChanged =
+        !entry ||
+        Math.abs(entry.widthM - spec.widthM) > 0.02 ||
+        Math.abs(entry.heightM - spec.heightM) > 0.02 ||
+        entry.canvas !== (spec.canvas ?? null);
+
+      if (!entry || dimsChanged) {
+        if (entry) {
+          this.stickerBillboardGroup.remove(entry.built.group);
+          entry.built.dispose();
+        }
+        const built = createStickerBillboardMesh(spec);
+        this.stickerBillboardGroup.add(built.group);
+        entry = {
+          built,
+          widthM: spec.widthM,
+          heightM: spec.heightM,
+          canvas: spec.canvas ?? null,
+        };
+        this.cachedBillboards.set(spec.id, entry);
+      } else if (entry.built.texture && spec.canvas) {
+        entry.built.texture.needsUpdate = true;
+      }
+
+      const b = entry.built;
+      b.group.visible = true;
+      b.group.position.set(spec.worldPosition[0], spec.worldPosition[1], spec.worldPosition[2]);
+      b.planeMesh.position.set(0, Math.max(0.5, spec.heightM) * 0.5 + (spec.feetOffsetY ?? 0), 0);
+      // Cylindrical Y-billboard facing camera so character stays upright on y = 0 floor without pitching backward
+      const yawToCam = Math.atan2(camX - spec.worldPosition[0], camZ - spec.worldPosition[2]);
+      b.planeMesh.rotation.set(0, yawToCam, 0);
+      b.shadowMesh.position.set(0, 0.005, 0);
+      b.shadowMesh.scale.set(spec.shadowRadiusX ?? 0.38, spec.shadowRadiusZ ?? 0.22, 1);
+      b.shadowMesh.material.opacity = spec.shadowAlpha ?? 0.36;
+    }
+
+    for (const [id, entry] of this.cachedBillboards.entries()) {
+      if (!activeIds.has(id)) {
+        entry.built.group.visible = false;
+      }
+    }
+  }
+
   private getOrBuildScene(params: ThreeStageRenderParams): BuiltThreeScene {
     const key = buildSceneCacheKey(params);
     const existing = this.sceneCache.get(key);
@@ -698,6 +1022,28 @@ export class ThreeStageRenderer {
         break;
     }
 
+    if (params.groundedFraming) {
+      const gf = params.groundedFraming;
+      const [gx, gy, gz] = gf.cameraPos;
+      const [tx, ty, tz] = gf.targetPos;
+      const dx = gx - tx;
+      const dz = gz - tz;
+      const baseDist = Math.max(1.8, Math.hypot(dx, dz));
+      const newDist = Math.max(1.8, baseDist + dollyDelta * 0.65);
+      const scaleD = newDist / baseDist;
+      _camPos.set(tx + dx * scaleD + panX * 0.45, gy + panY * 0.5, tz + dz * scaleD);
+      _camTarget.set(tx + panX * 0.25, ty, tz);
+      camera.fov = gf.fov;
+      camera.aspect = this.width / this.height;
+      camera.position.copy(_camPos);
+      camera.lookAt(_camTarget);
+      if (rollZ !== 0) {
+        camera.rotateZ(rollZ);
+      }
+      camera.updateProjectionMatrix();
+      return;
+    }
+
     const radius = Math.max(2.3, baseZ + dollyDelta);
     const sinY = Math.sin(yawRad);
     const cosY = Math.cos(yawRad);
@@ -824,9 +1170,10 @@ export class ThreeStageRenderer {
         anim.update(timeSec);
       }
 
-      // Cập nhật camera 3D, nhân vật 3D trong thế giới (nếu có) và ánh sáng phát quang từ đạo cụ
+      // Cập nhật camera 3D, nhân vật 3D / sticker billboards trong thế giới và ánh sáng phát quang từ đạo cụ
       this.syncInWorldActors(params.inWorldActors, timeSec);
       this.updateCamera(params, built);
+      this.syncStickerBillboards(params.stickerBillboards);
       this.updateGlowLights(params.glowLights, timeSec);
 
       // Lượt 1: Dựng lớp bối cảnh 3D chính qua LookPostPipeline (GPU) hoặc direct + software look grade (SwiftShader)
@@ -871,10 +1218,43 @@ export class ThreeStageRenderer {
         this.fgOutCtx.drawImage(this.renderer.domElement, 0, 0, this.width, this.height);
       }
 
+      // Project all world-anchored actors into logical stage pixel coordinates for speech bubbles / captions / QA
+      const projW = params.logicalStageWidth ?? this.width;
+      const projH = params.logicalStageHeight ?? this.height;
+      const projectedActors: Record<string, ProjectedActorScreenRect> = {};
+      if (params.stickerBillboards) {
+        for (const sb of params.stickerBillboards) {
+          const feetPt = projectWorldToScreen(
+            new THREE.Vector3(sb.worldPosition[0], sb.worldPosition[1], sb.worldPosition[2]),
+            this.camera,
+            projW,
+            projH,
+          );
+          const headPt = projectWorldToScreen(
+            new THREE.Vector3(sb.worldPosition[0], sb.worldPosition[1] + sb.heightM, sb.worldPosition[2]),
+            this.camera,
+            projW,
+            projH,
+          );
+          const heightPx = Math.abs(feetPt.y - headPt.y);
+          projectedActors[sb.id] = {
+            id: sb.id,
+            feetX: feetPt.x,
+            feetY: feetPt.y,
+            headX: headPt.x,
+            headY: headPt.y,
+            heightPx,
+            screenRatio: heightPx / Math.max(1, projH),
+            inFront: feetPt.inFront && headPt.inFront,
+          };
+        }
+      }
+
       return {
         bgCanvas: this.bgOutCanvas,
         fgCanvas: hasFg ? this.fgOutCanvas : null,
         hasForegroundDesk: hasFg,
+        projectedActors,
       };
     } catch {
       this.ready = false;
@@ -894,6 +1274,11 @@ export class ThreeStageRenderer {
     }
     this.cachedActors.clear();
     this.inWorldActorGroup = null;
+    for (const entry of this.cachedBillboards.values()) {
+      entry.built.dispose();
+    }
+    this.cachedBillboards.clear();
+    this.stickerBillboardGroup = null;
 
     const wasReady = this.ready;
     this.ready = false;

@@ -167,7 +167,7 @@ export function buildGoldenDemoScenarios(): GoldenDemoScenario[] {
               sceneId: 'living-room',
               actorId: 'minh',
               anchorId: 'sit_sofa_L',
-              pose: 'hold',
+              pose: 'sit',
               facing: 'right',
               isSpeaking: false,
             }),

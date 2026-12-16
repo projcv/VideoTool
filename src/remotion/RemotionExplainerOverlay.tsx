@@ -1,5 +1,6 @@
 import React from 'react';
 import { interpolate, spring, useVideoConfig } from 'remotion';
+import { canRenderExplainerBoard } from '../scene/explainer';
 import type { ExplainerBlock } from '../shared/schemas';
 import type { ExplainerStyleTheme } from '../styles/types';
 import { colorNumToCss } from './motionPhysics';
@@ -11,6 +12,7 @@ export interface RemotionExplainerOverlayProps {
   theme?: ExplainerStyleTheme;
   stageWidth?: number;
   stageHeight?: number;
+  allowExplainerBoard?: boolean;
 }
 
 const DEFAULT_BAR_COLORS = ['#38bdf8', '#22c55e', '#f59e0b', '#ec4899', '#a855f7'];
@@ -23,6 +25,7 @@ function formatNumberVi(value: number): string {
 /**
  * Thẻ đồ họa giải thích nguyên lý (`bar-chart`, `compare`, `flow-steps`, `counter`) dựng bằng React/SVG + Remotion `spring()`.
  * Đồng bộ hoàn toàn token `ExplainerStyleTheme` từ Look Pack (kể cả lưới tọa độ `diagram-math`), sắc nét ở 1080×1920.
+ * Trả về `null` nếu `allowExplainerBoard === false` hoặc `block` không có nội dung.
  */
 export const RemotionExplainerOverlay: React.FC<RemotionExplainerOverlayProps> = ({
   block,
@@ -31,8 +34,12 @@ export const RemotionExplainerOverlay: React.FC<RemotionExplainerOverlayProps> =
   theme,
   stageWidth = 1080,
   stageHeight = 1920,
+  allowExplainerBoard = true,
 }) => {
   const { fps } = useVideoConfig();
+  if (!canRenderExplainerBoard(block, allowExplainerBoard)) {
+    return null;
+  }
   const isLandscape = stageWidth > stageHeight;
   const localFrame = Math.max(0, (shotLocalTimeMs / 1000) * fps);
 
