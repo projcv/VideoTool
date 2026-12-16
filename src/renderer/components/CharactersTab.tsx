@@ -38,7 +38,7 @@ import {
   type Project,
   type TopStyle,
 } from '../../shared/schemas';
-import { GEMINI_FALLBACK_VOICES, type TtsVoiceOption } from '../services/ttsClient';
+import { type TtsVoiceOption } from '../services/ttsClient';
 
 const MOUTH_LABELS: Record<MouthShape, string> = {
   closed: 'Khép miệng',
@@ -321,7 +321,7 @@ export function CharactersTab({ project, localVoices, onUpdateProject, onSaveNow
     a.click();
   };
 
-  const voiceOptions = [...localVoices, ...GEMINI_FALLBACK_VOICES];
+  const voiceOptions = [...localVoices];
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

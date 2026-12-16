@@ -20,6 +20,7 @@ import {
 } from './ffmpegService';
 import { ensureProjectDirs, resolveInside, writeFileAtomic } from './projectStore';
 import { decodeLocalMusicToWav48k, extractLocalMusicFileName } from './localMusicService';
+import type { ProductExportArchiveResult } from './productOutputService';
 import { acquireExportSlot, releaseExportSlot } from './renderJobManager';
 
 export interface RemotionExportJobStatus {
@@ -36,6 +37,7 @@ export interface RemotionExportJobStatus {
     videoFileName: string;
     srtFileName: string;
     qaReport: QaReport;
+    productOutput?: ProductExportArchiveResult;
   };
   error?: string;
 }
@@ -223,6 +225,7 @@ export function startRemotionExportJob(params: {
   fps: number;
   crf: number;
   serverBaseUrl: string;
+  dirs?: { audioDir: string; outDir: string };
 }): { jobId: string; status: RemotionExportJobStatus } {
   pruneOldJobs();
   const jobId = `rm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -300,9 +303,10 @@ async function runRemotionJobInBackground(
     fps: number;
     crf: number;
     serverBaseUrl: string;
+    dirs?: { audioDir: string; outDir: string };
   },
 ): Promise<void> {
-  const { audioDir, outDir } = ensureProjectDirs(params.project.id);
+  const { audioDir, outDir } = params.dirs ?? ensureProjectDirs(params.project.id);
   const baseName = makeUniqueExportBaseName(params.project.id, params.width, params.height, params.fps, {
     suffix: 'remotion',
     jobId: job.jobId,
@@ -470,6 +474,7 @@ async function runRemotionJobInBackground(
       fps: params.fps,
       overflowWarnings: 0,
       skipAudioMux: !useSystemFfmpegAudioMux,
+      dirs: params.dirs,
     });
 
     job.status = 'done';

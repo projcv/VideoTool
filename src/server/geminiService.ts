@@ -14,15 +14,19 @@ import {
 } from '../shared/schemas';
 import { estimateLineDurationMs } from '../shared/timeline';
 import { defaultSceneRegistry, buildScenePromptContextSummary } from '../scene3d';
-import { defaultWorldRegistry } from '../world';
+import {
+  buildPackAssetCatalog,
+  formatAssetCatalogForPrompt,
+  getDefaultPack,
+  getPackById,
+  type BuildPackAssetCatalogOptions,
+  type PackId,
+} from '../packs';
+import { loadPackSkillMarkdown } from './packContextService';
 
 const DEFAULT_SCRIPT_MODEL = 'gemini-4-hydrogen';
-const DEFAULT_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
-
-const ALLOWED_GEMINI_VOICES = ['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr'] as const;
 
 let sharedAi: GoogleGenAI | null = null;
-let sharedTtsAi: GoogleGenAI | null = null;
 
 function getAiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -40,26 +44,6 @@ function getAiClient(): GoogleGenAI {
     });
   }
   return sharedAi;
-}
-
-function getTtsAiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error('Chưa cấu hình GEMINI_API_KEY trên máy chủ cho TTS dự phòng.');
-  }
-  if (!sharedTtsAi) {
-    // speechMetadata và speechConfig yêu cầu apiVersion v1beta trên @google/genai >= 3.x
-    sharedTtsAi = new GoogleGenAI({
-      apiKey,
-      apiVersion: 'v1beta',
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
-  }
-  return sharedTtsAi;
 }
 
 /** Xây dựng JSON Schema structured output cho Gemini API theo đúng ScriptSchema */
@@ -243,6 +227,8 @@ export interface GenerateScriptParams {
   shotCount: number;
   characters: Character[];
   targetSeconds: number;
+  packId?: PackId;
+  catalogOptions?: BuildPackAssetCatalogOptions;
   model?: string;
   signal?: AbortSignal;
 }
@@ -254,50 +240,46 @@ export async function generateScriptWithGemini(params: GenerateScriptParams): Pr
 }> {
   const ai = getAiClient();
   const model = params.model?.trim() || DEFAULT_SCRIPT_MODEL;
+  const activePack = (params.packId ? getPackById(params.packId) : undefined) ?? getDefaultPack();
+  const packSkillMarkdown = loadPackSkillMarkdown(activePack.id);
+  const packCatalog = buildPackAssetCatalog(activePack.id, {
+    ...params.catalogOptions,
+    localCharacters: params.catalogOptions?.localCharacters ?? params.characters,
+  });
+  const packCatalogMarkdown = formatAssetCatalogForPrompt(packCatalog);
+
   const characterIds = params.characters.map((c) => c.id);
   const charDescriptions = params.characters.map((c) => `- ${c.id}: ${c.name}`).join('\n');
-  const wordBudgetMin = Math.round(params.targetSeconds * 2.9);
-  const wordBudgetMax = Math.round(params.targetSeconds * 3.4);
-  const all3DSceneIds = defaultSceneRegistry.listIds();
-  const defaultWorld = defaultWorldRegistry.get('coastal_valley_01');
-  const worldSummary = defaultWorld
-    ? `Thế giới liên kết sẵn có "${defaultWorld.id}" gồm các vùng: ${defaultWorld.regions
-        .map((r) => `${r.id} (landmarks: ${r.landmarks.map((l) => l.id).join(', ')})`)
-        .join('; ')}; portals: ${defaultWorld.portals.map((p) => p.id).join(', ')}.`
-    : '';
+  const wordBudgetMin = Math.round(params.targetSeconds * (activePack.scriptRules.sweetWordsPerMin[0] / 60));
+  const wordBudgetMax = Math.round(params.targetSeconds * (activePack.scriptRules.sweetWordsPerMin[1] / 60));
+  const allowedScenes = packCatalog.scenes.map((s) => s.id);
+  const allowedProps = packCatalog.props.map((p) => p.id);
 
-  const heroAnchorSummaries = [
-    'living-room',
-    'lake-shore',
-    'bus-stop',
-    'ancient-library',
-    'cafe',
-    'office',
-  ]
+  const heroAnchorSummaries = allowedScenes
+    .slice(0, 6)
     .map((id) => `- ${buildScenePromptContextSummary(id)}`)
     .join('\n');
 
   const systemInstruction = [
-    'Bạn là biên kịch hoạt hình 3D/2.5D & video giải thích nguyên lý tiếng Việt theo phong cách gần gũi, trực quan, dễ hiểu.',
-    'Cấu trúc kịch bản bắt buộc: (1) Hook gây chú ý trong 3 giây đầu, (2) Giải thích nguyên lý / phân tích con số cụ thể, (3) So sánh trực quan, (4) Cơ chế vận hành / giải pháp từng bước, (5) Kết luận và lời kêu gọi bình luận.',
-    'Quy tắc viết thoại: mỗi câu 10 đến 20 từ tự nhiên để TTS đọc trôi chảy; viết số tiền/phần trăm rõ ràng bằng chữ tiếng Việt (ví dụ: "mười triệu", "hai mươi phần trăm").',
-    'Kết hợp linh hoạt giữa cảnh 3D có nhân vật và cảnh bảng giải thích nguyên lý 2.5D: có thể để characters: [] cùng backgroundId: "studio-board" và thêm trường explainer (type: "counter" | "bar-chart" | "flow-steps" | "compare") khi cần minh họa số liệu, quy trình hoặc cơ chế hoạt động.',
-    'Với đạo cụ (props), hãy dùng chuyển động motion ("float", "spin", "bounce", "pulse", "move-to" kèm toX/toY) để minh họa vật thể tương tác sống động.',
-    'Chỉ được sử dụng đúng các backgroundId 3D, propId, characterId, emotion, pose hợp lệ trong thư viện 3D (không dùng mã cảnh 2D cũ). Nếu mảng characters có nhân vật thì người nói (speaker) phải nằm trong characters; nếu characters rỗng [] thì speaker vẫn phải là một characterId hợp lệ để lồng tiếng thuyết minh.',
-    'Quy tắc vật lý & ngữ cảnh nhân vật: luôn đặt nhân vật trên bề mặt đi được khô ráo (không bao giờ đứng trên mặt hồ/biển hay lòng đường xe chạy); chỉ dùng pose "wave" khi nhân vật thực sự chào hỏi, ưu tiên "idle", "talk", "listen", "sit", "read", "hold-prop"; khi 2 nhân vật hội thoại phải xoay mặt nhìn nhau và luân phiên từng lượt thoại.',
-    'Nếu bối cảnh có nhiều cảnh nối tiếp trong thế giới mở, hãy giữ logic di chuyển hợp lý giữa các vùng và không dịch chuyển tức thời bất hợp lý.',
-    'Đặt tọa độ đạo cụ (props) trong khung an toàn: x từ 180 đến 900, y từ 720 đến 1280.',
-  ].join('\n');
+    `Bạn là biên kịch & đạo diễn video tiếng Việt đang chạy trong Production Pack "${activePack.meta.name}" (packId: "${activePack.id}", v${activePack.version}).`,
+    'Tuân thủ nghiêm ngặt quy tắc của Pack SKILL dưới đây:',
+    packSkillMarkdown,
+    'Quy tắc bổ sung bắt buộc khi xuất JSON:',
+    '- Chỉ được sử dụng đúng các backgroundId, propId, characterId, emotion, pose hợp lệ nằm trong danh mục tài nguyên của Pack.',
+    '- Nếu mảng characters có nhân vật thì người nói (speaker) phải nằm trong characters; nếu characters rỗng [] thì speaker vẫn phải là một characterId hợp lệ để lồng tiếng thuyết minh.',
+    '- Đặt tọa độ đạo cụ (props) trong khung an toàn: x từ 180 đến 900, y từ 720 đến 1280.',
+  ].join('\n\n');
 
   let prompt = [
     `Chủ đề video: "${params.topic}"`,
+    `Gói sản xuất (Pack): ${activePack.id} (${activePack.meta.name})`,
     `Số cảnh cần tạo: đúng ${params.shotCount} cảnh (mã từ SH001 đến SH${String(params.shotCount).padStart(3, '0')}).`,
     `Thời lượng mục tiêu: tối thiểu ${params.targetSeconds} giây (ngân sách tổng từ lời thoại từ ${wordBudgetMin} đến ${wordBudgetMax} từ tiếng Việt).`,
     `Danh sách nhân vật được phép dùng:\n${charDescriptions}`,
-    `Danh sách backgroundId 3D hợp lệ (${all3DSceneIds.length} cảnh): ${all3DSceneIds.join(', ')}`,
+    `Danh mục tài nguyên được lọc riêng cho Pack "${activePack.id}":\n${packCatalogMarkdown}`,
+    `Danh sách backgroundId hợp lệ (${allowedScenes.length} cảnh): ${allowedScenes.join(', ')}`,
     `Điểm neo (anchors) & tương tác (affordances) tiêu biểu:\n${heroAnchorSummaries}`,
-    `Danh sách propId hợp lệ: ${PROP_IDS.join(', ')}`,
-    worldSummary,
+    `Danh sách propId hợp lệ (${allowedProps.length}): ${allowedProps.join(', ')}`,
     'Hãy trả về duy nhất JSON hợp lệ theo schema đã chỉ định.',
   ]
     .filter(Boolean)
@@ -343,12 +325,20 @@ export async function generateScriptWithGemini(params: GenerateScriptParams): Pr
           Math.max(25, params.targetSeconds - 5),
         );
         if (libErrors.length === 0) {
-          return { script: zodRes.data, attempts: attempt, warnings: [] };
+          return {
+            script: { ...zodRes.data, packId: activePack.id, packVersion: activePack.version },
+            attempts: attempt,
+            warnings: [],
+          };
         }
         // Ở lần cuối nếu chỉ thiếu nhẹ thời lượng nhưng schema và ID đều đúng, vẫn trả về kèm cảnh báo
         const onlyShort = libErrors.every((e) => e.includes('Tổng thời lượng ước lượng'));
         if (attempt === 3 && onlyShort) {
-          return { script: zodRes.data, attempts: attempt, warnings: libErrors };
+          return {
+            script: { ...zodRes.data, packId: activePack.id, packVersion: activePack.version },
+            attempts: attempt,
+            warnings: libErrors,
+          };
         }
         lastErrors = libErrors;
       }
@@ -371,19 +361,32 @@ export async function extendScriptWithGemini(params: {
   script: Script;
   characters: Character[];
   deficitSeconds: number;
+  packId?: PackId;
+  catalogOptions?: BuildPackAssetCatalogOptions;
   model?: string;
   signal?: AbortSignal;
 }): Promise<Script> {
   const ai = getAiClient();
   const model = params.model?.trim() || DEFAULT_SCRIPT_MODEL;
+  const activePack =
+    (params.packId ?? params.script.packId
+      ? getPackById((params.packId ?? params.script.packId) as PackId)
+      : undefined) ?? getDefaultPack();
+  const packSkillMarkdown = loadPackSkillMarkdown(activePack.id);
+  const packCatalogMarkdown = formatAssetCatalogForPrompt(
+    buildPackAssetCatalog(activePack.id, {
+      ...params.catalogOptions,
+      localCharacters: params.catalogOptions?.localCharacters ?? params.characters,
+    }),
+  );
   const characterIds = params.characters.map((c) => c.id);
-  const extraWords = Math.max(45, Math.ceil(params.deficitSeconds * 3.3));
+  const extraWords = Math.max(45, Math.ceil(params.deficitSeconds * (activePack.scriptRules.sweetWordsPerMin[0] / 60)));
   const extraShots = Math.max(1, Math.min(3, Math.ceil(params.deficitSeconds / 9)));
 
   const prompt = [
-    `Kịch bản hiện tại bị thiếu khoảng ${Math.ceil(params.deficitSeconds)} giây để đạt chuẩn tối thiểu 60 giây.`,
-    `Hãy giữ nguyên mạch truyện chính, mở rộng thêm khoảng ${extraWords} từ lời thoại tiếng Việt (có thể thêm ${extraShots} cảnh mới đánh mã SH nối tiếp hoặc bổ sung câu phân tích chi tiết vào các cảnh hiện có).`,
-    'Đảm bảo mọi mã cảnh tuần tự SH001, SH002..., mọi backgroundId/propId hợp lệ; có thể dùng cảnh thuần minh họa (characters: [], backgroundId: "studio-board", kèm explainer và đạo cụ động) và mọi speaker là characterId hợp lệ.',
+    `Kịch bản hiện tại (Pack "${activePack.id}") bị thiếu khoảng ${Math.ceil(params.deficitSeconds)} giây để đạt chuẩn thời lượng mục tiêu.`,
+    `Hãy giữ nguyên mạch truyện chính và tuân thủ quy tắc của Pack, mở rộng thêm khoảng ${extraWords} từ lời thoại tiếng Việt (có thể thêm ${extraShots} cảnh mới đánh mã SH nối tiếp hoặc bổ sung câu phân tích chi tiết vào các cảnh hiện có).`,
+    `Danh mục tài nguyên được lọc cho Pack "${activePack.id}":\n${packCatalogMarkdown}`,
     `Kịch bản hiện tại:\n${JSON.stringify(params.script)}`,
   ].join('\n\n');
 
@@ -393,6 +396,7 @@ export async function extendScriptWithGemini(params: {
         model,
         contents: prompt,
         config: {
+          systemInstruction: packSkillMarkdown,
           responseMimeType: 'application/json',
           responseSchema: buildGeminiScriptResponseSchema(characterIds),
         },
@@ -402,68 +406,12 @@ export async function extendScriptWithGemini(params: {
 
   const rawText = (response.text ?? '').trim();
   const parsed = ScriptSchema.parse(JSON.parse(rawText));
-  // Chuẩn hóa lại mã cảnh SH001..SHnnn để luôn liên tục
+  // Chuẩn hóa lại mã cảnh SH001..SHnnn để luôn liên tục và giữ nguyên khóa pack
+  parsed.packId = activePack.id;
+  parsed.packVersion = activePack.version;
   parsed.shots = parsed.shots.map((shot, i) => ({
     ...shot,
     id: `SH${String(i + 1).padStart(3, '0')}`,
   }));
   return parsed;
-}
-
-/** Tổng hợp giọng nói tiếng Việt dự phòng bằng Gemini TTS (gemini-3.8-flash-lite-tts) -> WAV 24kHz chuẩn */
-export async function synthesizeWithGeminiTts(params: {
-  text: string;
-  voiceName?: string;
-  emotion?: string;
-  signal?: AbortSignal;
-}): Promise<Buffer> {
-  const ttsAi = getTtsAiClient();
-  const chosenVoice = ALLOWED_GEMINI_VOICES.includes(params.voiceName as (typeof ALLOWED_GEMINI_VOICES)[number])
-    ? (params.voiceName as string)
-    : 'Kore';
-
-  const styleMap: Record<string, string> = {
-    neutral: 'Giọng kể chuyện tiếng Việt tự nhiên, rõ ràng, thân thiện',
-    happy: 'Giọng tiếng Việt vui vẻ, năng lượng tích cực, gần gũi',
-    sad: 'Giọng tiếng Việt trầm lắng, đồng cảm, nhẹ nhàng',
-    worried: 'Giọng tiếng Việt hơi lo lắng, chân thật như đời thường',
-    surprised: 'Giọng tiếng Việt ngạc nhiên, nhấn nhá sinh động',
-    angry: 'Giọng tiếng Việt nhấn mạnh, bức xúc nhẹ nhưng rõ chữ',
-    thinking: 'Giọng tiếng Việt suy tư, chậm rãi, phân tích rõ ràng',
-  };
-
-  const style = styleMap[params.emotion ?? 'neutral'] ?? styleMap.neutral;
-
-  const response = await callWithBackoff(
-    () =>
-      ttsAi.models.generateContent({
-        model: DEFAULT_TTS_MODEL,
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              {
-                text: params.text,
-                speechMetadata: { style },
-              },
-            ],
-          },
-        ],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: chosenVoice },
-            },
-          },
-        },
-      }),
-    params.signal,
-  );
-
-  const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-  if (!base64Audio) {
-    throw new Error('Dịch vụ giọng đọc dự phòng không trả về dữ liệu âm thanh WAV.');
-  }
-  return Buffer.from(base64Audio, 'base64');
 }

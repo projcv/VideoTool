@@ -426,10 +426,6 @@ describe('Xuất file yêu cầu .txt, Nạp JSON trọn gói, Đồng bộ SCRI
     expect(femaleRes.localVoice).toBe('Ngoc');
     expect(maleRes.localVoice).not.toBe(femaleRes.localVoice);
 
-    expect(['Puck', 'Charon', 'Fenrir']).toContain(maleRes.geminiVoice);
-    expect(['Kore', 'Zephyr']).toContain(femaleRes.geminiVoice);
-    expect(maleRes.geminiVoice).not.toBe(femaleRes.geminiVoice);
-
     const maleOptions = buildCharacterVoiceOptions({
       character: maleChar,
       settings: DEFAULT_SETTINGS,
@@ -456,12 +452,12 @@ describe('Xuất file yêu cầu .txt, Nạp JSON trọn gói, Đồng bộ SCRI
     });
     expect(altLocal).toBe('Tuyen');
 
-    const altGemini = pickAlternateVoiceForCharacter({
-      character: { ...femaleChar, voiceId: 'Kore' },
+    const altNoLocal = pickAlternateVoiceForCharacter({
+      character: { ...femaleChar, voiceId: 'Ngoc' },
       settings: DEFAULT_SETTINGS,
       localVoices: [],
     });
-    expect(altGemini).toBe('Zephyr');
+    expect(altNoLocal).toBe('auto');
   });
 
   it('hỗ trợ tùy biến nâng cao: đồ vật đa hình khối (objects[]), động vật chạy, Trái Đất & quỹ đạo orbit, nền vũ trụ space', () => {

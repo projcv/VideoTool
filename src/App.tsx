@@ -15,12 +15,14 @@ import {
   type ComponentType,
   type ReactNode,
 } from 'react';
-import { AppShell, type SaveIndicatorState } from './renderer/layout/AppShell';
-import { GuideDialog } from './renderer/layout/GuideDialog';
-import { OnboardingView } from './renderer/layout/OnboardingView';
-import { ShortcutsDialog } from './renderer/layout/ShortcutsDialog';
+import type { PackId } from './packs';
+import { ActivePackProvider, useActivePack } from './renderer/context/ActivePackContext';
 import { LicenseDialog } from './renderer/features/license/LicenseDialog';
+import { PackLauncherView } from './renderer/features/launcher/PackLauncherView';
+import { PackSkillModal } from './renderer/features/launcher/PackSkillModal';
 import { VI } from './renderer/i18n/vi';
+import { AppShell } from './renderer/layout/AppShell';
+import { ShortcutsDialog } from './renderer/layout/ShortcutsDialog';
 import {
   mapRuntimeErrorToFriendly,
   type ErrorTargetSection,
@@ -41,12 +43,10 @@ import {
   type LocalTtsHealth,
   type TtsVoiceOption,
 } from './renderer/services/ttsClient';
-import { Button, Skeleton, type StepperItem, type ToastItem } from './renderer/ui';
+import { Button, ConfirmDialog, Skeleton, ToastContainer, type ToastItem } from './renderer/ui';
 import { createFreshWorkspaceProject } from './shared/assets';
-import { DEFAULT_PROJECT_STYLE, type Project, type Script } from './shared/schemas';
-import { buildScriptGuideMarkdown, type ScriptImportValidationResult } from './shared/scriptSpec';
-import { buildTimeline, formatTimecode } from './shared/timeline';
-import { normalizeProjectStyleConfig, SAMPLE_SCRIPTS_V32, syncSettingsWithStyle } from './styles';
+import type { AspectRatio, Project } from './shared/schemas';
+import { buildTimeline } from './shared/timeline';
 
 function lazyWithRetry<T extends ComponentType<any>>(
   loader: () => Promise<{ default: T }>,
@@ -98,12 +98,12 @@ class ScreenErrorBoundary extends Component<
   render() {
     if (this.state.error) {
       return (
-        <div className="rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-3">
-          <div className="text-base font-semibold text-[var(--text-primary)]">
+        <div className="rounded-[var(--radius-lg)] border border-border bg-surface p-6 space-y-3">
+          <div className="text-base font-semibold text-text">
             Không thể tải màn hình này
           </div>
-          <p className="text-sm text-[var(--text-secondary)]">
-            Kết nối tới máy chủ phát triển tạm thời bị gián đoạn khi nạp mô-đun giao diện. Nhấn tải lại để tiếp tục.
+          <p className="text-sm text-text-muted">
+            Kết nối tới máy chủ tạm thời bị gián đoạn khi nạp mô-đun giao diện. Nhấn tải lại để tiếp tục.
           </p>
           <div className="flex items-center gap-2 pt-1">
             <Button variant="primary" size="sm" onClick={() => window.location.reload()}>
@@ -120,10 +120,6 @@ class ScreenErrorBoundary extends Component<
   }
 }
 
-// Tải lười từng màn hình để tối ưu tốc độ mở ban đầu (có cơ chế tự thử lại khi đứt kết nối)
-const CreateView = lazyWithRetry(() =>
-  import('./renderer/features/create/CreateView').then((m) => ({ default: m.CreateView })),
-);
 const ScriptView = lazyWithRetry(() =>
   import('./renderer/features/script/ScriptView').then((m) => ({ default: m.ScriptView })),
 );
@@ -140,19 +136,6 @@ const UiKitPage = lazyWithRetry(() =>
   import('./renderer/features/ui-kit/UiKitPage').then((m) => ({ default: m.UiKitPage })),
 );
 
-const ONBOARD_KEY = 'cartoon_studio_onboarded_v1';
-const LAST_TAB_KEY = 'cartoon_studio_last_tab_v1';
-
-function createInitialStages(): StepperItem[] {
-  return [
-    { id: 'validate', label: 'Kiểm tra', detail: 'Kịch bản & nhân vật', status: 'pending' },
-    { id: 'tts', label: 'Giọng đọc', detail: 'Cục bộ / Dự phòng', status: 'pending' },
-    { id: 'timeline', label: 'Timeline', detail: 'Khớp khẩu hình WAV', status: 'pending' },
-    { id: 'render', label: 'Kết xuất', detail: 'Đồ họa 2D/3D + 48kHz', status: 'pending' },
-    { id: 'qa', label: 'Kiểm thử QA', detail: 'Chuẩn dọc 9:16', status: 'pending' },
-  ];
-}
-
 function ScreenSkeleton() {
   return (
     <div className="space-y-4">
@@ -166,33 +149,45 @@ function ScreenSkeleton() {
   );
 }
 
-export default function App() {
-  const { mode: themeMode, setMode: setThemeMode } = useTheme();
+function StudioAppInner() {
+  const { mode: themeMode, resolvedDark, setMode: setThemeMode, toggleDark } = useTheme();
+  const {
+    packs,
+    activePack,
+    activePackContext,
+    startFreshSession,
+    resetToLauncher,
+    refreshPackContext,
+  } = useActivePack();
 
-  // Route dev-only ?ui-kit để duyệt trực tiếp toàn bộ Design System
+  // Route dev-only ?ui-kit
   const [showUiKit, setShowUiKit] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return new URLSearchParams(window.location.search).has('ui-kit');
   });
 
-  const [activeTab, setActiveTabState] = useState<TabId>('studio');
+  const [activeTab, setActiveTab] = useState<TabId>('script');
   const [assetSubTab, setAssetSubTab] = useState<'characters' | 'backgrounds' | 'props'>('characters');
   const [assetSubTabNonce, setAssetSubTabNonce] = useState(0);
-  const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
+  const [startingPackId, setStartingPackId] = useState<PackId | null>(null);
 
+  // Kho tài nguyên dùng lại mở độc lập từ màn hình Launcher
+  const [standaloneVaultOpen, setStandaloneVaultOpen] = useState(false);
+  const [vaultScratchProject, setVaultScratchProject] = useState<Project>(() => createFreshWorkspaceProject());
+
+  // Phiên làm việc hiện hành (luôn null khi khởi động -> mở 7-Pack Launcher)
   const [project, setProject] = useState<Project | null>(null);
   const [loadingInit, setLoadingInit] = useState(true);
-  const [initError, setInitError] = useState<string | null>(null);
   const [capabilities, setCapabilities] = useState<SystemCapabilities | null>(null);
 
   const [localTtsHealth, setLocalTtsHealth] = useState<LocalTtsHealth | null>(null);
   const [localVoices, setLocalVoices] = useState<TtsVoiceOption[]>([]);
   const [checkingTts, setCheckingTts] = useState(false);
 
-  const [saveState, setSaveState] = useState<SaveIndicatorState>('saved');
-  const [showGuideModal, setShowGuideModal] = useState(false);
+  const [showSkillModal, setShowSkillModal] = useState(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [showLicenseModal, setShowLicenseModal] = useState(false);
+  const [confirmNewSessionOpen, setConfirmNewSessionOpen] = useState(false);
   const [licenseStatus, setLicenseStatus] = useState<LicenseStatusSnapshot | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [scriptFocusTarget, setScriptFocusTarget] = useState<{
@@ -207,6 +202,11 @@ export default function App() {
   const [exportResult, setExportResult] = useState<ExportResult | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
 
+  const abortRef = useRef<AbortController | null>(null);
+  const projectRef = useRef<Project | null>(null);
+  projectRef.current = project;
+  const toastSeqRef = useRef(0);
+
   useEffect(() => {
     return () => {
       if (exportResult?.videoUrl?.startsWith('blob:')) {
@@ -217,32 +217,6 @@ export default function App() {
       }
     };
   }, [exportResult]);
-
-  const [pipelineRunning, setPipelineRunning] = useState(false);
-  const [pipelineStages, setPipelineStages] = useState<StepperItem[]>(createInitialStages);
-  const [pipelineError, setPipelineError] = useState<{
-    message: string;
-    detail: string;
-    failedStageId: string;
-  } | null>(null);
-
-  const abortRef = useRef<AbortController | null>(null);
-  const projectRef = useRef<Project | null>(null);
-  projectRef.current = project;
-  const autosaveTimerRef = useRef<number | null>(null);
-  const toastSeqRef = useRef(0);
-
-  const guideMarkdown = useMemo(() => buildScriptGuideMarkdown(), []);
-
-  const setActiveTab = useCallback((tab: TabId) => {
-    setActiveTabState(tab);
-    setShowOnboarding(false);
-    try {
-      window.sessionStorage.setItem(LAST_TAB_KEY, tab);
-    } catch {
-      // ignore
-    }
-  }, []);
 
   const notify = useCallback((tone: ToastItem['tone'], message: string) => {
     const id = `t-${++toastSeqRef.current}`;
@@ -279,19 +253,17 @@ export default function App() {
     } catch {
       // ignore capability refresh failure
     }
-    if (projectRef.current) {
-      await refreshLocalTts(projectRef.current.settings.ttsBaseUrl);
-    }
+    const ttsUrl = projectRef.current?.settings.ttsBaseUrl ?? 'http://127.0.0.1:8000';
+    await refreshLocalTts(ttsUrl);
   }, [refreshLocalTts]);
 
-  // Khởi tạo dự án & trạng thái hệ thống (kiểm tra bản quyền từ backend trước)
+  // Kiểm tra bản quyền & khả năng hệ thống khi khởi động (KHÔNG mở dự án cũ)
   const bootstrapApp = useCallback(async () => {
     setLoadingInit(true);
-    setInitError(null);
     try {
       const [licStatus, caps] = await Promise.all([
         studioApi.getLicenseStatus().catch(() => null),
-        studioApi.getCapabilities(),
+        studioApi.getCapabilities().catch(() => null),
       ]);
       setLicenseStatus(licStatus);
       setCapabilities(caps);
@@ -302,13 +274,7 @@ export default function App() {
         return;
       }
 
-      // Mỗi lần mở luôn khởi tạo dự án mới sạch (không nạp lại lịch sử dự án cũ; chỉ giữ Kho dùng chung cho nhân vật/bối cảnh/vật thể)
-      const freshProject = createFreshWorkspaceProject();
-      setProject(freshProject);
-      setSaveState('saved');
-      void refreshLocalTts(freshProject.settings.ttsBaseUrl);
-    } catch (err) {
-      setInitError(mapRuntimeErrorToFriendly(err, 'khởi động không gian làm việc').message);
+      void refreshLocalTts('http://127.0.0.1:8000');
     } finally {
       setLoadingInit(false);
     }
@@ -318,31 +284,62 @@ export default function App() {
     void bootstrapApp();
   }, [bootstrapApp]);
 
-  // Lưu dự án & tự lưu (debounce 1.2s)
-  const saveProjectNow = useCallback(
-    async (explicitProject?: Project, silent = false): Promise<Project> => {
-      if (autosaveTimerRef.current) {
-        window.clearTimeout(autosaveTimerRef.current);
-        autosaveTimerRef.current = null;
-      }
-      const target = explicitProject ?? projectRef.current;
-      if (!target) throw new Error('Không gian làm việc chưa sẵn sàng.');
-      setSaveState('saving');
+  const handleStartPackSession = useCallback(
+    async (packId: PackId) => {
+      setStartingPackId(packId);
       try {
-        const saved = await studioApi.saveProject(target);
-        setSaveState('saved');
-        if (!silent) notify('success', 'Đã lưu thay đổi dự án.');
-        return saved;
+        const freshProject = await startFreshSession(packId);
+        setProject(freshProject);
+        setStandaloneVaultOpen(false);
+        setActiveTab('script');
+        setExportResult(null);
+        setExportProgress(null);
+        setExportError(null);
+        void refreshLocalTts(freshProject.settings.ttsBaseUrl);
       } catch (err) {
-        setSaveState('error');
-        if (!silent) notify('error', VI.errors.saveFailed);
-        throw err;
+        notify('error', mapRuntimeErrorToFriendly(err, 'khởi tạo phiên mới').message);
+      } finally {
+        setStartingPackId(null);
       }
     },
-    [notify],
+    [startFreshSession, refreshLocalTts, notify],
   );
 
-  // Cập nhật dự án trong bộ nhớ phiên hiện tại (không tự lưu lịch sử dự án nháp ra đĩa)
+  const performResetToLauncher = useCallback(() => {
+    abortRef.current?.abort();
+    setConfirmNewSessionOpen(false);
+    setProject(null);
+    setExportResult(null);
+    setExportProgress(null);
+    setExportError(null);
+    setTtsProgress(null);
+    setActiveTab('script');
+    resetToLauncher();
+  }, [resetToLauncher]);
+
+  const handleRequestNewSession = useCallback(() => {
+    if (exporting || ttsProgress) {
+      notify('warning', 'Đang chạy tiến trình xử lý. Hãy hủy hoặc đợi hoàn tất trước khi đổi phiên.');
+      return;
+    }
+    const current = projectRef.current;
+    if (current && current.script.shots.length > 0 && !exportResult) {
+      setConfirmNewSessionOpen(true);
+      return;
+    }
+    performResetToLauncher();
+  }, [exporting, ttsProgress, exportResult, performResetToLauncher, notify]);
+
+  // Lưu trạng thái phiên hiện tại lên EphemeralSessionStore trên server trước khi chạy TTS/Export
+  const syncSessionNow = useCallback(
+    async (explicitProject?: Project): Promise<Project> => {
+      const target = explicitProject ?? projectRef.current;
+      if (!target) throw new Error('Phiên làm việc chưa sẵn sàng.');
+      return studioApi.saveProject(target);
+    },
+    [],
+  );
+
   const updateProject = useCallback((updater: (prev: Project) => Project) => {
     setProject((prev) => {
       if (!prev) return prev;
@@ -350,28 +347,29 @@ export default function App() {
     });
   }, []);
 
-  // Chỉ cảnh báo nếu rời trang khi đang tạo giọng đọc hoặc đang xuất video
+  // Cảnh báo nếu đóng trình duyệt khi đang tạo giọng đọc hoặc đang xuất video
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (pipelineRunning || exporting) {
+      if (ttsProgress || exporting) {
         e.preventDefault();
         e.returnValue = '';
       }
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [pipelineRunning, exporting]);
+  }, [ttsProgress, exporting]);
 
-  // Phím tắt toàn cục: ? (bảng phím tắt) và Ctrl+S (lưu ngay)
+  // Phím tắt toàn cục: ? (bảng phím tắt)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        if (projectRef.current) void saveProjectNow(projectRef.current, false).catch(() => {});
-        return;
-      }
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
         return;
       }
       if (e.key === '?') {
@@ -381,7 +379,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [saveProjectNow]);
+  }, []);
 
   const timeline = useMemo(() => {
     if (!project) return null;
@@ -399,99 +397,15 @@ export default function App() {
     [project, capabilities, localTtsHealth, exportResult],
   );
 
-  const completeOnboarding = (goToTab: TabId = 'studio') => {
-    try {
-      window.localStorage.setItem(ONBOARD_KEY, '1');
-    } catch {
-      // ignore
-    }
-    setShowOnboarding(false);
-    setActiveTab(goToTab);
-  };
-
-  const handleLoadSampleFromOnboarding = (sampleId: string) => {
-    const sample = SAMPLE_SCRIPTS_V32.find((s) => s.id === sampleId);
-    if (!sample || !project) {
-      completeOnboarding('studio');
-      return;
-    }
-    const clonedScript = JSON.parse(JSON.stringify(sample.script)) as Script;
-    const nextStyle = normalizeProjectStyleConfig(
-      sample.script.style ?? {
-        ...DEFAULT_PROJECT_STYLE,
-        sceneQuality: project.style.sceneQuality,
-        autoDirect: project.style.autoDirect,
-      },
-    );
-    const recommendedChars = sample.recommendedCharacters
-      ? (JSON.parse(JSON.stringify(sample.recommendedCharacters)) as Project['characters'])
-      : null;
-    updateProject((prev) => {
-      let nextCharacters = prev.characters;
-      if (recommendedChars && recommendedChars.length > 0) {
-        const recById = new Map(recommendedChars.map((c) => [c.id, c]));
-        const merged = prev.characters.map((c) => recById.get(c.id) ?? c);
-        for (const rc of recommendedChars) {
-          if (!merged.some((c) => c.id === rc.id)) {
-            merged.push(rc);
-          }
-        }
-        nextCharacters = merged;
-      }
-      return {
-        ...prev,
-        name: sample.title,
-        characters: nextCharacters,
-        style: nextStyle,
-        settings: syncSettingsWithStyle(prev.settings, nextStyle),
-        script: clonedScript,
-        audioMap: {},
-      };
-    });
-    notify('success', `Đã nạp kịch bản mẫu "${sample.title}".`);
-    completeOnboarding('studio');
-  };
-
-  const handleApplyImportedScript = async (validation: ScriptImportValidationResult, replaceCharacters: boolean) => {
-    const current = projectRef.current;
-    if (!current || !validation.ok || !validation.script) return;
-    const nextCharacters = replaceCharacters && validation.characters ? validation.characters : current.characters;
-    const nextStyle = normalizeProjectStyleConfig(
-      validation.style ?? {
-        ...DEFAULT_PROJECT_STYLE,
-        sceneQuality: current.style.sceneQuality,
-        autoDirect: current.style.autoDirect,
-      },
-    );
-    const nextTopic = validation.script.meta.topic.trim();
-    const nextProject: Project = {
-      ...current,
-      name: nextTopic || current.name,
-      style: nextStyle,
-      settings: syncSettingsWithStyle(current.settings, nextStyle),
-      characters: nextCharacters,
-      script: validation.script,
-      audioMap: {},
-    };
-    setProject(nextProject);
-    setPipelineStages(createInitialStages());
-    setPipelineError(null);
-    setExportResult(null);
-    notify(
-      'success',
-      `Đã nạp kịch bản mới: ${validation.script.shots.length} cảnh · ${nextCharacters.length} nhân vật.`,
-    );
-  };
-
   const handleSynthesizeAll = async () => {
     const current = projectRef.current;
     if (!current) return;
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      const savedFirst = await saveProjectNow(current, true);
+      const syncedFirst = await syncSessionNow(current);
       const res = await synthesizeWholeScript({
-        project: savedFirst,
+        project: syncedFirst,
         localVoices,
         signal: controller.signal,
         onProgress: (p) => {
@@ -499,11 +413,8 @@ export default function App() {
           setProject((prev) => (prev ? { ...prev, audioMap: p.audioMap } : prev));
         },
       });
-      await saveProjectNow({ ...savedFirst, audioMap: res.audioMap }, true);
-      notify(
-        'success',
-        `Hoàn tất tạo giọng đọc (${res.cacheHits} câu dùng cache${res.fallbackCount > 0 ? `, ${res.fallbackCount} câu dùng giọng dự phòng trực tuyến` : ''}).`,
-      );
+      await syncSessionNow({ ...syncedFirst, audioMap: res.audioMap });
+      notify('success', `Hoàn tất tạo giọng đọc (${res.cacheHits} câu dùng cache).`);
     } catch (err) {
       notify('error', mapRuntimeErrorToFriendly(err, 'tạo giọng đọc hàng loạt').message);
     } finally {
@@ -520,122 +431,28 @@ export default function App() {
     setExporting(true);
     setExportError(null);
     try {
-      const saved = await saveProjectNow(current, true);
-      const freshTimeline = buildTimeline(saved.script, saved.audioMap, saved.settings);
+      const synced = await syncSessionNow(current);
+      const freshTimeline = buildTimeline(synced.script, synced.audioMap, synced.settings);
       const result = await exportProjectVideo({
-        project: saved,
+        project: synced,
         timeline: freshTimeline,
         preferFfmpeg: Boolean(capabilities?.ffmpegAvailable),
         onProgress: setExportProgress,
         signal: controller.signal,
       });
       setExportResult(result);
-      notify('success', `Đã xuất xong ${result.videoFileName}.`);
+      notify(
+        'success',
+        result.productOutput
+          ? `Đã xuất và lưu thành phẩm tại ${result.productOutput.relativeOutputDir}/`
+          : `Đã xuất xong ${result.videoFileName}.`,
+      );
     } catch (err) {
       const friendly = mapRuntimeErrorToFriendly(err, 'xuất video');
       setExportError(friendly.message);
       notify('error', friendly.message);
     } finally {
       setExporting(false);
-      abortRef.current = null;
-    }
-  };
-
-  const handleRunPipeline = async () => {
-    const current = projectRef.current;
-    if (!current) return;
-
-    const controller = new AbortController();
-    abortRef.current = controller;
-    setPipelineRunning(true);
-    setPipelineError(null);
-    setPipelineStages(createInitialStages());
-    setActiveTab('studio');
-
-    const setStage = (id: string, status: StepperItem['status'], detail: string) => {
-      setPipelineStages((prev) => prev.map((s) => (s.id === id ? { ...s, status, detail } : s)));
-    };
-
-    let working: Project = current;
-    let activeStageId = 'validate';
-
-    try {
-      // 1. Validate
-      setStage('validate', 'running', 'Đang đối chiếu cảnh & nhân vật...');
-      if (working.script.shots.length === 0) {
-        throw new Error('Kịch bản hiện chưa có cảnh nào. Hãy nạp file JSON trước khi chạy.');
-      }
-      const charSet = new Set(working.characters.map((c) => c.id));
-      for (const sh of working.script.shots) {
-        for (const ch of sh.characters) {
-          if (!charSet.has(ch.characterId)) {
-            throw new Error(`Cảnh ${sh.id}: Nhân vật "${ch.characterId}" chưa có trong danh sách nhân vật.`);
-          }
-        }
-        for (const ln of sh.lines) {
-          if (!charSet.has(ln.speaker)) {
-            throw new Error(`Cảnh ${sh.id}: Người nói "${ln.speaker}" chưa có trong danh sách nhân vật.`);
-          }
-        }
-      }
-      working = await saveProjectNow(working, true);
-      setProject(working);
-      setStage('validate', 'done', `${working.script.shots.length} cảnh hợp lệ`);
-
-      // 2. TTS
-      activeStageId = 'tts';
-      setStage('tts', 'running', 'Đang đọc từng câu thoại...');
-      const ttsRes = await synthesizeWholeScript({
-        project: working,
-        localVoices,
-        signal: controller.signal,
-        onProgress: (p) => {
-          setStage('tts', 'running', `${p.done}/${p.total} câu`);
-          setProject((prev) => (prev ? { ...prev, audioMap: p.audioMap } : prev));
-        },
-      });
-      working = await saveProjectNow({ ...working, audioMap: ttsRes.audioMap }, true);
-      setProject(working);
-      setStage('tts', 'done', `${Object.keys(ttsRes.audioMap).length} WAV · ${ttsRes.cacheHits} cache`);
-
-      // 3. Timeline
-      activeStageId = 'timeline';
-      const computedTimeline = buildTimeline(working.script, working.audioMap, working.settings);
-      setStage('timeline', 'done', `${formatTimecode(computedTimeline.totalDurationMs)} · ${computedTimeline.totalFrames}f`);
-
-      // 4 & 5. Render + QA
-      activeStageId = 'render';
-      setStage('render', 'running', 'Đang kết xuất khung hình...');
-      const exported = await exportProjectVideo({
-        project: working,
-        timeline: computedTimeline,
-        preferFfmpeg: Boolean(capabilities?.ffmpegAvailable),
-        signal: controller.signal,
-        onProgress: (p) => {
-          setExportProgress(p);
-          setStage('render', 'running', `${p.percent}% · ${p.stageLabel}`);
-        },
-      });
-      setExportResult(exported);
-      setStage('render', 'done', exported.videoFileName);
-      activeStageId = 'qa';
-      setStage('qa', 'done', exported.qaReport.passed ? 'Đạt chuẩn QA' : 'Hoàn tất (có lưu ý)');
-
-      notify('success', 'Hoàn tất toàn bộ quy trình sản xuất video!');
-      setActiveTab('export');
-    } catch (err) {
-      const friendly = mapRuntimeErrorToFriendly(err, 'chạy trọn quy trình xuất video');
-      setStage(activeStageId, 'error', friendly.locationLabel);
-      if (!controller.signal.aborted) {
-        setPipelineError({
-          message: friendly.message,
-          detail: friendly.raw ?? '',
-          failedStageId: activeStageId,
-        });
-      }
-      notify(controller.signal.aborted ? 'warning' : 'error', friendly.message);
-    } finally {
-      setPipelineRunning(false);
       abortRef.current = null;
     }
   };
@@ -651,7 +468,7 @@ export default function App() {
         setScriptFocusTarget({ shotId: target.shotId, section: target.section, nonce: Date.now() });
       }
     },
-    [setActiveTab],
+    [],
   );
 
   // Route UI Kit (DEV)
@@ -668,15 +485,15 @@ export default function App() {
             }}
           />
         </Suspense>
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       </div>
     );
   }
 
-  // Trạng thái đang tải ban đầu hoặc lỗi khởi động
   if (loadingInit) {
     return (
       <div className="h-full overflow-y-auto overscroll-contain bg-canvas">
-        <div className="p-6 max-w-4xl mx-auto">
+        <div className="p-6 max-w-5xl mx-auto">
           <ScreenSkeleton />
         </div>
       </div>
@@ -704,89 +521,94 @@ export default function App() {
           }}
           onNotify={notify}
         />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       </div>
     );
   }
 
-  if (initError || !project || !timeline) {
-    return (
-      <div className="h-full overflow-y-auto overscroll-contain bg-canvas flex items-center justify-center p-6">
-        <div className="max-w-md w-full p-6 rounded-[var(--radius-lg)] bg-surface border border-border space-y-4 text-center">
-          <h1 className="text-base font-bold text-text">Không thể mở không gian làm việc</h1>
-          <p className="text-xs text-text-muted leading-relaxed">{initError ?? VI.errors.network}</p>
-          <Button variant="primary" onClick={() => void bootstrapApp()}>
-            Thử kết nối lại
-          </Button>
+  // Màn hình Kho tài nguyên dùng lại độc lập (từ nút góc phải trên Launcher)
+  if (!project || !activePack || !timeline) {
+    if (standaloneVaultOpen) {
+      return (
+        <div className="h-full flex flex-col bg-canvas text-text overflow-hidden">
+          <div className="flex-1 min-h-0 p-4 sm:p-5 overflow-hidden">
+            <ScreenErrorBoundary resetKey="standalone-vault">
+              <Suspense fallback={<ScreenSkeleton />}>
+                <AssetsStudioView
+                  project={vaultScratchProject}
+                  activePack={null}
+                  standaloneMode={true}
+                  onBackToLauncher={() => setStandaloneVaultOpen(false)}
+                  localVoices={localVoices}
+                  initialSubTab={assetSubTab}
+                  focusNonce={assetSubTabNonce}
+                  onUpdateProject={(updater) => setVaultScratchProject((prev) => updater(prev))}
+                  onNotify={notify}
+                />
+              </Suspense>
+            </ScreenErrorBoundary>
+          </div>
+          <ToastContainer toasts={toasts} onDismiss={dismissToast} />
         </div>
-      </div>
+      );
+    }
+
+    // Màn hình khởi động chính: 7-Pack Launcher (không lưu lịch sử dự án cũ)
+    return (
+      <>
+        <PackLauncherView
+          packs={packs}
+          startingPackId={startingPackId}
+          resolvedDark={resolvedDark}
+          onToggleTheme={toggleDark}
+          onStartPack={(packId) => void handleStartPackSession(packId)}
+          onOpenAssetVault={() => setStandaloneVaultOpen(true)}
+          onNotify={notify}
+        />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </>
     );
   }
 
-  const pipelinePctLabel = exportProgress && pipelineRunning ? `${exportProgress.percent}%` : undefined;
+  const activeAspectRatio: AspectRatio =
+    project.settings.aspectRatio ?? activePack.meta.defaultAspectRatio;
+
+  const licenseBadge = licenseStatus?.licensed
+    ? { label: licenseStatus.plan || 'Pro', tone: 'success' as const }
+    : licenseStatus?.enforcement === 'required'
+      ? { label: 'Chưa kích hoạt', tone: 'warning' as const }
+      : null;
 
   return (
     <>
       <AppShell
-        projectName={project.name}
-        onRenameProject={(nextName) => updateProject((prev) => ({ ...prev, name: nextName }))}
-        saveState={saveState}
-        onManualSave={() => void saveProjectNow(project, false).catch(() => {})}
+        activePack={activePack}
+        aspectRatio={activeAspectRatio}
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         stepStatuses={stepStatuses}
+        themeMode={themeMode}
+        resolvedDark={resolvedDark}
+        onChangeTheme={setThemeMode}
+        onToggleTheme={toggleDark}
+        onRequestNewSession={handleRequestNewSession}
+        onOpenSkillModal={() => setShowSkillModal(true)}
+        onOpenShortcuts={() => setShowShortcutsModal(true)}
+        onOpenLicense={() => setShowLicenseModal(true)}
+        licenseBadge={licenseBadge}
         capabilities={capabilities}
         localTtsHealth={localTtsHealth}
-        voiceCount={localVoices.length}
-        checkingTts={checkingTts}
+        refreshingSystem={checkingTts}
         onRefreshSystem={() => void refreshSystemStatus()}
-        onOpenGuide={() => setShowGuideModal(true)}
-        onOpenShortcuts={() => setShowShortcutsModal(true)}
-        onOpenOnboarding={() => setShowOnboarding(true)}
-        onOpenLicense={() => setShowLicenseModal(true)}
-        onOpenUiKit={import.meta.env.DEV ? () => setShowUiKit(true) : undefined}
-        pipelineRunning={pipelineRunning}
-        pipelineProgressLabel={pipelinePctLabel}
-        onRunPipeline={() => void handleRunPipeline()}
-        onCancelPipeline={handleCancelActive}
-        themeMode={themeMode}
-        onChangeTheme={setThemeMode}
-        toasts={toasts}
-        onDismissToast={dismissToast}
-        fullBleedMain={!showOnboarding && activeTab === 'preview'}
-        lockedWorkspace={!showOnboarding && (activeTab === 'script' || activeTab === 'characters' || activeTab === 'preview')}
       >
-        {showOnboarding ? (
-          <OnboardingView
-            onUseStarterProject={() => completeOnboarding('studio')}
-            onStartFresh={() => completeOnboarding('studio')}
-            onLoadSampleV32={handleLoadSampleFromOnboarding}
-          />
-        ) : (
-          <ScreenErrorBoundary resetKey={activeTab}>
-            <Suspense fallback={<ScreenSkeleton />}>
-            {activeTab === 'studio' && (
-              <CreateView
-                project={project}
-                capabilities={capabilities}
-                localTtsHealth={localTtsHealth}
-                localVoices={localVoices}
-                checkingTts={checkingTts}
-                pipelineRunning={pipelineRunning}
-                pipelineStages={pipelineStages}
-                pipelineError={pipelineError}
-                onUpdateProject={updateProject}
-                onRefreshTts={(url) => void refreshLocalTts(url)}
-                onApplyImportedScript={handleApplyImportedScript}
-                onRunPipeline={() => void handleRunPipeline()}
-                onCancelPipeline={handleCancelActive}
-                onJumpTo={handleJumpTo}
-                onNotify={notify}
-              />
-            )}
-
+        <ScreenErrorBoundary resetKey={`${activePack.id}-${activeTab}`}>
+          <Suspense fallback={<ScreenSkeleton />}>
             {activeTab === 'script' && (
               <ScriptView
                 project={project}
+                activePack={activePack}
+                activePackContext={activePackContext}
+                stepWarnings={stepStatuses.script.warnings}
                 localVoices={localVoices}
                 ttsProgress={ttsProgress}
                 focusTarget={scriptFocusTarget}
@@ -804,10 +626,12 @@ export default function App() {
             {activeTab === 'characters' && (
               <AssetsStudioView
                 project={project}
+                activePack={activePack}
                 localVoices={localVoices}
                 initialSubTab={assetSubTab}
-                subTabNonce={assetSubTabNonce}
+                focusNonce={assetSubTabNonce}
                 onUpdateProject={updateProject}
+                onAssetVaultMutated={() => void refreshPackContext()}
                 onNotify={notify}
               />
             )}
@@ -826,6 +650,7 @@ export default function App() {
             {activeTab === 'export' && (
               <ExportView
                 project={project}
+                activePack={activePack}
                 timeline={timeline}
                 capabilities={capabilities}
                 exporting={exporting}
@@ -836,19 +661,21 @@ export default function App() {
                 onStartExport={handleStartExport}
                 onCancelExport={handleCancelActive}
                 onSynthesizeAll={() => void handleSynthesizeAll()}
+                onCreateNewVideo={handleRequestNewSession}
                 onJumpTo={handleJumpTo}
+                onNotify={notify}
               />
             )}
-            </Suspense>
-          </ScreenErrorBoundary>
-        )}
+          </Suspense>
+        </ScreenErrorBoundary>
       </AppShell>
 
-      <GuideDialog
-        open={showGuideModal}
-        onClose={() => setShowGuideModal(false)}
-        guideMarkdown={guideMarkdown}
-        onCopied={() => notify('success', 'Đã sao chép toàn bộ hướng dẫn SCRIPT_JSON_GUIDE.md.')}
+      <PackSkillModal
+        open={showSkillModal}
+        pack={activePack}
+        initialContext={activePackContext}
+        onClose={() => setShowSkillModal(false)}
+        onNotify={notify}
       />
 
       <ShortcutsDialog open={showShortcutsModal} onClose={() => setShowShortcutsModal(false)} />
@@ -866,6 +693,27 @@ export default function App() {
         }}
         onNotify={notify}
       />
+
+      <ConfirmDialog
+        open={confirmNewSessionOpen}
+        onClose={() => setConfirmNewSessionOpen(false)}
+        onConfirm={performResetToLauncher}
+        title={VI.launcher.confirmNewSessionTitle}
+        description={VI.launcher.confirmNewSessionBody}
+        confirmLabel="Bắt đầu phiên mới"
+        cancelLabel="Tiếp tục phiên này"
+        danger
+      />
+
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </>
+  );
+}
+
+export default function App() {
+  return (
+    <ActivePackProvider>
+      <StudioAppInner />
+    </ActivePackProvider>
   );
 }

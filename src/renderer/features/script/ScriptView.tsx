@@ -2,8 +2,12 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Code2,
+  Copy,
   FileText,
   GripVertical,
   List,
@@ -13,12 +17,15 @@ import {
   ShieldCheck,
   Sparkles,
   Undo2,
+  UploadCloud,
   Volume2,
+  Wand2,
   XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ProductionPack } from '../../../packs';
 import { getBuiltin3DSceneById } from '../../lib/sceneCatalog';
-import { DEFAULT_PROJECT_STYLE, type Project, type Script, type Shot } from '../../../shared/schemas';
+import { DEFAULT_PROJECT_STYLE, type Character, type Project, type Script, type Shot } from '../../../shared/schemas';
 import { parseAndValidateScriptJson } from '../../../shared/scriptSpec';
 import { buildTimeline, makeLineKey } from '../../../shared/timeline';
 import { normalizeProjectStyleConfig, SAMPLE_SCRIPTS_V32, syncSettingsWithStyle } from '../../../styles';
@@ -30,27 +37,42 @@ import {
 } from '../../lib/errorMapper';
 import { formatDurationVietnamese } from '../../lib/formatters';
 import { canRedo, canUndo, createHistoryStack, pushHistory, redoHistory, undoHistory } from '../../lib/history';
-import { studioApi } from '../../services/apiClient';
+import { studioApi, type PackContextResponse } from '../../services/apiClient';
 import { getVoiceDisplayLabel, synthesizeSingleLine, type TtsVoiceOption } from '../../services/ttsClient';
 import {
   BottomSheet,
   Button,
   ConfirmDialog,
+  Dialog,
   Drawer,
   EmptyState,
+  FormField,
   IconButton,
   Input,
   SegmentedControl,
+  Select,
   StatusPill,
   Tabs,
   Textarea,
 } from '../../ui';
+import { buildCombinedAgentBundle } from '../launcher/PackSkillModal';
 import { ClaimsDialog } from './ClaimsDialog';
 import { ScriptCharacterVoicesPanel } from './ScriptCharacterVoicesPanel';
+import { ScriptImportReviewModal } from './ScriptImportReviewModal';
 import { ShotDetailEditor } from './ShotDetailEditor';
+
+const NARRATIVE_STRUCTURES = [
+  { value: 'hook-problem-solution-cta', label: 'Hook 3s -> Vấn đề -> Giải pháp -> Kêu gọi đăng ký' },
+  { value: 'myth-vs-fact', label: 'Lầm tưởng vs Sự thật (Explainer sắc nét)' },
+  { value: 'story-turning-point', label: 'Kể chuyện cao trào -> Bước ngoặt -> Bài học' },
+  { value: 'top-list-countdown', label: 'Danh sách 3–5 điểm cốt lõi (Nhịp nhanh)' },
+] as const;
 
 export interface ScriptViewProps {
   project: Project;
+  activePack: ProductionPack;
+  activePackContext?: PackContextResponse | null;
+  stepWarnings?: readonly string[];
   localVoices: readonly TtsVoiceOption[];
   ttsProgress: { done: number; total: number; label: string } | null;
   focusTarget?: { shotId?: string; section?: ErrorTargetSection; nonce?: number } | null;
@@ -62,6 +84,9 @@ export interface ScriptViewProps {
 
 export function ScriptView({
   project,
+  activePack,
+  activePackContext,
+  stepWarnings = [],
   localVoices,
   ttsProgress,
   focusTarget,
@@ -78,6 +103,12 @@ export function ScriptView({
   const [tabletDrawerOpen, setTabletDrawerOpen] = useState(false);
   const [claimsOpen, setClaimsOpen] = useState(false);
   const [samplesOpen, setSamplesOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [aiPromptModalOpen, setAiPromptModalOpen] = useState(false);
+  const [aiTopic, setAiTopic] = useState(() => project.script.meta.topic || '');
+  const [aiStructure, setAiStructure] = useState<string>(NARRATIVE_STRUCTURES[0].value);
+  const [warningsExpanded, setWarningsExpanded] = useState(false);
+  const [copiedSkillBundle, setCopiedSkillBundle] = useState(false);
   const [pendingDeleteShotId, setPendingDeleteShotId] = useState<string | null>(null);
   const [synthesizingKey, setSynthesizingKey] = useState<string | null>(null);
   const [previewingCharacterId, setPreviewingCharacterId] = useState<string | null>(null);
@@ -550,6 +581,72 @@ export function ScriptView({
     onNotify('success', `Đã đồng bộ ${nextScript.shots.length} cảnh từ JSON nâng cao sang biểu mẫu.`);
   };
 
+  const handleCopySkillBundle = async () => {
+    try {
+      const ctx = activePackContext ?? (await studioApi.getPackContext(activePack.id));
+      await navigator.clipboard.writeText(buildCombinedAgentBundle(ctx));
+      setCopiedSkillBundle(true);
+      setTimeout(() => setCopiedSkillBundle(false), 2000);
+      onNotify(
+        'success',
+        `Đã sao chép Skill + Danh mục tài sản sống (${ctx.assetCatalog.scenes.length} bối cảnh, ${ctx.assetCatalog.props.length} đạo cụ) cho Agent.`,
+      );
+    } catch {
+      onNotify('error', 'Không thể lấy hoặc sao chép gói Skill + Tài sản của gói này.');
+    }
+  };
+
+  const handleCopyTopicPromptForAgent = async () => {
+    try {
+      const ctx = activePackContext ?? (await studioApi.getPackContext(activePack.id));
+      const structureLabel =
+        NARRATIVE_STRUCTURES.find((s) => s.value === aiStructure)?.label ?? aiStructure;
+      const prompt = [
+        `Hãy viết kịch bản video hoàn chỉnh theo chuẩn \`.vscript.md\` cho gói **${activePack.meta.name}** (\`${activePack.id}\`).`,
+        `- **Chủ đề:** ${aiTopic.trim() || '(Chưa nhập — hãy gợi ý 1 chủ đề hấp dẫn)'}`,
+        `- **Cấu trúc kể chuyện:** ${structureLabel}`,
+        `- **Tỷ lệ khung hình:** ${activePack.meta.defaultAspectRatio}`,
+        '- **Yêu cầu bắt buộc:** Trả về nguyên khối `.vscript.md` hợp lệ, dùng đúng mã scene/prop/pose/mood có trong Danh mục tài sản dưới đây, tốc độ lời thoại 120–170 từ/phút, có câu mở đầu thu hút và lời kết đăng ký kênh.',
+        '',
+        buildCombinedAgentBundle(ctx),
+      ].join('\n');
+      await navigator.clipboard.writeText(prompt);
+      onNotify('success', 'Đã sao chép Prompt tạo kịch bản hoàn chỉnh. Dán cho Agent rồi nạp kết quả lại đây.');
+      setAiPromptModalOpen(false);
+    } catch {
+      onNotify('error', 'Không thể sao chép Prompt tạo kịch bản.');
+    }
+  };
+
+  const handleConfirmManualImport = (payload: {
+    script: Script;
+    characters: Character[];
+    sourceVscript: string;
+    format: 'vscript-md' | 'legacy-json';
+  }) => {
+    lastCommittedRef.current = payload.script;
+    setHistory((prev) => pushHistory(prev, payload.script));
+    onUpdateProject((prev) => {
+      const nextTopic = payload.script.meta.topic.trim();
+      return {
+        ...prev,
+        name: nextTopic || prev.name,
+        packId: activePack.id,
+        packVersion: activePack.version,
+        sourceVscript: payload.sourceVscript,
+        characters: payload.characters.length > 0 ? payload.characters : prev.characters,
+        script: payload.script,
+        audioMap: {},
+      };
+    });
+    setSelectedShotId(payload.script.shots[0]?.id ?? '');
+    setMode('form');
+    onNotify(
+      'success',
+      `Đã nạp kịch bản (${payload.format === 'vscript-md' ? '.vscript.md' : 'JSON'}): ${payload.script.shots.length} cảnh.`,
+    );
+  };
+
   const renderShotListHeader = (onPicked?: () => void) => (
     <div className="space-y-2">
       <div className="flex items-center gap-2 min-w-0">
@@ -703,13 +800,50 @@ export function ScriptView({
       {/* Toolbar cố định */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-lg sm:text-xl font-bold tracking-tight text-text truncate">Soạn & chỉnh kịch bản</h1>
+          <h1 className="text-lg sm:text-xl font-bold tracking-tight text-text truncate">
+            Kịch bản · {activePack.meta.shortName}
+          </h1>
           <p className="text-xs text-text-muted font-mono tabular-nums mt-0.5 truncate">
             {project.script.shots.length} cảnh · Tổng ước tính {formatDurationVietnamese(timeline.totalDurationMs)}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button
+            variant="primary"
+            size="sm"
+            className="whitespace-nowrap"
+            leftIcon={<UploadCloud className="w-4 h-4" />}
+            onClick={() => setImportModalOpen(true)}
+          >
+            {VI.app.actions.importScript}
+          </Button>
+
+          <Button
+            variant="soft"
+            size="sm"
+            className="whitespace-nowrap"
+            leftIcon={
+              copiedSkillBundle ? <Check className="w-4 h-4 text-success" /> : <Copy className="w-4 h-4" />
+            }
+            onClick={() => void handleCopySkillBundle()}
+          >
+            {copiedSkillBundle ? 'Đã copy gói Agent' : VI.app.actions.copySkillBundle}
+          </Button>
+
+          <Button
+            variant="secondary"
+            size="sm"
+            className="whitespace-nowrap"
+            leftIcon={<Wand2 className="w-4 h-4" />}
+            onClick={() => {
+              setAiTopic(project.script.meta.topic || '');
+              setAiPromptModalOpen(true);
+            }}
+          >
+            Tạo Prompt AI
+          </Button>
+
           <div className="inline-flex items-center gap-1">
             <IconButton
               label="Hoàn tác (Ctrl+Z)"
@@ -729,35 +863,59 @@ export function ScriptView({
             />
           </div>
 
-          <Button
-            variant="secondary"
-            size="sm"
-            leftIcon={<ShieldCheck className="w-4 h-4" />}
-            onClick={() => setClaimsOpen(true)}
-          >
-            Kiểm duyệt {unverifiedClaims > 0 ? `(${unverifiedClaims})` : ''}
-          </Button>
+          {unverifiedClaims > 0 && (
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<ShieldCheck className="w-4 h-4" />}
+              onClick={() => setClaimsOpen(true)}
+            >
+              Kiểm duyệt ({unverifiedClaims})
+            </Button>
+          )}
 
           <Button
             variant="secondary"
-            size="sm"
-            leftIcon={<Sparkles className="w-4 h-4" />}
-            onClick={() => setSamplesOpen(true)}
-          >
-            Kịch bản mẫu
-          </Button>
-
-          <Button
-            variant="primary"
             size="sm"
             loading={Boolean(ttsProgress)}
             leftIcon={<Volume2 className="w-4 h-4" />}
+            disabled={project.script.shots.length === 0}
             onClick={onSynthesizeAll}
           >
             {ttsProgress ? `${ttsProgress.done}/${ttsProgress.total}` : VI.app.actions.synthesizeAll}
           </Button>
         </div>
       </div>
+
+      {/* Collapsible validation warnings banner (relocated cleanly from old bottom-left sidebar) */}
+      {stepWarnings.length > 0 && (
+        <div className="shrink-0 rounded-[var(--radius-md)] bg-warning-soft/60 border border-warning/30 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setWarningsExpanded((v) => !v)}
+            className="w-full px-3.5 py-2 flex items-center justify-between gap-2 text-xs font-medium text-warning hover:bg-warning-soft transition-colors"
+          >
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                {stepWarnings.length} lưu ý kịch bản: {stepWarnings[0]}
+              </span>
+            </span>
+            {warningsExpanded ? (
+              <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+            )}
+          </button>
+          {warningsExpanded && (
+            <ul className="px-4 pb-2.5 pt-1 text-xs text-text-muted list-disc pl-8 space-y-1 border-t border-warning/20">
+              {stepWarnings.map((w, i) => (
+                <li key={i}>{w}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {/* Mode Tabs cố định: Biểu mẫu / JSON nâng cao */}
       <div className="shrink-0">
@@ -783,15 +941,15 @@ export function ScriptView({
             <EmptyState
               icon={<FileText className="w-5 h-5" />}
               title={VI.emptyStates.noShotsTitle}
-              description={VI.emptyStates.noShotsDesc}
+              description="Nhập file .vscript.md / .json từ Agent bên ngoài, sao chép gói Skill + Tài sản, hoặc thêm cảnh thủ công."
               action={
-                <Button variant="primary" leftIcon={<Plus className="w-4 h-4" />} onClick={addNewShot}>
-                  Thêm cảnh đầu tiên
+                <Button variant="primary" leftIcon={<UploadCloud className="w-4 h-4" />} onClick={() => setImportModalOpen(true)}>
+                  {VI.app.actions.importScript}
                 </Button>
               }
               secondaryAction={
-                <Button variant="secondary" onClick={() => setSamplesOpen(true)}>
-                  Nạp kịch bản mẫu v3.2
+                <Button variant="secondary" leftIcon={<Plus className="w-4 h-4" />} onClick={addNewShot}>
+                  Thêm cảnh đầu tiên
                 </Button>
               }
             />
@@ -851,6 +1009,8 @@ export function ScriptView({
                 {selectedShot && (
                   <ShotDetailEditor
                     project={project}
+                    activePack={activePack}
+                    activePackContext={activePackContext}
                     shot={selectedShot}
                     shotDurationMs={shotDurationMap.get(selectedShot.id) ?? 0}
                     localVoices={localVoices}
@@ -1008,6 +1168,65 @@ export function ScriptView({
         description="Cảnh này cùng toàn bộ lời thoại và đạo cụ bên trong sẽ bị xóa khỏi kịch bản. Bạn có thể bấm Hoàn tác (Ctrl+Z) nếu đổi ý."
         confirmLabel="Xóa cảnh"
       />
+
+      {/* Manual Script Import & Non-Destructive Review Modal */}
+      <ScriptImportReviewModal
+        open={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        activePack={activePack}
+        activePackContext={activePackContext}
+        existingCharacters={project.characters}
+        onConfirmImport={handleConfirmManualImport}
+        onNotify={onNotify}
+      />
+
+      {/* Topic-Agnostic AI Prompt Builder Dialog */}
+      <Dialog
+        open={aiPromptModalOpen}
+        onClose={() => setAiPromptModalOpen(false)}
+        title="Tạo Prompt viết kịch bản cho AI Agent"
+        description={`Tự động ghép chủ đề + cấu trúc kể chuyện với SKILL.md và danh mục tài nguyên sống của gói ${activePack.meta.shortName}.`}
+        size="md"
+        footer={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setAiPromptModalOpen(false)}>
+              Đóng
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              leftIcon={<Copy className="w-3.5 h-3.5" />}
+              onClick={() => void handleCopyTopicPromptForAgent()}
+            >
+              Copy Prompt hoàn chỉnh
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3.5">
+          <FormField label="Chủ đề video (bất kỳ lĩnh vực nào)">
+            {({ id }) => (
+              <Textarea
+                id={id}
+                rows={3}
+                value={aiTopic}
+                onChange={(e) => setAiTopic(e.target.value)}
+                placeholder="VD: Vì sao ngủ trưa quá 30 phút lại mệt hơn? Hoặc câu chuyện lịch sử, khoa học, tài chính..."
+              />
+            )}
+          </FormField>
+          <FormField label="Cấu trúc kể chuyện">
+            {({ id }) => (
+              <Select
+                id={id}
+                value={aiStructure}
+                onChange={(e) => setAiStructure(e.target.value)}
+                options={NARRATIVE_STRUCTURES.map((s) => ({ value: s.value, label: s.label }))}
+              />
+            )}
+          </FormField>
+        </div>
+      </Dialog>
     </div>
   );
 }

@@ -1,15 +1,20 @@
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   ClipboardList,
   Code2,
+  Copy,
   Download,
   ExternalLink,
   FileJson,
   FileText,
   Film,
+  FolderOpen,
   Gauge,
   Grid2x2,
+  Lock,
+  PlusCircle,
   ShieldCheck,
   Sparkles,
   Square,
@@ -17,6 +22,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ProductionPack } from '../../../packs';
 import { CAPTION_STYLE_LABELS, MUSIC_MANIFEST } from '../../../shared/assets';
 import type { GoldenWebGlBaseline } from '../../../shared/goldenFixtures';
 import {
@@ -71,8 +77,26 @@ import {
 
 const GOLDEN_BASELINE_STORAGE_KEY = 'cartoon-studio-classic-golden-v1';
 
+/**
+ * Browser-safe mirror of server sanitizeProductSlug so the UI previews the exact
+ * `product/<YYYYMMDD-HHmmss>_<slug>/` output structure before rendering.
+ */
+export function previewProductSlug(raw: string): string {
+  const normalized = (raw || 'video')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return normalized || 'video';
+}
+
 export interface ExportViewProps {
   project: Project;
+  activePack: ProductionPack;
   timeline: Timeline;
   capabilities: SystemCapabilities | null;
   exporting: boolean;
@@ -83,7 +107,9 @@ export interface ExportViewProps {
   onStartExport: () => Promise<void>;
   onCancelExport: () => void;
   onSynthesizeAll: () => void;
+  onCreateNewVideo: () => void;
   onJumpTo: (target: { tab: ErrorTargetTab; shotId?: string; section?: ErrorTargetSection }) => void;
+  onNotify?: (tone: 'success' | 'error' | 'warning' | 'info', message: string) => void;
 }
 
 interface PreflightItem {
@@ -98,6 +124,7 @@ interface PreflightItem {
 
 export function ExportView({
   project,
+  activePack,
   timeline,
   capabilities,
   exporting,
@@ -108,9 +135,12 @@ export function ExportView({
   onStartExport,
   onCancelExport,
   onSynthesizeAll,
+  onCreateNewVideo,
   onJumpTo,
+  onNotify,
 }: ExportViewProps) {
   const [rawQaDialogOpen, setRawQaDialogOpen] = useState(false);
+  const [copiedPath, setCopiedPath] = useState(false);
   const [contactSheetOpen, setContactSheetOpen] = useState(false);
   const [testingDet, setTestingDet] = useState(false);
   const [detReport, setDetReport] = useState<{
@@ -452,13 +482,85 @@ export function ExportView({
     }
   };
 
+  const lockedAspectRatio: AspectRatio =
+    project.settings.aspectRatio ?? activePack.meta.defaultAspectRatio;
+  const lockedFps = activePack.engine.defaultFps || 30;
+  const lockedLufs = activePack.audio.targetLufs || -14;
+  const lockedDims = getStageDimensionsForAspectRatio(
+    lockedAspectRatio,
+    project.settings.exportPreset,
+  );
+  const destinationSlug = useMemo(
+    () => previewProductSlug(project.script.meta.topic || project.name || activePack.id),
+    [project.script.meta.topic, project.name, activePack.id],
+  );
+
+  // Đồng bộ tự động các thông số chuẩn bị khóa theo gói sản xuất đang chọn
+  useEffect(() => {
+    const fullDims = getStageDimensionsForAspectRatio(lockedAspectRatio, 'final-1080p');
+    const needsSync =
+      project.settings.fps !== lockedFps ||
+      project.settings.loudnessTargetLufs !== lockedLufs ||
+      project.settings.aspectRatio !== lockedAspectRatio ||
+      project.settings.width !== fullDims.width ||
+      project.settings.height !== fullDims.height;
+    if (!needsSync) return;
+    onUpdateProject((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        aspectRatio: lockedAspectRatio,
+        width: fullDims.width,
+        height: fullDims.height,
+        fps: lockedFps,
+        loudnessTargetLufs: lockedLufs,
+      },
+    }));
+  }, [
+    lockedAspectRatio,
+    lockedFps,
+    lockedLufs,
+    project.settings.aspectRatio,
+    project.settings.fps,
+    project.settings.height,
+    project.settings.loudnessTargetLufs,
+    project.settings.width,
+    onUpdateProject,
+  ]);
+
+  const handleCopyOutputPath = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedPath(true);
+      onNotify?.('success', 'Đã sao chép đường dẫn thư mục đầu ra.');
+      window.setTimeout(() => setCopiedPath(false), 1800);
+    } catch {
+      onNotify?.('error', 'Không thể sao chép đường dẫn vào clipboard.');
+    }
+  };
+
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-lg sm:text-xl font-bold tracking-tight text-text">Xuất video & Báo cáo chất lượng</h1>
-        <p className="text-xs sm:text-sm text-text-muted mt-0.5">
-          Rà soát danh mục kiểm tra trước khi xuất, chọn định dạng cơ bản và tải về MP4, phụ đề SRT cùng báo cáo QA.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-lg sm:text-xl font-bold tracking-tight text-text">
+            Xuất video & Lưu hồ sơ thành phẩm
+          </h1>
+          <p className="text-xs sm:text-sm text-text-muted mt-0.5">
+            Thông số kỹ thuật được tự động chuẩn hóa theo gói{' '}
+            <span className="font-semibold text-text">{activePack.meta.name}</span>. Video và kịch bản sẽ được lưu cặp vào thư mục{' '}
+            <code className="font-mono text-[11px] text-primary">product/</code>.
+          </p>
+        </div>
+        <Button
+          variant="secondary"
+          size="sm"
+          leftIcon={<PlusCircle className="w-4 h-4" />}
+          disabled={exporting}
+          onClick={onCreateNewVideo}
+        >
+          Tạo video mới
+        </Button>
       </div>
 
       {/* Hàng 1: Preflight Checklist + Tùy chọn & Tiến độ xuất */}
@@ -466,7 +568,7 @@ export function ExportView({
         {/* Cột trái: Preflight Checklist */}
         <Card
           title="Kiểm tra trước khi xuất (Preflight)"
-          subtitle="Đảm bảo video đạt chuẩn dọc 9:16, đầy đủ giọng đọc và không còn thông tin chưa kiểm chứng."
+          subtitle={`Đảm bảo video đạt chuẩn ${lockedAspectRatio} của gói ${activePack.meta.shortName}, đầy đủ giọng đọc và không tràn chữ.`}
           className="lg:col-span-6"
           badge={
             <StatusPill tone={passedCount === preflightItems.length ? 'success' : 'warning'} dot>
@@ -527,6 +629,24 @@ export function ExportView({
             }
           >
             <div className="space-y-4">
+              {/* Dải thông số tự động khóa theo gói sản xuất */}
+              <div className="p-3 rounded-[var(--radius-md)] border border-primary/25 bg-primary-soft/40 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-6 h-6 rounded-[var(--radius-sm)] bg-primary/15 text-primary inline-flex items-center justify-center shrink-0">
+                    <Lock className="w-3.5 h-3.5" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-text truncate">
+                      Thông số tự khóa theo gói: {activePack.meta.shortName}
+                    </div>
+                    <div className="text-[11px] text-text-muted font-mono tabular-nums">
+                      {lockedAspectRatio} · {lockedDims.width}×{lockedDims.height} · {lockedFps} fps · {lockedLufs} LUFS · AAC 48kHz
+                    </div>
+                  </div>
+                </div>
+                <StatusPill tone="info">Chuẩn hóa tự động</StatusPill>
+              </div>
+
               <FormField
                 label="Chế độ kết xuất video"
                 hint={
@@ -573,14 +693,11 @@ export function ExportView({
                         }))
                       }
                       options={(() => {
-                        const ar: AspectRatio =
-                          project.settings.aspectRatio ??
-                          (project.settings.width > project.settings.height ? '16:9' : '9:16');
-                        const fullD = getStageDimensionsForAspectRatio(ar, 'final-1080p');
-                        const draftD = getStageDimensionsForAspectRatio(ar, 'draft-540p');
+                        const fullD = getStageDimensionsForAspectRatio(lockedAspectRatio, 'final-1080p');
+                        const draftD = getStageDimensionsForAspectRatio(lockedAspectRatio, 'draft-540p');
                         return [
-                          { value: 'final-1080p', label: `Chính thức ${fullD.width}×${fullD.height} (${ar} · 30fps)` },
-                          { value: 'draft-540p', label: `Bản nháp nhanh ${draftD.width}×${draftD.height} (${ar} · 15fps)` },
+                          { value: 'final-1080p', label: `Chính thức ${fullD.width}×${fullD.height} (${lockedAspectRatio} · ${lockedFps}fps)` },
+                          { value: 'draft-540p', label: `Bản nháp nhanh ${draftD.width}×${draftD.height} (${lockedAspectRatio} · 15fps)` },
                         ];
                       })()}
                     />
@@ -728,21 +845,17 @@ export function ExportView({
                     }
                   />
 
-                  <FormField label="Tốc độ khung hình (FPS)">
+                  <FormField
+                    label="Tốc độ khung hình (FPS)"
+                    hint={`Tự động khóa ở ${lockedFps} fps theo chuẩn gói ${activePack.meta.shortName}.`}
+                  >
                     {({ id }) => (
-                      <Select
+                      <Input
                         id={id}
-                        value={String(project.settings.fps)}
-                        onChange={(e) =>
-                          onUpdateProject((prev) => ({
-                            ...prev,
-                            settings: { ...prev.settings, fps: Number(e.target.value) || 30 },
-                          }))
-                        }
-                        options={[
-                          { value: '24', label: '24 fps (Điện ảnh)' },
-                          { value: '30', label: '30 fps (Chuẩn Shorts/Reels)' },
-                        ]}
+                        readOnly
+                        disabled
+                        className="font-mono tabular-nums opacity-80"
+                        value={`${lockedFps} fps (Khóa theo gói)`}
                       />
                     )}
                   </FormField>
@@ -770,21 +883,17 @@ export function ExportView({
                     )}
                   </FormField>
 
-                  <FormField label="Chuẩn âm lượng đầu ra (LUFS)">
+                  <FormField
+                    label="Chuẩn âm lượng đầu ra (LUFS)"
+                    hint={`Tự động khóa ở ${lockedLufs} LUFS theo chuẩn gói ${activePack.meta.shortName}.`}
+                  >
                     {({ id }) => (
                       <Input
                         id={id}
-                        type="number"
-                        min={-20}
-                        max={-10}
-                        className="font-mono tabular-nums"
-                        value={project.settings.loudnessTargetLufs}
-                        onChange={(e) =>
-                          onUpdateProject((prev) => ({
-                            ...prev,
-                            settings: { ...prev.settings, loudnessTargetLufs: Number(e.target.value) || -14 },
-                          }))
-                        }
+                        readOnly
+                        disabled
+                        className="font-mono tabular-nums opacity-80"
+                        value={`${lockedLufs} LUFS (Khóa theo gói)`}
                       />
                     )}
                   </FormField>
@@ -823,6 +932,21 @@ export function ExportView({
                 >
                   Tải Shot Plan (.md)
                 </Button>
+              </div>
+
+              {/* Xem trước thư mục đích lưu cặp .mp4 + .vscript.md */}
+              <div className="p-3 rounded-[var(--radius-md)] border border-border bg-surface-subtle/60 space-y-1.5">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                  <FolderOpen className="w-3.5 h-3.5 text-primary" />
+                  <span>Thư mục lưu thành phẩm tự động (2 tệp đồng bộ)</span>
+                </div>
+                <div className="font-mono text-xs text-text break-all">
+                  product/&lt;YYYYMMDD-HHmmss&gt;_{destinationSlug}/
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-text-muted">
+                  <span>├─ {destinationSlug}.mp4</span>
+                  <span>└─ {destinationSlug}.vscript.md</span>
+                </div>
               </div>
 
               {/* Hành động chính: Xuất video */}
@@ -865,7 +989,7 @@ export function ExportView({
                 </div>
               )}
 
-              {/* Thẻ tải kết quả MP4 / SRT / QA JSON */}
+              {/* Thẻ tải kết quả MP4 / SRT / QA JSON & Thư mục product/ */}
               {exportResult && (
                 <div className="p-4 rounded-[var(--radius-md)] bg-success-soft/60 border border-success/30 space-y-3">
                   <div className="flex items-center justify-between gap-2">
@@ -881,6 +1005,36 @@ export function ExportView({
                           : 'WebM'}
                     </StatusPill>
                   </div>
+
+                  {exportResult.productOutput && (
+                    <div className="p-3 rounded-[var(--radius-md)] bg-surface/90 border border-success/30 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-text flex items-center gap-1.5">
+                          <FolderOpen className="w-3.5 h-3.5 text-success" />
+                          Đã lưu bộ thành phẩm tại:
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          leftIcon={copiedPath ? <Check className="w-3.5 h-3.5 text-success" /> : <Copy className="w-3.5 h-3.5" />}
+                          onClick={() =>
+                            void handleCopyOutputPath(
+                              exportResult.productOutput?.outputDir || exportResult.productOutput?.relativeOutputDir || '',
+                            )
+                          }
+                        >
+                          {copiedPath ? 'Đã chép' : 'Chép đường dẫn'}
+                        </Button>
+                      </div>
+                      <div className="font-mono text-xs text-primary break-all">
+                        {exportResult.productOutput.relativeOutputDir}/
+                      </div>
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono text-text-muted">
+                        <span>• {exportResult.productOutput.videoFileName}</span>
+                        <span>• {exportResult.productOutput.scriptFileName}</span>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <a
@@ -901,6 +1055,20 @@ export function ExportView({
                     </a>
                     <Button variant="secondary" size="md" leftIcon={<FileJson className="w-4 h-4" />} onClick={downloadQaJson}>
                       Tải QA JSON
+                    </Button>
+                  </div>
+
+                  <div className="pt-2 border-t border-success/25 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-text-muted">
+                      Phiên xuất đã hoàn tất. Bạn có thể bắt đầu phiên mới sạch sẽ với bất kỳ thể loại nào.
+                    </span>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      leftIcon={<PlusCircle className="w-3.5 h-3.5" />}
+                      onClick={onCreateNewVideo}
+                    >
+                      Tạo video mới
                     </Button>
                   </div>
 

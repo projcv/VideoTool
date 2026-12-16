@@ -1,10 +1,9 @@
 import type { Project } from '../../shared/schemas';
 import { buildTimeline, makeLineKey } from '../../shared/timeline';
-import { resolveProjectStyles } from '../../styles';
 import type { SystemCapabilities } from '../services/apiClient';
 import type { LocalTtsHealth } from '../services/ttsClient';
 
-export type TabId = 'studio' | 'script' | 'characters' | 'preview' | 'export';
+export type TabId = 'script' | 'characters' | 'preview' | 'export';
 
 export type StepBadgeState = 'pending' | 'attention' | 'done';
 
@@ -14,6 +13,8 @@ export interface StepStatusSummary {
   badgeLabel: 'Chưa làm' | 'Cần chú ý' | 'Hoàn tất';
   reason: string;
   issueCount: number;
+  hasBlockingErrors: boolean;
+  warnings: string[];
   canProceed: boolean;
 }
 
@@ -31,11 +32,11 @@ function makeBadgeLabel(state: StepBadgeState): 'Chưa làm' | 'Cần chú ý' |
 }
 
 /**
- * Suy ra trạng thái 5 bước theo hành trình từ dữ liệu thật của dự án.
- * Hoàn toàn thuần TypeScript và tất định.
+ * Suy ra trạng thái 4 bước tinh gọn (Kịch bản -> Tài nguyên -> Xem trước -> Xuất video)
+ * từ dữ liệu phiên làm việc hiện tại. Tách bạch rõ blocking errors (chấm đỏ) và warnings (hiện gọn trong bước 1).
  */
 export function computeAllStepStatuses(input: StepStatusInput): Record<TabId, StepStatusSummary> {
-  const { project, capabilities, localTtsHealth, hasExportedSuccessfully = false } = input;
+  const { project, capabilities, hasExportedSuccessfully = false } = input;
 
   if (!project) {
     const empty = (stepId: TabId, reason: string): StepStatusSummary => ({
@@ -44,12 +45,13 @@ export function computeAllStepStatuses(input: StepStatusInput): Record<TabId, St
       badgeLabel: 'Chưa làm',
       reason,
       issueCount: 0,
+      hasBlockingErrors: false,
+      warnings: [],
       canProceed: false,
     });
     return {
-      studio: empty('studio', 'Đang tải dự án.'),
-      script: empty('script', 'Chưa có kịch bản.'),
-      characters: empty('characters', 'Chưa có nhân vật.'),
+      script: empty('script', 'Nhập hoặc tạo kịch bản để bắt đầu.'),
+      characters: empty('characters', 'Quản lý nhân vật, bối cảnh và đạo cụ dùng lại.'),
       preview: empty('preview', 'Chưa có timeline để xem trước.'),
       export: empty('export', 'Chưa đủ dữ liệu để xuất video.'),
     };
@@ -57,10 +59,7 @@ export function computeAllStepStatuses(input: StepStatusInput): Record<TabId, St
 
   const shots = project.script.shots;
   const charIds = new Set(project.characters.map((c) => c.id));
-  const styleWarnings = shots.length > 0 ? resolveProjectStyles(project.script, project.style).warnings : [];
-  const ttsReady = Boolean(localTtsHealth?.reachable || (project.settings.ttsFallbackGemini && capabilities?.geminiConfigured));
 
-  // Đếm tổng câu thoại và tỷ lệ phủ WAV
   let totalLines = 0;
   let readyWavLines = 0;
   let emptyLines = 0;
@@ -81,121 +80,114 @@ export function computeAllStepStatuses(input: StepStatusInput): Record<TabId, St
   const timeline = shots.length > 0 ? buildTimeline(project.script, project.audioMap, project.settings) : null;
   const totalDurationMs = timeline?.totalDurationMs ?? 0;
   const unverifiedClaims = (project.script.claims ?? []).filter((c) => !c.verified).length;
-  const topicFilled = project.script.meta.topic.trim().length > 0;
 
-  // 1. Tạo video
-  let studioState: StepBadgeState = 'pending';
-  let studioReason = 'Nhập chủ đề, chọn phong cách và nạp kịch bản để bắt đầu.';
-  let studioIssues = 0;
-  if (topicFilled && shots.length > 0) {
-    const ttsProblem = capabilities !== undefined && localTtsHealth !== undefined && !ttsReady ? 1 : 0;
-    studioIssues = styleWarnings.length + ttsProblem;
-    if (studioIssues > 0) {
-      studioState = 'attention';
-      studioReason =
-        ttsProblem > 0
-          ? 'Chưa kết nối giọng đọc cục bộ hoặc dịch vụ giọng đọc dự phòng.'
-          : `Có ${styleWarnings.length} cảnh báo cần lưu ý trong cấu hình Phong cách.`;
-    } else {
-      studioState = 'done';
-      studioReason = 'Chủ đề, phong cách và cấu hình đầu vào đã sẵn sàng.';
-    }
-  } else if (topicFilled) {
-    studioState = 'attention';
-    studioIssues = 1;
-    studioReason = 'Đã có chủ đề nhưng chưa có cảnh nào trong kịch bản.';
-  }
-
-  // 2. Kịch bản
+  // 1. Kịch bản
   let scriptState: StepBadgeState = 'pending';
-  let scriptReason = 'Chưa có cảnh nào trong kịch bản.';
+  let scriptReason = 'Nhập file .vscript.md / .json hoặc thêm cảnh đầu tiên.';
   let scriptIssues = 0;
+  let scriptBlocking = false;
+  const scriptWarnings: string[] = [];
+
   if (shots.length > 0) {
-    const durationWarn = totalDurationMs < 60_000 ? 1 : 0;
+    const durationWarn = totalDurationMs < 30_000 ? 1 : 0;
+    if (emptyLines > 0) {
+      scriptBlocking = true;
+      scriptWarnings.push(`Còn ${emptyLines} câu thoại đang bỏ trống nội dung.`);
+    }
+    if (missingSpeakers > 0) {
+      scriptBlocking = true;
+      scriptWarnings.push(`Có ${missingSpeakers} tham chiếu nhân vật chưa tồn tại trong danh sách diễn viên.`);
+    }
+    if (unverifiedClaims > 0) {
+      scriptWarnings.push(`Còn ${unverifiedClaims} dữ kiện/số liệu chưa xác minh nguồn.`);
+    }
+    if (durationWarn > 0) {
+      scriptWarnings.push('Tổng thời lượng ước tính đang ngắn dưới 30 giây.');
+    }
+
     scriptIssues = emptyLines + missingSpeakers + unverifiedClaims + durationWarn;
     if (scriptIssues > 0) {
       scriptState = 'attention';
-      if (emptyLines > 0) scriptReason = `Còn ${emptyLines} câu thoại đang bỏ trống.`;
-      else if (missingSpeakers > 0) scriptReason = `Có ${missingSpeakers} tham chiếu nhân vật chưa khớp danh sách.`;
-      else if (unverifiedClaims > 0) scriptReason = `Còn ${unverifiedClaims} khẳng định số liệu chưa xác minh nguồn.`;
-      else scriptReason = 'Tổng thời lượng hiện dưới mức khuyến nghị 60 giây.';
+      scriptReason = scriptWarnings[0] ?? 'Có cảnh báo cần kiểm tra trong kịch bản.';
     } else {
       scriptState = 'done';
-      scriptReason = `${shots.length} cảnh hợp lệ, không còn cảnh báo chặn.`;
+      scriptReason = `${shots.length} cảnh sẵn sàng, không có lỗi chặn.`;
     }
   }
 
-  // 3. Nhân vật
-  let charState: StepBadgeState = 'pending';
-  let charReason = 'Chưa có nhân vật nào trong dự án.';
+  // 2. Tài nguyên (Nhân vật, Bối cảnh, Vật thể dùng lại)
+  let charState: StepBadgeState = 'done';
+  let charReason = `${project.characters.length} nhân vật trong phiên hiện tại.`;
   let charIssues = 0;
-  if (project.characters.length > 0) {
-    if (missingSpeakers > 0) {
-      charState = 'attention';
-      charIssues = missingSpeakers;
-      charReason = `Kịch bản đang gọi ${missingSpeakers} mã nhân vật chưa tồn tại.`;
-    } else {
-      charState = 'done';
-      charReason = `${project.characters.length} nhân vật đã khớp 100% với kịch bản.`;
-    }
+  let charBlocking = false;
+  const charWarnings: string[] = [];
+
+  if (missingSpeakers > 0) {
+    charState = 'attention';
+    charIssues = missingSpeakers;
+    charBlocking = true;
+    charReason = `Kịch bản đang gọi ${missingSpeakers} nhân vật chưa tồn tại.`;
+    charWarnings.push(charReason);
+  } else if (project.characters.length === 0) {
+    charState = 'pending';
+    charReason = 'Chưa có nhân vật trong phiên (hoặc dùng chế độ sơ đồ không nhân vật).';
   }
 
-  // 4. Xem trước
+  // 3. Xem trước
   let previewState: StepBadgeState = 'pending';
-  let previewReason = 'Cần có ít nhất 1 cảnh trong kịch bản để dựng timeline.';
+  let previewReason = 'Cần ít nhất 1 cảnh trong kịch bản để xem trước.';
   let previewIssues = 0;
+  const previewWarnings: string[] = [];
   if (shots.length > 0 && totalDurationMs > 0) {
     const missingWav = Math.max(0, totalLines - readyWavLines);
     if (totalLines > 0 && missingWav > 0) {
       previewState = 'attention';
       previewIssues = missingWav;
-      previewReason = `Đã dựng hình nhưng còn thiếu ${missingWav}/${totalLines} câu giọng đọc WAV.`;
+      previewReason = `Còn thiếu ${missingWav}/${totalLines} câu giọng đọc WAV.`;
+      previewWarnings.push(previewReason);
     } else {
       previewState = 'done';
-      previewReason = 'Timeline và giọng đọc WAV đã đồng bộ đầy đủ để xem trước.';
+      previewReason = 'Sân khấu và giọng đọc WAV đã đồng bộ đầy đủ.';
     }
   }
 
-  // 5. Xuất video
+  // 4. Xuất video
   let exportState: StepBadgeState = 'pending';
-  let exportReason = 'Hoàn thiện kịch bản và giọng đọc trước khi xuất video.';
+  let exportReason = 'Hoàn thiện kịch bản trước khi xuất video.';
   let exportIssues = 0;
+  const exportWarnings: string[] = [];
   if (shots.length > 0) {
     const missingWav = Math.max(0, totalLines - readyWavLines);
-    const shortDuration = totalDurationMs < 60_000 ? 1 : 0;
     const missingFfmpeg = capabilities && !capabilities.ffmpegAvailable ? 1 : 0;
-    exportIssues = (missingWav > 0 ? 1 : 0) + shortDuration + missingFfmpeg + (unverifiedClaims > 0 ? 1 : 0);
+    exportIssues = (missingWav > 0 ? 1 : 0) + missingFfmpeg;
 
     if (hasExportedSuccessfully) {
       exportState = 'done';
-      exportReason = 'Đã xuất video thành công. Bạn có thể tải tệp hoặc xuất lại.';
+      exportReason = 'Đã xuất video thành công và lưu kho product/.';
     } else if (exportIssues === 0) {
       exportState = 'done';
-      exportReason = 'Đạt đủ toàn bộ kiểm tra trước khi xuất (Preflight).';
+      exportReason = 'Sẵn sàng kết xuất MP4 + .vscript.md vào product/.';
     } else {
       exportState = 'attention';
-      if (missingWav > 0) exportReason = `Còn thiếu ${missingWav} câu giọng đọc WAV trước khi xuất.`;
-      else if (shortDuration > 0) exportReason = 'Thời lượng video hiện dưới 60 giây.';
-      else if (missingFfmpeg > 0) exportReason = 'Chưa có trình đóng gói MP4 cục bộ — có thể xuất tạm định dạng WebM.';
-      else exportReason = `Còn ${unverifiedClaims} thông tin số liệu chưa xác minh.`;
+      if (missingWav > 0) {
+        exportReason = `Còn thiếu ${missingWav} câu giọng đọc WAV.`;
+        exportWarnings.push(exportReason);
+      } else {
+        exportReason = 'Chưa có FFmpeg cục bộ — có thể xuất WebM trên trình duyệt.';
+        exportWarnings.push(exportReason);
+      }
     }
   }
 
   return {
-    studio: {
-      stepId: 'studio',
-      state: studioState,
-      badgeLabel: makeBadgeLabel(studioState),
-      reason: studioReason,
-      issueCount: studioIssues,
-      canProceed: true,
-    },
     script: {
       stepId: 'script',
       state: scriptState,
       badgeLabel: makeBadgeLabel(scriptState),
       reason: scriptReason,
       issueCount: scriptIssues,
+      hasBlockingErrors: scriptBlocking,
+      warnings: scriptWarnings,
       canProceed: shots.length > 0,
     },
     characters: {
@@ -204,6 +196,8 @@ export function computeAllStepStatuses(input: StepStatusInput): Record<TabId, St
       badgeLabel: makeBadgeLabel(charState),
       reason: charReason,
       issueCount: charIssues,
+      hasBlockingErrors: charBlocking,
+      warnings: charWarnings,
       canProceed: true,
     },
     preview: {
@@ -212,6 +206,8 @@ export function computeAllStepStatuses(input: StepStatusInput): Record<TabId, St
       badgeLabel: makeBadgeLabel(previewState),
       reason: previewReason,
       issueCount: previewIssues,
+      hasBlockingErrors: false,
+      warnings: previewWarnings,
       canProceed: shots.length > 0 && totalDurationMs > 0,
     },
     export: {
@@ -220,6 +216,8 @@ export function computeAllStepStatuses(input: StepStatusInput): Record<TabId, St
       badgeLabel: makeBadgeLabel(exportState),
       reason: exportReason,
       issueCount: exportIssues,
+      hasBlockingErrors: false,
+      warnings: exportWarnings,
       canProceed: shots.length > 0,
     },
   };

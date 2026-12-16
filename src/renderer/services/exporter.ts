@@ -27,7 +27,7 @@ import {
   resolveProjectStyles,
   type ResolvedShotStyle,
 } from '../../styles';
-import { studioApi } from './apiClient';
+import { studioApi, type ProductExportArchiveResult } from './apiClient';
 import { buildMixedPreviewWav } from './audioMixer';
 import { loadExternalBackgroundTextures } from './externalBgLoader';
 
@@ -48,6 +48,7 @@ export interface ExportResult {
   srtUrl: string;
   srtFileName: string;
   qaReport: QaReport;
+  productOutput?: ProductExportArchiveResult;
 }
 
 /**
@@ -243,6 +244,7 @@ async function runRemotionServerExport(params: {
           srtUrl: studioApi.outUrl(project.id, st.result.srtFileName),
           srtFileName: st.result.srtFileName,
           qaReport: st.result.qaReport,
+          productOutput: st.result.productOutput,
         };
       }
 
@@ -361,6 +363,7 @@ async function runFfmpegPipeExport(params: {
       srtUrl: studioApi.outUrl(project.id, finished.srtFileName),
       srtFileName: finished.srtFileName,
       qaReport: finished.qaReport,
+      productOutput: finished.productOutput,
     };
   } catch (err) {
     await studioApi.cancelFfmpegExport(project.id, jobId);

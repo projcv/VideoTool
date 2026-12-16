@@ -23,7 +23,6 @@ import { formatTimecode } from '../../shared/timeline';
 import type { SystemCapabilities } from '../services/apiClient';
 import { StyleStudioPanel } from './StyleStudioPanel';
 import {
-  GEMINI_FALLBACK_VOICES,
   resolveVoiceForCharacter,
   type LocalTtsHealth,
   type TtsVoiceOption,
@@ -115,7 +114,7 @@ export function ProjectTab({
 
   const clampShots = (n: number) => Math.max(5, Math.min(30, Math.round(n) || 7));
   const totalLines = project.script.shots.reduce((sum, s) => sum + s.lines.length, 0);
-  const allVoices = [...localVoices, ...GEMINI_FALLBACK_VOICES];
+  const allVoices = [...localVoices];
 
   const specText = buildScriptPromptSpec(project, {
     shotCount: shotCountInput,
@@ -226,7 +225,7 @@ export function ProjectTab({
                 }
                 className="w-full h-9 px-2.5 bg-[#0F131C] border border-[#2B354B] rounded text-[#F1F5F9]"
               >
-                <option value="auto">Tự động nhận diện giọng Nam (Cục bộ / Dự phòng)</option>
+                <option value="auto">Tự động nhận diện giọng Nam (Cục bộ)</option>
                 {allVoices.map((v) => (
                   <option key={`m-${v.source}-${v.id}`} value={v.id}>
                     {v.label}
@@ -246,7 +245,7 @@ export function ProjectTab({
                 }
                 className="w-full h-9 px-2.5 bg-[#0F131C] border border-[#2B354B] rounded text-[#F1F5F9]"
               >
-                <option value="auto">Tự động nhận diện giọng Nữ (Cục bộ / Dự phòng)</option>
+                <option value="auto">Tự động nhận diện giọng Nữ (Cục bộ)</option>
                 {allVoices.map((v) => (
                   <option key={`f-${v.source}-${v.id}`} value={v.id}>
                     {v.label}
@@ -254,37 +253,6 @@ export function ProjectTab({
                 ))}
               </select>
             </div>
-          </div>
-
-          <div className="space-y-2.5 text-xs pt-1">
-            <label className="flex items-center justify-between gap-3 cursor-pointer">
-              <span className="text-[#CBD5E1] leading-snug">Ưu tiên gọi giọng đọc cục bộ</span>
-              <input
-                type="checkbox"
-                checked={project.settings.ttsPreferLocal}
-                onChange={(e) =>
-                  onUpdateProject((p) => ({
-                    ...p,
-                    settings: { ...p.settings, ttsPreferLocal: e.target.checked },
-                  }))
-                }
-                className="accent-[#3B82F6] w-4 h-4 shrink-0"
-              />
-            </label>
-            <label className="flex items-center justify-between gap-3 cursor-pointer">
-              <span className="text-[#CBD5E1] leading-snug">Tự động dùng giọng đọc dự phòng khi cục bộ tắt</span>
-              <input
-                type="checkbox"
-                checked={project.settings.ttsFallbackGemini}
-                onChange={(e) =>
-                  onUpdateProject((p) => ({
-                    ...p,
-                    settings: { ...p.settings, ttsFallbackGemini: e.target.checked },
-                  }))
-                }
-                className="accent-[#3B82F6] w-4 h-4 shrink-0"
-              />
-            </label>
           </div>
 
           <div className="pt-3 border-t border-[#232B3D] space-y-2 text-xs">
@@ -298,7 +266,7 @@ export function ProjectTab({
                 </span>
               ) : (
                 <span className="text-[#FBBF24] text-right">
-                  {localTtsHealth ? 'Chưa kết nối (dự phòng)' : 'Chưa kiểm tra'}
+                  {localTtsHealth ? 'Chưa kết nối' : 'Chưa kiểm tra'}
                 </span>
               )}
             </div>
@@ -330,7 +298,7 @@ export function ProjectTab({
                 settings: project.settings,
                 localVoices,
               });
-              const voiceSummary = localTtsHealth?.reachable ? resolved.localVoice : `${resolved.localVoice} / ${resolved.geminiVoice}`;
+              const voiceSummary = resolved.localVoice;
               return (
                 <div key={ch.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
                   <div className="min-w-0">

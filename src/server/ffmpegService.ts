@@ -20,6 +20,7 @@ import { buildSrt } from '../shared/timeline';
 import { buildExtendedQaChecks, resolveProjectStyles } from '../styles';
 import { ensureProjectDirs, PROJECTS_ROOT, resolveInside, writeFileAtomic } from './projectStore';
 import { decodeLocalMusicToWav48k, extractLocalMusicFileName } from './localMusicService';
+import { archiveProductExport, type ProductExportArchiveResult } from './productOutputService';
 import { acquireExportSlot, releaseExportSlot } from './renderJobManager';
 
 const execFileAsync = promisify(execFile);
@@ -45,7 +46,6 @@ export interface SystemCapabilities {
   remotionAvailable: boolean;
   remotionBrowserPath: string | null;
   serverLocalTtsConfigured: boolean;
-  geminiConfigured: boolean;
 }
 
 export function detectRemotionBrowserExecutable(): string | null {
@@ -305,7 +305,6 @@ export async function detectCapabilities(): Promise<SystemCapabilities> {
     remotionAvailable: true,
     remotionBrowserPath,
     serverLocalTtsConfigured: Boolean(process.env.VIENEU_TTS_URL?.trim()),
-    geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
   };
 }
 
@@ -453,11 +452,13 @@ export async function initFfmpegExportSession(params: {
   totalFrames: number;
   crf: number;
   encoder: string;
+  /** Cho phép ghi tạm vào thư mục phiên ephemeral thay vì projects/<id>/ */
+  dirs?: { audioDir: string; outDir: string };
   /** Tùy chọn nội bộ phục vụ kiểm thử timeout */
   idleTimeoutMs?: number;
   maxLifetimeMs?: number;
 }): Promise<{ jobId: string; fileName: string; encoderUsed: SupportedVideoEncoder }> {
-  const { outDir } = ensureProjectDirs(params.projectId);
+  const { outDir } = params.dirs ?? ensureProjectDirs(params.projectId);
   const jobId = `exp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 
   acquireExportSlot({ jobId, projectId: params.projectId, kind: 'ffmpeg' });
@@ -769,12 +770,15 @@ export async function finalizeVideoWithAudioAndQa(params: {
   overflowWarnings: number;
   /** Nếu video đầu vào đã được nhúng sẵn âm thanh (ví dụ qua Remotion khi máy thiếu FFmpeg), bỏ qua bước mux lại */
   skipAudioMux?: boolean;
+  /** Tùy chọn thư mục âm thanh & đầu ra cho phiên tạm (stateless session) */
+  dirs?: { audioDir: string; outDir: string };
 }): Promise<{
   videoFileName: string;
   srtFileName: string;
   qaReport: QaReport;
+  productOutput: ProductExportArchiveResult;
 }> {
-  const { audioDir, outDir } = ensureProjectDirs(params.project.id);
+  const { audioDir, outDir } = params.dirs ?? ensureProjectDirs(params.project.id);
   const rawMixPath = resolveInside(outDir, `.tmp-${params.jobId}-raw-mix.wav`);
   const mixedAudioPath = resolveInside(outDir, `.tmp-${params.jobId}-mix.wav`);
   const tempFinalVideoPath = resolveInside(outDir, `.tmp-${params.jobId}-final.mp4`);
@@ -895,10 +899,17 @@ export async function finalizeVideoWithAudioAndQa(params: {
     const qaPath = resolveInside(outDir, `${path.basename(params.finalVideoPath, '.mp4')}-qa.json`);
     writeFileAtomic(qaPath, JSON.stringify(qaReport, null, 2));
 
+    // 5. Tự động lưu đồng thời cả <slug>.mp4 và <slug>.vscript.md vào product/<YYYYMMDD-HHmmss>_<slug>/
+    const productOutput = archiveProductExport({
+      project: params.project,
+      sourceVideoPath: params.finalVideoPath,
+    });
+
     return {
       videoFileName: path.basename(params.finalVideoPath),
       srtFileName: path.basename(params.srtPath),
       qaReport,
+      productOutput,
     };
   } finally {
     for (const f of tempFilesToClean) {
@@ -915,10 +926,12 @@ export async function finishFfmpegExportSession(params: {
   project: Project;
   timeline: Timeline;
   overflowWarnings: number;
+  dirs?: { audioDir: string; outDir: string };
 }): Promise<{
   videoFileName: string;
   srtFileName: string;
   qaReport: QaReport;
+  productOutput: ProductExportArchiveResult;
 }> {
   const session = assertSessionOwnership(sessions.get(params.jobId), params.project.id);
   if (session.state !== 'running') {
@@ -955,6 +968,7 @@ export async function finishFfmpegExportSession(params: {
       height: session.height,
       fps: session.fps,
       overflowWarnings: params.overflowWarnings,
+      dirs: params.dirs,
     });
 
     cleanupExportSession(session, 'done', { removeTempFile: false, killProcess: false });

@@ -80,11 +80,28 @@ function isShortPunchlineShot(shot: Shot): boolean {
  * 5. Hội thoại bình thường → `medium`.
  * 6. Chống lặp nhàm chán: nếu cùng `shotSize` đã lặp liên tiếp ≥ `maxConsecutiveSameShotSize` (3 lần), tự đổi sang cỡ cảnh tương phản phù hợp.
  */
+export interface AutoDirectPackTuning {
+  maxConsecutiveSameShotSize?: number;
+  defaultAngle?: CameraAngle;
+  defaultMove?: CameraMove;
+  preferStaticExplainer?: boolean;
+  snappyCloseUps?: boolean;
+}
+
 export function resolveAutoDirectForScript(
   script: Script,
   enabled: boolean,
+  packTuning?: AutoDirectPackTuning,
 ): ReadonlyMap<string, AutoDirectDecision> {
   const result = new Map<string, AutoDirectDecision>();
+  const maxConsecutive = Math.max(
+    1,
+    packTuning?.maxConsecutiveSameShotSize ?? AUTO_DIRECT_RULES.maxConsecutiveSameShotSize,
+  );
+  const defaultAngle: CameraAngle = packTuning?.defaultAngle ?? 'eye-level';
+  const preferStaticExplainer = packTuning?.preferStaticExplainer ?? false;
+  const snappyCloseUps = packTuning?.snappyCloseUps ?? false;
+
   let prevBgId: string | null = null;
   let lastShotSize: ShotSize | null = null;
   let sameShotSizeStreak = 0;
@@ -95,7 +112,7 @@ export function resolveAutoDirectForScript(
     const explicitSize = shot.shotSize;
 
     if (!enabled) {
-      const angle: CameraAngle = explicitAngle ?? 'eye-level';
+      const angle: CameraAngle = explicitAngle ?? defaultAngle;
       const size: ShotSize = explicitSize ?? 'wide';
       result.set(shot.id, {
         shotId: shot.id,
@@ -114,21 +131,24 @@ export function resolveAutoDirectForScript(
     const peakEmotion = hasEmotionalPeak(shot);
     const dominantEmotion = getDominantEmotion(shot);
 
-    let suggestedAngle: CameraAngle = 'eye-level';
+    let suggestedAngle: CameraAngle = defaultAngle;
     let suggestedSize: ShotSize = 'medium';
-    let suggestedMove: CameraMove = shot.camera;
+    let suggestedMove: CameraMove =
+      shot.camera === 'static' && packTuning?.defaultMove && !isExplainerOrEmpty
+        ? packTuning.defaultMove
+        : shot.camera;
     let reason = 'Hội thoại chuẩn chọn trung cảnh (medium) ngang tầm mắt.';
 
     if (isExplainerOrEmpty) {
       suggestedAngle = 'eye-level';
       suggestedSize = 'wide';
-      suggestedMove = shot.camera === 'static' ? 'static' : shot.camera;
+      suggestedMove = preferStaticExplainer ? 'static' : shot.camera === 'static' ? 'static' : shot.camera;
       reason = 'Cảnh sơ đồ/không có nhân vật giữ khung rộng ổn định để dễ đọc nội dung.';
     } else if (isNewLocation) {
-      suggestedAngle = 'eye-level';
+      suggestedAngle = defaultAngle;
       suggestedSize = shot.characters.length >= 2 ? 'wide' : 'establishing';
       reason = 'Cảnh mở đầu bối cảnh mới dùng toàn cảnh (establishing/wide) để thiết lập không gian.';
-    } else if (peakEmotion || isShortPunchlineShot(shot)) {
+    } else if (peakEmotion || isShortPunchlineShot(shot) || (snappyCloseUps && i % 2 === 1 && shot.characters.length === 1)) {
       suggestedSize = 'close-up';
       if ((peakEmotion === 'angry' || dominantEmotion === 'angry') && shot.characters.length === 1) {
         suggestedAngle = 'low-angle';
@@ -137,16 +157,16 @@ export function resolveAutoDirectForScript(
         suggestedAngle = 'high-angle';
         reason = 'Cảm xúc trầm buồn chọn cận cảnh (close-up) góc hơi cao.';
       } else {
-        suggestedAngle = 'eye-level';
+        suggestedAngle = defaultAngle;
         reason = 'Cao trào cảm xúc / câu nhấn mạnh chọn cận cảnh (close-up).';
       }
     } else {
-      suggestedAngle = 'eye-level';
+      suggestedAngle = defaultAngle;
       suggestedSize = 'medium';
     }
 
-    // Chống lặp cùng một cỡ cảnh quá maxConsecutiveSameShotSize (3 lần) khi người dùng không ép cứng
-    if (!explicitSize && !isExplainerOrEmpty && lastShotSize === suggestedSize && sameShotSizeStreak >= AUTO_DIRECT_RULES.maxConsecutiveSameShotSize) {
+    // Chống lặp cùng một cỡ cảnh quá maxConsecutive khi người dùng không ép cứng
+    if (!explicitSize && !isExplainerOrEmpty && lastShotSize === suggestedSize && sameShotSizeStreak >= maxConsecutive) {
       if (suggestedSize === 'medium') {
         suggestedSize = shot.characters.length >= 2 ? 'wide' : 'close-up';
       } else if (suggestedSize === 'wide' || suggestedSize === 'establishing') {
@@ -154,7 +174,7 @@ export function resolveAutoDirectForScript(
       } else {
         suggestedSize = 'medium';
       }
-      reason += ` Tự động đổi sang "${suggestedSize}" để tránh lặp quá ${AUTO_DIRECT_RULES.maxConsecutiveSameShotSize} cảnh liên tiếp.`;
+      reason += ` Tự động đổi sang "${suggestedSize}" để tránh lặp quá ${maxConsecutive} cảnh liên tiếp.`;
     }
 
     const finalAngle: CameraAngle = explicitAngle ?? suggestedAngle;

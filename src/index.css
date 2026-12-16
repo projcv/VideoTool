@@ -78,29 +78,33 @@
 
 .dark {
   color-scheme: dark;
-  --cs-canvas: #0B0F17;
-  --cs-surface: #111827;
-  --cs-surface-raised: #182234;
-  --cs-surface-subtle: #161F30;
-  --cs-border: #243045;
-  --cs-border-strong: #334155;
+  --cs-canvas: #090D16;
+  --cs-surface: #0F1523;
+  --cs-surface-raised: #161F31;
+  --cs-surface-subtle: #131B2B;
+  --cs-border: #202B40;
+  --cs-border-strong: #2E3D59;
   --cs-text: #F1F5F9;
   --cs-text-muted: #94A3B8;
-  --cs-text-subtle: #7C8EA6;
+  --cs-text-subtle: #6D7E99;
 
   --cs-primary: #3B82F6;
   --cs-primary-hover: #2563EB;
-  --cs-primary-soft: #172554;
+  --cs-primary-soft: rgba(59, 130, 246, 0.14);
   --cs-primary-fg: #FFFFFF;
 
   --cs-success: #22C55E;
-  --cs-success-soft: #052E16;
+  --cs-success-soft: rgba(34, 197, 94, 0.12);
   --cs-warning: #F59E0B;
-  --cs-warning-soft: #451A03;
+  --cs-warning-soft: rgba(245, 158, 11, 0.12);
   --cs-danger: #F87171;
-  --cs-danger-soft: #450A0A;
+  --cs-danger-soft: rgba(248, 113, 113, 0.12);
   --cs-info: #38BDF8;
-  --cs-info-soft: #082F49;
+  --cs-info-soft: rgba(56, 189, 248, 0.12);
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.35);
+  --shadow-md: 0 12px 28px -6px rgb(0 0 0 / 0.45);
+  --shadow-lg: 0 24px 48px -12px rgb(0 0 0 / 0.65);
 }
 
 @layer base {

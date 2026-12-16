@@ -1,4 +1,5 @@
 import { DEFAULT_PROJECT_STYLE, type Character, type Project, type Script, type Settings } from './schemas';
+import type { AssetRepresentations, PackId } from '../packs/types';
 
 export interface BackgroundAssetMeta {
   id: string;
@@ -11,6 +12,10 @@ export interface BackgroundAssetMeta {
     floor: string;
     accent: string;
   };
+  compatiblePacks?: readonly PackId[] | readonly ['*'];
+  representations?: AssetRepresentations;
+  anchors?: readonly string[];
+  states?: readonly string[];
 }
 
 export interface PropAssetMeta {
@@ -18,6 +23,10 @@ export interface PropAssetMeta {
   label: string;
   defaultScale: number;
   tags: string[];
+  compatiblePacks?: readonly PackId[] | readonly ['*'];
+  representations?: AssetRepresentations;
+  anchors?: readonly string[];
+  states?: readonly string[];
 }
 
 export interface MusicAssetMeta {
@@ -570,7 +579,7 @@ export const DEFAULT_SETTINGS: Settings = {
   geminiModel: 'gemini-4-hydrogen',
   ttsBaseUrl: 'http://127.0.0.1:8000',
   ttsPreferLocal: true,
-  ttsFallbackGemini: true,
+  ttsFallbackGemini: false,
   ttsVoice: 'default',
   ttsMaleVoice: 'auto',
   ttsFemaleVoice: 'auto',
@@ -658,6 +667,8 @@ export const STARTER_CHARACTERS: Character[] = [
 
 // Kịch bản mẫu ~64 giây theo đúng phong cách "Lương 10 triệu có mua được nhà không?"
 export const STARTER_SCRIPT: Script = {
+  packId: 'classic-2d-cartoon',
+  packVersion: '1.0.0',
   meta: {
     topic: 'Lương 10 triệu một tháng có mua được nhà ở thành phố không?',
     language: 'vi',
@@ -897,6 +908,8 @@ export function createStarterProject(id = 'luong-10-trieu-mua-nha', name = 'Lư�
   return {
     id,
     name,
+    packId: 'classic-2d-cartoon',
+    packVersion: '1.0.0',
     createdAt: now,
     updatedAt: now,
     settings: { ...DEFAULT_SETTINGS },
@@ -931,6 +944,8 @@ export function createFreshWorkspaceProject(id = 'phien-lam-viec', name = 'Dự 
   };
   const freshScript: Script = {
     version: '3.2',
+    packId: 'classic-2d-cartoon',
+    packVersion: '1.0.0',
     meta: {
       topic: 'Dự án video mới',
       language: 'vi',
@@ -975,6 +990,8 @@ export function createFreshWorkspaceProject(id = 'phien-lam-viec', name = 'Dự 
   return {
     id,
     name,
+    packId: 'classic-2d-cartoon',
+    packVersion: '1.0.0',
     createdAt: now,
     updatedAt: now,
     settings: { ...DEFAULT_SETTINGS },

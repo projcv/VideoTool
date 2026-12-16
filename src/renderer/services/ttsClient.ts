@@ -9,7 +9,7 @@ export type VoiceRegion = 'Bắc' | 'Nam' | 'Trung';
 export interface TtsVoiceOption {
   id: string;
   label: string;
-  source: 'vieneu-local' | 'gemini-tts';
+  source: 'vieneu-local';
   gender?: Gender;
   region?: VoiceRegion | string;
   featured?: number | null;
@@ -21,14 +21,6 @@ export interface LocalTtsHealth {
   sampleRate?: number;
   error?: string;
 }
-
-export const GEMINI_FALLBACK_VOICES: TtsVoiceOption[] = [
-  { id: 'Kore', label: 'Kore — Giọng nữ rõ ràng (Dự phòng)', source: 'gemini-tts', gender: 'female' },
-  { id: 'Zephyr', label: 'Zephyr — Giọng nữ nhẹ nhàng (Dự phòng)', source: 'gemini-tts', gender: 'female' },
-  { id: 'Puck', label: 'Puck — Giọng nam năng động (Dự phòng)', source: 'gemini-tts', gender: 'male' },
-  { id: 'Charon', label: 'Charon — Giọng nam trầm ấm (Dự phòng)', source: 'gemini-tts', gender: 'male' },
-  { id: 'Fenrir', label: 'Fenrir — Giọng nam kể chuyện (Dự phòng)', source: 'gemini-tts', gender: 'male' },
-];
 
 export function inferVoiceGender(voice: { id: string; label?: string; gender?: string }): Gender | null {
   if (voice.gender === 'male' || voice.gender === 'female') return voice.gender;
@@ -48,11 +40,11 @@ export function inferVoiceGender(voice: { id: string; label?: string; gender?: s
     return 'male';
   }
 
-  // 2. Suy luận theo tên riêng phổ biến tiếng Việt / tên giọng Gemini
-  if (/(^|[^a-z])(chi|co|lan|mai|linh|ngoc|huong|ly|thao|trinh|doan|kore|zephyr|aoede)([^a-z]|$)/.test(withoutRegions)) {
+  // 2. Suy luận theo tên riêng phổ biến tiếng Việt
+  if (/(^|[^a-z])(chi|co|lan|mai|linh|ngoc|huong|ly|thao|trinh|doan)([^a-z]|$)/.test(withoutRegions)) {
     return 'female';
   }
-  if (/(^|[^a-z])(anh|ong|minh|hung|tuan|quoc|dung|son|vinh|khoa|huy|binh|tuyen|puck|charon|fenrir)([^a-z]|$)/.test(withoutRegions)) {
+  if (/(^|[^a-z])(anh|ong|minh|hung|tuan|quoc|dung|son|vinh|khoa|huy|binh|tuyen)([^a-z]|$)/.test(withoutRegions)) {
     return 'male';
   }
   return null;
@@ -140,22 +132,20 @@ export function pickPrioritizedVoice(params: {
   return candidates[0]!.id;
 }
 
-/** Tự động chọn giọng VieNeu local & Gemini dự phòng chuẩn giới tính (Nam/Nữ) của nhân vật */
+/** Tự động chọn giọng cục bộ chuẩn giới tính (Nam/Nữ) của nhân vật */
 export function resolveVoiceForCharacter(params: {
   character?: Character;
   settings: Project['settings'];
   localVoices?: readonly TtsVoiceOption[];
-}): { localVoice: string; geminiVoice: string } {
+}): { localVoice: string } {
   const { character, settings, localVoices = [] } = params;
   const gender: Gender = character?.gender ?? 'male';
   const explicitVoice = character?.voiceId && character.voiceId !== 'default' && character.voiceId !== 'auto'
     ? character.voiceId
     : null;
-  const isExplicitGemini = Boolean(explicitVoice && GEMINI_FALLBACK_VOICES.some((v) => v.id === explicitVoice));
 
-  // 1. Giọng VieNeu-TTS local chuẩn giới tính (ưu tiên có dấu sao & Bắc -> Nam -> Trung)
   let localVoice = settings.ttsVoice || 'default';
-  if (explicitVoice && !isExplicitGemini) {
+  if (explicitVoice) {
     localVoice = explicitVoice;
   } else {
     const genderDefault = gender === 'female' ? settings.ttsFemaleVoice : settings.ttsMaleVoice;
@@ -172,35 +162,23 @@ export function resolveVoiceForCharacter(params: {
     }
   }
 
-  // 2. Giọng Gemini TTS dự phòng chuẩn giới tính & độ tuổi
-  let geminiVoice: string;
-  if (isExplicitGemini && explicitVoice) {
-    geminiVoice = explicitVoice;
-  } else if (gender === 'female') {
-    geminiVoice = character?.ageGroup === 'young' || character?.ageGroup === 'kid' ? 'Zephyr' : 'Kore';
-  } else {
-    geminiVoice =
-      character?.ageGroup === 'senior' || character?.ageGroup === 'middle-aged' ? 'Charon' : 'Puck';
-  }
-
-  return { localVoice, geminiVoice };
+  return { localVoice };
 }
 
-/** Lấy nhãn hiển thị gọn cho một mã giọng từ danh sách local hoặc Gemini dự phòng */
+/** Lấy nhãn hiển thị gọn cho một mã giọng từ danh sách giọng cục bộ */
 export function getVoiceDisplayLabel(voiceId: string, localVoices: readonly TtsVoiceOption[] = []): string {
   const localMatch = localVoices.find((v) => v.id === voiceId);
   if (localMatch) {
     return localMatch.label.replace(/\s*\(Cục bộ\)\s*$/i, '').trim();
   }
-  const geminiMatch = GEMINI_FALLBACK_VOICES.find((v) => v.id === voiceId);
-  if (geminiMatch) {
-    return geminiMatch.label;
+  if (voiceId === 'default' || voiceId === 'auto') {
+    return 'Mặc định cục bộ';
   }
   return voiceId;
 }
 
 /**
- * Tạo danh sách tùy chọn giọng đọc cho một nhân vật (dùng chung ở tab Kịch bản và tab Nhân vật).
+ * Tạo danh sách tùy chọn giọng đọc cục bộ cho một nhân vật (dùng chung ở tab Kịch bản và tab Nhân vật).
  * Khi đang ở chế độ `auto`, hiển thị rõ tên giọng thực tế hệ thống sẽ chọn thay vì ẩn.
  */
 export function buildCharacterVoiceOptions(params: {
@@ -228,7 +206,7 @@ export function buildCharacterVoiceOptions(params: {
 
   const autoPreviewLabel = hasLocalMatch
     ? getVoiceDisplayLabel(autoResolved.localVoice, localVoices)
-    : `${autoResolved.geminiVoice} (Dự phòng)`;
+    : 'Chưa kết nối giọng cục bộ';
 
   const primaryRankedLocal = character
     ? rankVoicesByPriority(localVoices, character.gender)
@@ -238,18 +216,10 @@ export function buildCharacterVoiceOptions(params: {
     (v) => v.id !== 'default' && v.id !== 'auto' && !primaryLocalIds.has(v.id),
   );
 
-  const primaryGemini = character
-    ? GEMINI_FALLBACK_VOICES.filter((v) => v.gender === character.gender)
-    : GEMINI_FALLBACK_VOICES;
-  const primaryGeminiIds = new Set(primaryGemini.map((v) => v.id));
-  const otherGemini = GEMINI_FALLBACK_VOICES.filter((v) => !primaryGeminiIds.has(v.id));
-
   const options: Array<{ value: string; label: string }> = [
     { value: 'auto', label: `Tự động — ${autoPreviewLabel}` },
     ...primaryRankedLocal.map((v) => ({ value: v.id, label: v.label })),
     ...otherLocal.map((v) => ({ value: v.id, label: v.label })),
-    ...primaryGemini.map((v) => ({ value: v.id, label: v.label })),
-    ...otherGemini.map((v) => ({ value: v.id, label: v.label })),
   ];
 
   const currentVoiceId = character?.voiceId;
@@ -265,7 +235,7 @@ export function buildCharacterVoiceOptions(params: {
   return options;
 }
 
-/** Chọn ngẫu nhiên một giọng khác khớp giới tính (ưu tiên local, dự phòng Gemini nếu chưa có local) */
+/** Chọn ngẫu nhiên một giọng cục bộ khác khớp giới tính */
 export function pickAlternateVoiceForCharacter(params: {
   character: Character;
   settings: Project['settings'];
@@ -276,15 +246,10 @@ export function pickAlternateVoiceForCharacter(params: {
   const currentActive =
     character.voiceId && character.voiceId !== 'auto' && character.voiceId !== 'default'
       ? character.voiceId
-      : localVoices.length > 0
-        ? resolved.localVoice
-        : resolved.geminiVoice;
+      : resolved.localVoice;
 
   const rankedLocal = rankVoicesByPriority(localVoices, character.gender);
-  const pool =
-    rankedLocal.length > 0
-      ? rankedLocal.map((v) => v.id)
-      : GEMINI_FALLBACK_VOICES.filter((v) => v.gender === character.gender).map((v) => v.id);
+  const pool = rankedLocal.map((v) => v.id);
 
   if (pool.length === 0) return 'auto';
   const alternatives = pool.filter((id) => id !== currentActive);
@@ -477,7 +442,7 @@ async function callLocalVieNeuSynthesize(
   return arrayBufferToBase64(buf);
 }
 
-/** Tổng hợp một câu thoại: ưu tiên cache -> VieNeu-TTS local (chuẩn giới tính) -> dự phòng Gemini TTS */
+/** Tổng hợp một câu thoại hoàn toàn qua dịch vụ giọng đọc cục bộ (có cache SHA-256) */
 export async function synthesizeSingleLine(params: {
   project: Project;
   shotId: string;
@@ -488,9 +453,14 @@ export async function synthesizeSingleLine(params: {
   localVoices?: readonly TtsVoiceOption[];
   voiceOverride?: string;
   signal?: AbortSignal;
-}): Promise<{ meta: AudioLineMeta; cacheHit: boolean; usedFallback: boolean }> {
-  const { project, shotId, lineIndex, text, emotion, speakerId, localVoices, signal } = params;
+}): Promise<{ meta: AudioLineMeta; cacheHit: boolean }> {
+  const { project, shotId, lineIndex, text, speakerId, localVoices, signal } = params;
   const settings = project.settings;
+  const baseUrl = settings.ttsBaseUrl.trim();
+  if (!baseUrl) {
+    throw new Error('Chưa cấu hình địa chỉ máy chủ giọng đọc cục bộ.');
+  }
+
   const speakerChar = speakerId ? project.characters.find((c) => c.id === speakerId) : undefined;
   const resolved = resolveVoiceForCharacter({
     character: speakerChar,
@@ -502,66 +472,43 @@ export async function synthesizeSingleLine(params: {
   const pronunciationMap = settings.ttsPronunciationMap;
   const normalizedText = normalizeVietnameseForTts(text, pronunciationMap);
 
-  // 1. Thử VieNeu-TTS local nếu người dùng bật ưu tiên local
-  if (settings.ttsPreferLocal && settings.ttsBaseUrl.trim()) {
-    const cacheCheck = await studioApi.checkTtsCache(project.id, {
-      text,
-      voice,
-      speed,
-      provider: 'vieneu-local',
-      pronunciationMap,
-    });
-    if (cacheCheck.hit && cacheCheck.meta) {
-      return { meta: cacheCheck.meta, cacheHit: true, usedFallback: false };
-    }
+  const cacheCheck = await studioApi.checkTtsCache(project.id, {
+    text,
+    voice,
+    speed,
+    provider: 'vieneu-local',
+    pronunciationMap,
+  });
+  if (cacheCheck.hit && cacheCheck.meta) {
+    return { meta: cacheCheck.meta, cacheHit: true };
+  }
 
-    let localErr: Error | null = null;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      if (signal?.aborted) throw new Error('Đã hủy tổng hợp giọng đọc.');
-      try {
-        const wavBase64 = await callLocalVieNeuSynthesize(
-          settings.ttsBaseUrl,
-          { text: normalizedText, voice, speed },
-          signal,
-        );
-        const saved = await studioApi.saveLocalTtsWav(
-          project.id,
-          { shotId, lineIndex, text, voice, speed, wavBase64, pronunciationMap },
-          signal,
-        );
-        return { meta: saved.meta, cacheHit: false, usedFallback: false };
-      } catch (err) {
-        localErr = err instanceof Error ? err : new Error(String(err));
-      }
-    }
-
-    if (!settings.ttsFallbackGemini) {
-      throw new Error(
-        `Lỗi dịch vụ giọng đọc cục bộ tại ${shotId} (câu ${lineIndex + 1}): ${localErr?.message ?? 'Không thể kết nối'}`,
+  let localErr: Error | null = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (signal?.aborted) throw new Error('Đã hủy tổng hợp giọng đọc.');
+    try {
+      const wavBase64 = await callLocalVieNeuSynthesize(
+        baseUrl,
+        { text: normalizedText, voice, speed },
+        signal,
       );
+      const saved = await studioApi.saveLocalTtsWav(
+        project.id,
+        { shotId, lineIndex, text, voice, speed, wavBase64, pronunciationMap },
+        signal,
+      );
+      return { meta: saved.meta, cacheHit: false };
+    } catch (err) {
+      localErr = err instanceof Error ? err : new Error(String(err));
     }
   }
 
-  // 2. Dự phòng tự động sang Gemini TTS server-side chuẩn giới tính nhân vật
-  const geminiVoice = GEMINI_FALLBACK_VOICES.some((v) => v.id === voice) ? voice : resolved.geminiVoice;
-
-  const result = await studioApi.synthesizeGeminiTts(
-    project.id,
-    {
-      shotId,
-      lineIndex,
-      text,
-      voice: geminiVoice,
-      speed,
-      emotion,
-      pronunciationMap,
-    },
-    signal,
+  throw new Error(
+    `Lỗi dịch vụ giọng đọc cục bộ tại ${shotId} (câu ${lineIndex + 1}): ${localErr?.message ?? 'Không thể kết nối'}`,
   );
-  return { meta: result.meta, cacheHit: result.cacheHit, usedFallback: true };
 }
 
-/** Tổng hợp toàn bộ các câu thoại trong kịch bản với báo tiến độ, gắn giọng chuẩn giới tính và thống kê cache */
+/** Tổng hợp toàn bộ các câu thoại trong kịch bản bằng giọng đọc cục bộ với báo tiến độ và thống kê cache */
 export async function synthesizeWholeScript(params: {
   project: Project;
   localVoices?: readonly TtsVoiceOption[];
@@ -570,14 +517,12 @@ export async function synthesizeWholeScript(params: {
     total: number;
     currentLabel: string;
     cacheHits: number;
-    fallbackCount: number;
     audioMap: Record<string, AudioLineMeta>;
   }) => void;
   signal?: AbortSignal;
 }): Promise<{
   audioMap: Record<string, AudioLineMeta>;
   cacheHits: number;
-  fallbackCount: number;
 }> {
   const { project, localVoices, onProgress, signal } = params;
   const tasks: Array<{ shotId: string; lineIndex: number; text: string; emotion: string; speakerId: string }> = [];
@@ -598,7 +543,6 @@ export async function synthesizeWholeScript(params: {
   const nextAudioMap: Record<string, AudioLineMeta> = {};
   let done = 0;
   let cacheHits = 0;
-  let fallbackCount = 0;
 
   for (const task of tasks) {
     if (signal?.aborted) {
@@ -611,7 +555,6 @@ export async function synthesizeWholeScript(params: {
       total: tasks.length,
       currentLabel: `Đang đọc ${task.shotId} (${speakerChar?.name ?? task.speakerId} · ${genderTag}) — ${done + 1}/${tasks.length}`,
       cacheHits,
-      fallbackCount,
       audioMap: nextAudioMap,
     });
 
@@ -629,7 +572,6 @@ export async function synthesizeWholeScript(params: {
     const key = makeLineKey(task.shotId, task.lineIndex);
     nextAudioMap[key] = res.meta;
     if (res.cacheHit) cacheHits += 1;
-    if (res.usedFallback) fallbackCount += 1;
     done += 1;
 
     onProgress({
@@ -637,10 +579,9 @@ export async function synthesizeWholeScript(params: {
       total: tasks.length,
       currentLabel: `Hoàn tất ${task.shotId} (${res.meta.durationMs}ms${res.cacheHit ? ' · cache' : ''})`,
       cacheHits,
-      fallbackCount,
       audioMap: { ...nextAudioMap },
     });
   }
 
-  return { audioMap: nextAudioMap, cacheHits, fallbackCount };
+  return { audioMap: nextAudioMap, cacheHits };
 }

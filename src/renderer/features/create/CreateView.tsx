@@ -3,6 +3,7 @@ import {
   ArrowRight,
   CheckCircle2,
   ClipboardList,
+  Code2,
   Download,
   FileJson,
   Play,
@@ -92,6 +93,8 @@ export function CreateView({
   );
   const [directorNotes, setDirectorNotes] = useState('');
   const [jsonDraft, setJsonDraft] = useState('');
+  const [loadedFileName, setLoadedFileName] = useState<string | null>(null);
+  const [showRawJson, setShowRawJson] = useState(false);
   const [validation, setValidation] = useState<ScriptImportValidationResult | null>(null);
   const [replaceChars, setReplaceChars] = useState(true);
   const [confirmImportOpen, setConfirmImportOpen] = useState(false);
@@ -203,8 +206,9 @@ export function CreateView({
     const reader = new FileReader();
     reader.onload = () => {
       const content = typeof reader.result === 'string' ? reader.result : '';
+      setLoadedFileName(file.name);
       runValidateDraft(content);
-      onNotify('info', `Đã đọc tệp ${file.name}. Kiểm tra bảng kết quả bên dưới rồi bấm Nạp kịch bản.`);
+      onNotify('info', `Đã đọc tệp ${file.name}. Kiểm tra kết quả rồi bấm Nạp kịch bản.`);
     };
     reader.onerror = () => {
       onNotify('error', 'Không thể đọc tệp vừa chọn vì trình duyệt không truy cập được. Hãy thử chọn lại tệp.');
@@ -244,7 +248,7 @@ export function CreateView({
         <div>
           <h1 className="text-lg sm:text-xl font-bold tracking-tight text-text">Tạo video từng bước</h1>
           <p className="text-xs sm:text-sm text-text-muted mt-0.5">
-            Hoàn thành 5 bước theo thứ tự bên dưới để đi từ ý tưởng đến video dọc 9:16 hoàn chỉnh.
+            Hoàn thành 4 bước gọn nhẹ bên dưới để tạo video hoàn chỉnh.
           </p>
         </div>
         <Button variant="ghost" size="sm" rightIcon={<ArrowRight className="w-4 h-4" />} onClick={() => onJumpTo({ tab: 'script' })}>
@@ -395,7 +399,7 @@ export function CreateView({
             </FormField>
           </div>
           <div className="md:col-span-12">
-            <FormField label="Ghi chú đạo diễn (tùy chọn)" hint="Sẽ tự động đính kèm vào tệp yêu cầu AI (.txt) ở Bước 4.">
+            <FormField label="Ghi chú đạo diễn (tùy chọn)" hint="Tự động đính kèm vào tệp yêu cầu (.txt) ở Bước 3.">
               {({ id, describedBy }) => (
                 <Textarea
                   id={id}
@@ -415,7 +419,7 @@ export function CreateView({
       <Card
         stepNumber={2}
         title="Phong cách & Không khí"
-        subtitle="Chọn tổ hợp 1-chạm hoặc tinh chỉnh Look hình ảnh, chủ đề, công thức kể chuyện và phụ đề."
+        subtitle="Thiết lập nhanh phong cách hình ảnh, chủ đề, nhịp kể và phụ đề."
         badge={<StatusPill tone="info">{project.style.primaryLook}</StatusPill>}
       >
         <StyleStudioSection project={project} onUpdateProject={onUpdateProject} />
@@ -424,52 +428,65 @@ export function CreateView({
       {/* BƯỚC 3: Lấy & nạp kịch bản JSON */}
       <Card
         stepNumber={3}
-        title="Lấy & nạp kịch bản JSON"
-        subtitle="Tải tệp yêu cầu cho AI, sau đó kéo-thả tệp .json hoặc dán trực tiếp (hỗ trợ cả khối ```json)."
-          headerAction={
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                leftIcon={<ClipboardList className="w-4 h-4" />}
-                onClick={handleDownloadShotPlan}
-              >
-                Shot Plan (.md)
-              </Button>
-              <Button variant="soft" size="sm" leftIcon={<Download className="w-4 h-4" />} onClick={handleDownloadPrompt}>
-                Tải yêu cầu (.txt)
-              </Button>
-            </div>
-          }
-        >
-          <div className="space-y-4">
-            <FileDropzone
-              title="Kéo-thả tệp kịch bản .json vào đây hoặc bấm để chọn"
-              hint="Tự động nhận diện định dạng Script JSON v3.1 & v3.2"
-              onFileSelected={handleDropFile}
-            />
+        title="Nạp kịch bản JSON"
+        subtitle="Tải tệp yêu cầu tạo kịch bản, sau đó chọn hoặc kéo-thả tệp .json vào đây."
+        headerAction={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              variant="ghost"
+              size="sm"
+              leftIcon={<ClipboardList className="w-3.5 h-3.5" />}
+              onClick={handleDownloadShotPlan}
+            >
+              Shot Plan (.md)
+            </Button>
+            <Button variant="soft" size="sm" leftIcon={<Download className="w-3.5 h-3.5" />} onClick={handleDownloadPrompt}>
+              Tải yêu cầu (.txt)
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          <FileDropzone
+            title={loadedFileName ? `Đã chọn tệp: ${loadedFileName}` : 'Kéo-thả tệp kịch bản .json vào đây hoặc bấm để chọn'}
+            hint="Hỗ trợ tệp .json kịch bản chuẩn"
+            onFileSelected={handleDropFile}
+          />
 
-            <FormField label="Hoặc dán trực tiếp nội dung JSON từ AI">
-              {({ id }) => (
-                <Textarea
-                  id={id}
-                  rows={5}
-                  className="font-mono text-xs"
-                  value={jsonDraft}
-                  onChange={(e) => runValidateDraft(e.target.value)}
-                  placeholder='Dán nguyên nội dung JSON kịch bản vào đây (có hoặc không có ```json ... ```)...'
-                />
-              )}
-            </FormField>
-
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-3">
               <Switch
                 checked={replaceChars}
                 onChange={setReplaceChars}
-                label="Cập nhật cả danh sách nhân vật đi kèm JSON"
+                label="Cập nhật nhân vật kèm JSON"
               />
               <Button
-                variant="secondary"
+                variant="ghost"
+                size="sm"
+                leftIcon={<Code2 className="w-3.5 h-3.5" />}
+                onClick={() => setShowRawJson((v) => !v)}
+              >
+                {showRawJson ? 'Ẩn ô dán JSON' : 'Dán JSON thủ công'}
+              </Button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {(jsonDraft.trim() || loadedFileName) && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setJsonDraft('');
+                    setLoadedFileName(null);
+                    setValidation(null);
+                  }}
+                >
+                  Xóa nháp
+                </Button>
+              )}
+              <Button
+                variant="primary"
+                size="sm"
                 leftIcon={<FileJson className="w-4 h-4" />}
                 disabled={!jsonDraft.trim()}
                 loading={importing}
@@ -478,92 +495,112 @@ export function CreateView({
                 {VI.app.actions.importScript}
               </Button>
             </div>
-
-            {/* Bảng Lỗi / Cảnh báo thân thiện có nút Đến chỗ lỗi */}
-            {validation && (
-              <div className="rounded-[var(--radius-md)] border border-border bg-surface-subtle/50 overflow-hidden">
-                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border-b border-border bg-surface-subtle">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-text">
-                    {validation.ok ? (
-                      <CheckCircle2 className="w-4 h-4 text-success" strokeWidth={2} />
-                    ) : (
-                      <XCircle className="w-4 h-4 text-danger" strokeWidth={2} />
-                    )}
-                    <span>
-                      {validation.ok
-                        ? `Hợp lệ: ${validation.script?.shots.length ?? 0} cảnh sẵn sàng nạp`
-                        : `Phát hiện ${validation.errors.length} lỗi cần sửa trước khi nạp`}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <StatusPill tone={validation.errors.length > 0 ? 'danger' : 'success'}>
-                      {validation.errors.length} lỗi
-                    </StatusPill>
-                    <StatusPill tone={validation.warnings.length > 0 ? 'warning' : 'neutral'}>
-                      {validation.warnings.length} cảnh báo
-                    </StatusPill>
-                  </div>
-                </div>
-
-                {friendlyValidationIssues.length > 0 && (
-                  <ul className="divide-y divide-border max-h-64 overflow-y-auto">
-                    {friendlyValidationIssues.map((issue) => (
-                      <li key={issue.id} className="p-3 flex flex-col sm:flex-row sm:items-start justify-between gap-2.5 text-xs">
-                        <div className="flex items-start gap-2 min-w-0">
-                          {issue.severity === 'error' ? (
-                            <XCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
-                          ) : (
-                            <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
-                          )}
-                          <div className="space-y-0.5 min-w-0">
-                            <span className="font-semibold text-text">{issue.locationLabel}</span>
-                            <p className="text-text-muted leading-relaxed">{issue.message}</p>
-                          </div>
-                        </div>
-                        {issue.jumpTo && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="self-start sm:self-center text-primary"
-                            onClick={() => onJumpTo(issue.jumpTo!)}
-                          >
-                            {issue.jumpTo.actionLabel}
-                          </Button>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
           </div>
+
+          {showRawJson && (
+            <FormField label="Dán trực tiếp nội dung JSON">
+              {({ id }) => (
+                <Textarea
+                  id={id}
+                  rows={5}
+                  className="font-mono text-xs"
+                  value={jsonDraft}
+                  onChange={(e) => {
+                    setLoadedFileName(null);
+                    runValidateDraft(e.target.value);
+                  }}
+                  placeholder="Dán nguyên nội dung JSON kịch bản vào đây (có hoặc không có ```json ... ```)..."
+                />
+              )}
+            </FormField>
+          )}
+
+          {/* Bảng Lỗi / Cảnh báo thân thiện có nút Đến chỗ lỗi */}
+          {validation && (
+            <div className="rounded-[var(--radius-md)] border border-border bg-surface-subtle/50 overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-border bg-surface-subtle">
+                <div className="flex items-center gap-2 text-xs font-semibold text-text">
+                  {validation.ok ? (
+                    <CheckCircle2 className="w-4 h-4 text-success" strokeWidth={2} />
+                  ) : (
+                    <XCircle className="w-4 h-4 text-danger" strokeWidth={2} />
+                  )}
+                  <span>
+                    {validation.ok
+                      ? `Hợp lệ: ${validation.script?.shots.length ?? 0} cảnh sẵn sàng nạp`
+                      : `Phát hiện ${validation.errors.length} lỗi cần sửa trước khi nạp`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <StatusPill tone={validation.errors.length > 0 ? 'danger' : 'success'}>
+                    {validation.errors.length} lỗi
+                  </StatusPill>
+                  <StatusPill tone={validation.warnings.length > 0 ? 'warning' : 'neutral'}>
+                    {validation.warnings.length} cảnh báo
+                  </StatusPill>
+                </div>
+              </div>
+
+              {friendlyValidationIssues.length > 0 && (
+                <ul className="divide-y divide-border max-h-60 overflow-y-auto">
+                  {friendlyValidationIssues.map((issue) => (
+                    <li key={issue.id} className="p-2.5 flex flex-col sm:flex-row sm:items-start justify-between gap-2 text-xs">
+                      <div className="flex items-start gap-2 min-w-0">
+                        {issue.severity === 'error' ? (
+                          <XCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
+                        ) : (
+                          <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
+                        )}
+                        <div className="space-y-0.5 min-w-0">
+                          <span className="font-semibold text-text">{issue.locationLabel}</span>
+                          <p className="text-text-muted leading-relaxed">{issue.message}</p>
+                        </div>
+                      </div>
+                      {issue.jumpTo && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="self-start sm:self-center text-primary"
+                          onClick={() => onJumpTo(issue.jumpTo!)}
+                        >
+                          {issue.jumpTo.actionLabel}
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
       </Card>
 
       {/* BƯỚC 4: Chạy trọn quy trình */}
       <Card
         stepNumber={4}
         title="Chạy trọn quy trình tạo video"
-        subtitle="Kiểm tra nhanh tóm tắt bên dưới rồi bấm chạy 1 chạm để tự động tạo giọng đọc, dựng timeline, kết xuất và kiểm thử QA."
+        subtitle="Tự động tạo giọng đọc, dựng timeline, kết xuất và kiểm thử QA."
         badge={
           <StatusPill tone={pipelineRunning ? 'primary' : summaryStats.shotCount > 0 ? 'success' : 'neutral'} dot>
             {pipelineRunning ? 'Đang chạy' : 'Sẵn sàng'}
           </StatusPill>
         }
       >
-        <div className="space-y-4">
-          {/* Tóm tắt trước khi chạy */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="space-y-3.5">
+          {/* Thanh thông số tóm tắt gọn 1 khối */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border rounded-[var(--radius-md)] border border-border bg-surface-subtle/50 overflow-hidden">
             <SummaryStat label="Số cảnh" value={`${summaryStats.shotCount}`} />
-            <SummaryStat label="Thời lượng ước tính" value={formatDurationVietnamese(timeline.totalDurationMs)} />
-            <SummaryStat label="Giọng đọc đã có" value={`${summaryStats.readyWav}/${summaryStats.totalLines}`} />
+            <SummaryStat label="Thời lượng" value={formatDurationVietnamese(timeline.totalDurationMs)} />
+            <SummaryStat label="Giọng đọc" value={`${summaryStats.readyWav}/${summaryStats.totalLines}`} />
             <SummaryStat
               label="Ước lượng chạy"
               value={formatEtaVietnamese(summaryStats.estRunSec).replace('Còn khoảng ', '~')}
-              warn={summaryStats.unverifiedClaims > 0 ? `${summaryStats.unverifiedClaims} claims chưa duyệt` : undefined}
+              warn={summaryStats.unverifiedClaims > 0 ? `${summaryStats.unverifiedClaims} chưa duyệt` : undefined}
             />
           </div>
 
-          <div className="p-3 rounded-[var(--radius-md)] border border-border bg-surface-subtle/50">
+          {/* Hàng thao tác chính + tùy chọn phụ đề gọn trên 1 thanh */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-3.5 py-2.5 rounded-[var(--radius-md)] border border-border bg-surface-subtle/40">
             <Switch
               checked={project.settings.captionsEnabled}
               onChange={(checked) =>
@@ -572,40 +609,37 @@ export function CreateView({
                   settings: { ...prev.settings, captionsEnabled: checked },
                 }))
               }
-              label="Hiển thị phụ đề trực tiếp trên video khi xuất"
+              label="Hiển thị phụ đề trên video khi xuất"
               description={
                 project.settings.captionsEnabled
-                  ? 'Đang BẬT — video xuất ra sẽ có phụ đề tiếng Việt ở phần dưới khung hình (kèm tệp .srt rời).'
-                  : 'Đang TẮT — xuất video sạch không hiển thị chữ phụ đề trên khung hình (vẫn xuất kèm tệp .srt rời).'
+                  ? 'Chèn phụ đề tiếng Việt vào khung hình (kèm tệp .srt rời).'
+                  : 'Xuất video sạch không chữ phụ đề (vẫn xuất kèm tệp .srt rời).'
               }
             />
-          </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            {pipelineRunning ? (
-              <Button variant="danger" size="lg" leftIcon={<X className="w-4 h-4" />} onClick={onCancelPipeline}>
-                Hủy quy trình đang chạy
-              </Button>
-            ) : (
-              <Button
-                variant="primary"
-                size="lg"
-                leftIcon={<Play className="w-4 h-4" />}
-                disabled={summaryStats.shotCount === 0}
-                onClick={onRunPipeline}
-              >
-                {VI.app.actions.runPipeline}
-              </Button>
-            )}
-            <Button variant="secondary" onClick={() => onJumpTo({ tab: 'preview' })}>
-              Xem trước khung hình 9:16
-            </Button>
+            <div className="shrink-0">
+              {pipelineRunning ? (
+                <Button variant="danger" size="md" leftIcon={<X className="w-4 h-4" />} onClick={onCancelPipeline}>
+                  Hủy quy trình
+                </Button>
+              ) : (
+                <Button
+                  variant="primary"
+                  size="md"
+                  leftIcon={<Play className="w-4 h-4" />}
+                  disabled={summaryStats.shotCount === 0}
+                  onClick={onRunPipeline}
+                >
+                  {VI.app.actions.runPipeline}
+                </Button>
+              )}
+            </div>
           </div>
 
           <Stepper steps={pipelineStages} orientation="horizontal" />
 
           {pipelineError && (
-            <div role="alert" className="p-3.5 rounded-[var(--radius-md)] bg-danger-soft border border-danger/30 space-y-1.5 text-xs">
+            <div role="alert" className="p-3 rounded-[var(--radius-md)] bg-danger-soft border border-danger/30 space-y-1 text-xs">
               <div className="font-semibold text-danger flex items-center gap-1.5">
                 <XCircle className="w-4 h-4 shrink-0" />
                 <span>{pipelineError.message}</span>
@@ -632,9 +666,9 @@ export function CreateView({
 
 function SummaryStat({ label, value, warn }: { label: string; value: string; warn?: string }) {
   return (
-    <div className="p-3 rounded-[var(--radius-md)] bg-surface-subtle border border-border">
+    <div className="px-3.5 py-2.5">
       <div className="text-[11px] font-medium text-text-muted">{label}</div>
-      <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-text mt-0.5">{value}</div>
+      <div className="text-sm font-bold font-mono tabular-nums text-text mt-0.5">{value}</div>
       {warn && <div className="text-[11px] text-warning mt-0.5">{warn}</div>}
     </div>
   );

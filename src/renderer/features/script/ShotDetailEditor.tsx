@@ -48,6 +48,8 @@ import { getAllBuiltin3DScenes } from '../../lib/sceneCatalog';
 import { studioApi } from '../../services/apiClient';
 import { readFileAsBase64 } from '../../services/externalBgLoader';
 import { buildCharacterVoiceOptions, type TtsVoiceOption } from '../../services/ttsClient';
+import type { ProductionPack } from '../../../packs';
+import type { PackContextResponse } from '../../services/apiClient';
 import {
   Accordion,
   Button,
@@ -62,6 +64,8 @@ import {
 
 export interface ShotDetailEditorProps {
   project: Project;
+  activePack?: ProductionPack | null;
+  activePackContext?: PackContextResponse | null;
   shot: Shot;
   shotDurationMs: number;
   localVoices: readonly TtsVoiceOption[];
@@ -79,6 +83,8 @@ const SFX_KEYS = Object.keys(SFX_CUE_LABELS);
 
 export function ShotDetailEditor({
   project,
+  activePack,
+  activePackContext,
   shot,
   shotDurationMs,
   localVoices,
@@ -168,21 +174,98 @@ export function ShotDetailEditor({
 
   const builtinScenes = useMemo(() => getAllBuiltin3DScenes(), []);
 
-  const bgOptions = [
-    ...builtinScenes.map((b) => ({ value: b.id, label: b.label })),
-    ...(project.script.customBackgrounds ?? []).map((cb) => ({
-      value: cb.id,
-      label: `★ ${cb.label} (Tùy biến)`,
-    })),
-  ];
+  const packSceneIdSet = useMemo(() => {
+    if (activePackContext?.assetCatalog) {
+      return new Set(activePackContext.assetCatalog.scenes.map((s) => s.id));
+    }
+    if (activePack && activePack.assets.allowedSceneIds !== '*') {
+      return new Set(activePack.assets.allowedSceneIds);
+    }
+    return null;
+  }, [activePack, activePackContext]);
 
-  const propOptions = [
-    ...PROP_MANIFEST.map((p) => ({ value: p.id, label: p.label })),
-    ...(project.script.customObjects ?? []).map((co) => ({
-      value: co.id,
-      label: `★ ${co.label} (Tùy biến)`,
-    })),
-  ];
+  const packPropIdSet = useMemo(() => {
+    if (activePackContext?.assetCatalog) {
+      return new Set(activePackContext.assetCatalog.props.map((p) => p.id));
+    }
+    if (activePack && activePack.assets.allowedPropIds !== '*') {
+      return new Set(activePack.assets.allowedPropIds);
+    }
+    return null;
+  }, [activePack, activePackContext]);
+
+  const bgOptions = useMemo(() => {
+    const filteredBuiltins = packSceneIdSet
+      ? builtinScenes.filter((b) => packSceneIdSet.has(b.id) || b.id === shot.backgroundId)
+      : builtinScenes;
+    const list = [
+      ...filteredBuiltins.map((b) => ({ value: b.id, label: b.label })),
+      ...(project.script.customBackgrounds ?? []).map((cb) => ({
+        value: cb.id,
+        label: `★ ${cb.label} (Tùy biến)`,
+      })),
+    ];
+    if (shot.backgroundId && !list.some((o) => o.value === shot.backgroundId)) {
+      list.unshift({ value: shot.backgroundId, label: `${shot.backgroundId} (Hiện tại)` });
+    }
+    return list;
+  }, [builtinScenes, packSceneIdSet, project.script.customBackgrounds, shot.backgroundId]);
+
+  const propOptions = useMemo(() => {
+    const usedPropIds = new Set(shot.props.map((p) => p.propId));
+    const filteredProps = packPropIdSet
+      ? PROP_MANIFEST.filter((p) => packPropIdSet.has(p.id) || usedPropIds.has(p.id))
+      : PROP_MANIFEST;
+    return [
+      ...filteredProps.map((p) => ({ value: p.id, label: p.label })),
+      ...(project.script.customObjects ?? []).map((co) => ({
+        value: co.id,
+        label: `★ ${co.label} (Tùy biến)`,
+      })),
+    ];
+  }, [packPropIdSet, project.script.customObjects, shot.props]);
+
+  const allowedEmotionOptions = useMemo(() => {
+    const allowed = activePack?.character.allowedExpressions;
+    return Object.entries(EMOTION_LABELS)
+      .filter(([value]) => !allowed || allowed.includes(value as Emotion))
+      .map(([value, label]) => ({ value, label }));
+  }, [activePack]);
+
+  const allowedPoseOptions = useMemo(() => {
+    const allowed = activePack?.character.allowedPoses;
+    return Object.entries(POSE_LABELS)
+      .filter(([value]) => !allowed || allowed.includes(value as Pose))
+      .map(([value, label]) => ({ value, label }));
+  }, [activePack]);
+
+  const allowedWeatherOptions = useMemo(() => {
+    const allowed = activePack?.assets.allowedOverlayFx;
+    return Object.entries(WEATHER_FX_LABELS)
+      .filter(([value]) => !allowed || allowed.includes(value as WeatherFx) || value === (shot.weather ?? 'none'))
+      .map(([value, label]) => ({ value, label }));
+  }, [activePack, shot.weather]);
+
+  const allowedTransitionOptions = useMemo(() => {
+    const allowed = activePack?.assets.allowedTransitions;
+    return Object.entries(TRANSITION_LABELS)
+      .filter(([value]) => !allowed || allowed.includes(value as TransitionType) || value === shot.transition)
+      .map(([value, label]) => ({ value, label }));
+  }, [activePack, shot.transition]);
+
+  const allowedCameraOptions = useMemo(() => {
+    const allowed = activePack?.assets.allowedCameraRigs;
+    if (!allowed || allowed.length === 0) {
+      return Object.entries(CAMERA_LABELS).map(([value, label]) => ({ value, label }));
+    }
+    const filtered = Object.entries(CAMERA_LABELS).filter(
+      ([value]) => allowed.includes(value) || value === shot.camera,
+    );
+    return (filtered.length > 0 ? filtered : Object.entries(CAMERA_LABELS)).map(([value, label]) => ({
+      value,
+      label,
+    }));
+  }, [activePack, shot.camera]);
 
   const charOptions = project.characters.map((c) => ({
     value: c.id,
@@ -428,7 +511,14 @@ export function ShotDetailEditor({
                             id={id}
                             value={line.emotion}
                             onChange={(e) => updateLine(idx, { emotion: e.target.value as Emotion })}
-                            options={Object.entries(EMOTION_LABELS).map(([value, label]) => ({ value, label }))}
+                            options={
+                              allowedEmotionOptions.some((o) => o.value === line.emotion)
+                                ? allowedEmotionOptions
+                                : [
+                                    { value: line.emotion, label: EMOTION_LABELS[line.emotion] ?? line.emotion },
+                                    ...allowedEmotionOptions,
+                                  ]
+                            }
                           />
                         )}
                       </FormField>
@@ -438,7 +528,14 @@ export function ShotDetailEditor({
                             id={id}
                             value={line.pose}
                             onChange={(e) => updateLine(idx, { pose: e.target.value as Pose })}
-                            options={Object.entries(POSE_LABELS).map(([value, label]) => ({ value, label }))}
+                            options={
+                              allowedPoseOptions.some((o) => o.value === line.pose)
+                                ? allowedPoseOptions
+                                : [
+                                    { value: line.pose, label: POSE_LABELS[line.pose] ?? line.pose },
+                                    ...allowedPoseOptions,
+                                  ]
+                            }
                           />
                         )}
                       </FormField>
@@ -917,7 +1014,7 @@ export function ShotDetailEditor({
                   id={id}
                   value={shot.weather ?? 'none'}
                   onChange={(e) => onChangeShot({ ...shot, weather: e.target.value as WeatherFx })}
-                  options={Object.entries(WEATHER_FX_LABELS).map(([value, label]) => ({ value, label }))}
+                  options={allowedWeatherOptions}
                 />
               )}
             </FormField>
@@ -1585,7 +1682,7 @@ export function ShotDetailEditor({
                   id={id}
                   value={shot.camera}
                   onChange={(e) => onChangeShot({ ...shot, camera: e.target.value as CameraMove })}
-                  options={Object.entries(CAMERA_LABELS).map(([value, label]) => ({ value, label }))}
+                  options={allowedCameraOptions}
                 />
               )}
             </FormField>
@@ -1595,7 +1692,7 @@ export function ShotDetailEditor({
                   id={id}
                   value={shot.transition}
                   onChange={(e) => onChangeShot({ ...shot, transition: e.target.value as TransitionType })}
-                  options={Object.entries(TRANSITION_LABELS).map(([value, label]) => ({ value, label }))}
+                  options={allowedTransitionOptions}
                 />
               )}
             </FormField>

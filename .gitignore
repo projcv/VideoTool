@@ -50,3 +50,9 @@ projects/*/*.mp4
 projects/*/*.webm
 projects/*/*.wav
 projects/*/*.srt
+
+# Temporary skill reference clones & auto-saved product exports
+.tmp-skill-refs/
+product/*
+!product/.gitkeep
+

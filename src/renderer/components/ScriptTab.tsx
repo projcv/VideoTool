@@ -57,7 +57,7 @@ import {
   syncSettingsWithStyle,
 } from '../../styles';
 import { studioApi } from '../services/apiClient';
-import { GEMINI_FALLBACK_VOICES, synthesizeSingleLine, type TtsVoiceOption } from '../services/ttsClient';
+import { synthesizeSingleLine, type TtsVoiceOption } from '../services/ttsClient';
 
 interface ScriptTabProps {
   project: Project;
@@ -95,10 +95,7 @@ export function ScriptTab({
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const allVoices: TtsVoiceOption[] = [
-    ...localVoices,
-    ...GEMINI_FALLBACK_VOICES,
-  ];
+  const allVoices: TtsVoiceOption[] = [...localVoices];
   const shortWarning = timeline.warnings.find((w) => w.code === 'TOO_SHORT_UNDER_60S');
   const projectStyle = useMemo(
     () => normalizeProjectStyleConfig(project.style ?? DEFAULT_PROJECT_STYLE),

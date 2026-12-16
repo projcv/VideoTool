@@ -1,63 +1,57 @@
-import { Box, Image, Users } from 'lucide-react';
+import { ArrowLeft, Box, Image as ImageIcon, Users } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { PROP_MANIFEST } from '../../../shared/assets';
-import type {
-  Character,
-  NamedCustomBackground,
-  NamedCustomObject,
-  Project,
-  StudioLibrary,
-} from '../../../shared/schemas';
-import { getAllBuiltin3DScenes } from '../../lib/sceneCatalog';
+import type { ProductionPack } from '../../../packs';
+import { EMPTY_STUDIO_LIBRARY, type Project, type StudioLibrary } from '../../../shared/schemas';
 import { studioApi } from '../../services/apiClient';
 import type { TtsVoiceOption } from '../../services/ttsClient';
+import { Button, Tabs } from '../../ui';
 import { CharactersView } from '../characters/CharactersView';
 import { BackgroundsManager } from './BackgroundsManager';
 import { PropsManager } from './PropsManager';
 
-export type AssetStudioSubTab = 'characters' | 'backgrounds' | 'props';
+export type AssetsSubTab = 'characters' | 'backgrounds' | 'props';
 
 export interface AssetsStudioViewProps {
   project: Project;
+  activePack?: ProductionPack | null;
+  standaloneMode?: boolean;
+  onBackToLauncher?: () => void;
   localVoices: readonly TtsVoiceOption[];
-  initialSubTab?: AssetStudioSubTab;
-  subTabNonce?: number;
+  initialSubTab?: AssetsSubTab;
+  focusNonce?: number;
   onUpdateProject: (updater: (prev: Project) => Project) => void;
+  onAssetVaultMutated?: () => void;
   onNotify: (tone: 'success' | 'error' | 'warning' | 'info', message: string) => void;
 }
 
-const EMPTY_LIBRARY: StudioLibrary = {
-  version: 1,
-  updatedAt: '',
-  characters: [],
-  customBackgrounds: [],
-  customObjects: [],
-};
-
 export function AssetsStudioView({
   project,
+  activePack,
+  standaloneMode = false,
+  onBackToLauncher,
   localVoices,
   initialSubTab = 'characters',
-  subTabNonce,
+  focusNonce = 0,
   onUpdateProject,
+  onAssetVaultMutated,
   onNotify,
 }: AssetsStudioViewProps) {
-  const [subTab, setSubTab] = useState<AssetStudioSubTab>(initialSubTab);
-  const [library, setLibrary] = useState<StudioLibrary>(EMPTY_LIBRARY);
+  const [subTab, setSubTab] = useState<AssetsSubTab>(initialSubTab);
+  const [library, setLibrary] = useState<StudioLibrary>(EMPTY_STUDIO_LIBRARY);
 
   useEffect(() => {
     setSubTab(initialSubTab);
-  }, [initialSubTab, subTabNonce]);
+  }, [initialSubTab, focusNonce]);
 
   useEffect(() => {
     let active = true;
     studioApi
       .getLibrary()
-      .then((loaded) => {
-        if (active) setLibrary(loaded);
+      .then((lib) => {
+        if (active) setLibrary(lib);
       })
       .catch(() => {
-        // Giữ kho trống nếu chưa có tệp trên đĩa
+        // Fallback silently to empty library if offline
       });
     return () => {
       active = false;
@@ -65,173 +59,108 @@ export function AssetsStudioView({
   }, []);
 
   const persistLibrary = useCallback(
-    async (updater: (prev: StudioLibrary) => StudioLibrary, successMsg: string) => {
+    async (updater: (prev: StudioLibrary) => StudioLibrary, successMessage?: string) => {
       const next = updater(library);
+      setLibrary(next);
       try {
         const saved = await studioApi.saveLibrary(next);
         setLibrary(saved);
-        onNotify('success', successMsg);
+        onAssetVaultMutated?.();
+        if (successMessage) onNotify('success', successMessage);
       } catch (err) {
-        onNotify('error', err instanceof Error ? err.message : 'Không thể lưu vào Kho dùng chung.');
+        onNotify(
+          'error',
+          err instanceof Error ? err.message : 'Không thể lưu vào Kho tài nguyên dùng lại.',
+        );
       }
     },
-    [library, onNotify],
+    [library, onAssetVaultMutated, onNotify],
   );
-
-  const handleSaveCharacterToLibrary = useCallback(
-    async (char: Character) => {
-      const clone = JSON.parse(JSON.stringify(char)) as Character;
-      await persistLibrary(
-        (prev) => ({
-          ...prev,
-          characters: [...prev.characters.filter((c) => c.id !== clone.id), clone],
-        }),
-        `Đã lưu nhân vật "${char.name}" vào Kho dùng chung để tái sử dụng cho mọi video.`,
-      );
-    },
-    [persistLibrary],
-  );
-
-  const handleDeleteCharacterFromLibrary = useCallback(
-    async (charId: string) => {
-      await persistLibrary(
-        (prev) => ({
-          ...prev,
-          characters: prev.characters.filter((c) => c.id !== charId),
-        }),
-        'Đã xóa nhân vật khỏi Kho dùng chung.',
-      );
-    },
-    [persistLibrary],
-  );
-
-  const handleSaveBgToLibrary = useCallback(
-    async (bg: NamedCustomBackground) => {
-      const clone = JSON.parse(JSON.stringify(bg)) as NamedCustomBackground;
-      await persistLibrary(
-        (prev) => ({
-          ...prev,
-          customBackgrounds: [...prev.customBackgrounds.filter((b) => b.id !== clone.id), clone],
-        }),
-        `Đã lưu bối cảnh "${bg.label ?? bg.id}" vào Kho dùng chung.`,
-      );
-    },
-    [persistLibrary],
-  );
-
-  const handleDeleteBgFromLibrary = useCallback(
-    async (bgId: string) => {
-      await persistLibrary(
-        (prev) => ({
-          ...prev,
-          customBackgrounds: prev.customBackgrounds.filter((b) => b.id !== bgId),
-        }),
-        'Đã xóa bối cảnh khỏi Kho dùng chung.',
-      );
-    },
-    [persistLibrary],
-  );
-
-  const handleSaveObjToLibrary = useCallback(
-    async (obj: NamedCustomObject) => {
-      const clone = JSON.parse(JSON.stringify(obj)) as NamedCustomObject;
-      await persistLibrary(
-        (prev) => ({
-          ...prev,
-          customObjects: [...prev.customObjects.filter((o) => o.id !== clone.id), clone],
-        }),
-        `Đã lưu vật thể "${obj.label ?? obj.id}" vào Kho dùng chung.`,
-      );
-    },
-    [persistLibrary],
-  );
-
-  const handleDeleteObjFromLibrary = useCallback(
-    async (objId: string) => {
-      await persistLibrary(
-        (prev) => ({
-          ...prev,
-          customObjects: prev.customObjects.filter((o) => o.id !== objId),
-        }),
-        'Đã xóa vật thể khỏi Kho dùng chung.',
-      );
-    },
-    [persistLibrary],
-  );
-
-  const charCount = project.characters.length;
-  const bgCount = getAllBuiltin3DScenes().length + (project.script.customBackgrounds?.length ?? 0);
-  const propCount = PROP_MANIFEST.length + (project.script.customObjects?.length ?? 0);
 
   return (
-    <div className="flex flex-col gap-3 lg:h-full lg:min-h-0">
-      {/* Thanh chuyển đổi 3 phân khu: Nhân vật | Bối cảnh | Vật thể & Đạo cụ */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-1 shrink-0">
-        <div
-          role="tablist"
-          aria-label="Phân khu quản lý tài nguyên"
-          className="inline-flex items-center p-1 rounded-[var(--radius-lg)] border border-border bg-surface-subtle gap-1"
-        >
-          {(
-            [
-              {
-                id: 'characters' as const,
-                label: 'Nhân vật',
-                count: charCount,
-                icon: <Users className="w-3.5 h-3.5 shrink-0" />,
-              },
-              {
-                id: 'backgrounds' as const,
-                label: 'Bối cảnh',
-                count: bgCount,
-                icon: <Image className="w-3.5 h-3.5 shrink-0" />,
-              },
-              {
-                id: 'props' as const,
-                label: 'Vật thể & Đạo cụ',
-                count: propCount,
-                icon: <Box className="w-3.5 h-3.5 shrink-0" />,
-              },
-            ] as const
-          ).map((item) => {
-            const active = subTab === item.id;
-            return (
-              <button
-                key={item.id}
-                role="tab"
-                type="button"
-                aria-selected={active}
-                onClick={() => setSubTab(item.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius-md)] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'bg-surface text-text border border-border shadow-xs'
-                    : 'text-text-muted hover:text-text border border-transparent'
-                }`}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-                <span className="font-mono tabular-nums text-[11px] opacity-75">{item.count}</span>
-              </button>
-            );
-          })}
+    <div className="h-full min-h-0 flex flex-col gap-3 overflow-hidden">
+      {/* Clean single-row header — zero redundant "Kho lưu lâu dài: 0 nhân vật..." banner */}
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          {standaloneMode && onBackToLauncher && (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="shrink-0"
+              leftIcon={<ArrowLeft className="w-3.5 h-3.5" />}
+              onClick={onBackToLauncher}
+            >
+              Về chọn gói
+            </Button>
+          )}
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-text truncate">
+              {standaloneMode ? 'Kho tài nguyên dùng lại' : 'Tài nguyên phiên & Kho dùng lại'}
+            </h1>
+            <p className="text-xs text-text-muted truncate">
+              Mọi nhân vật, bối cảnh và đạo cụ tự tạo được lưu bền vững để dùng lại cho mọi phiên sản xuất.
+            </p>
+          </div>
         </div>
 
-        <p className="text-xs text-text-muted hidden sm:block font-mono tabular-nums" title="Kho dùng chung được lưu lâu dài trên máy để dùng lại qua các dự án mới">
-          Kho lưu lâu dài: {library.characters.length} nhân vật · {library.customBackgrounds.length} bối cảnh ·{' '}
-          {library.customObjects.length} vật thể
-        </p>
+        <div className="shrink-0">
+          <Tabs<AssetsSubTab>
+            activeId={subTab}
+            onChange={setSubTab}
+            items={[
+              {
+                id: 'characters',
+                label: 'Nhân vật',
+                icon: <Users className="w-4 h-4" />,
+              },
+              {
+                id: 'backgrounds',
+                label: 'Bối cảnh',
+                icon: <ImageIcon className="w-4 h-4" />,
+              },
+              {
+                id: 'props',
+                label: 'Vật thể & Đạo cụ',
+                icon: <Box className="w-4 h-4" />,
+              },
+            ]}
+          />
+        </div>
       </div>
 
-      {/* Không gian làm việc theo phân khu đang mở — chỉ mount 1 PixiJS WebGL context tại một thời điểm */}
-      <div className="flex-1 min-h-0">
+      {/* Active 2-Pane Manager */}
+      <div className="flex-1 min-h-0 overflow-hidden">
         {subTab === 'characters' && (
           <CharactersView
             project={project}
+            activePack={activePack}
             localVoices={localVoices}
             libraryCharacters={library.characters}
-            onSaveCharacterToLibrary={handleSaveCharacterToLibrary}
-            onDeleteCharacterFromLibrary={handleDeleteCharacterFromLibrary}
             onUpdateProject={onUpdateProject}
+            onSaveCharacterToLibrary={(char) => {
+              void persistLibrary(
+                (prev) => {
+                  const exists = prev.characters.some((c) => c.id === char.id);
+                  return {
+                    ...prev,
+                    characters: exists
+                      ? prev.characters.map((c) => (c.id === char.id ? char : c))
+                      : [...prev.characters, char],
+                  };
+                },
+                `Đã lưu nhân vật "${char.name}" vào Kho dùng lại.`,
+              );
+            }}
+            onDeleteCharacterFromLibrary={(charId) => {
+              void persistLibrary(
+                (prev) => ({
+                  ...prev,
+                  characters: prev.characters.filter((c) => c.id !== charId),
+                }),
+                'Đã gỡ nhân vật khỏi Kho dùng lại.',
+              );
+            }}
+            onLocalCastMutated={onAssetVaultMutated}
             onNotify={onNotify}
           />
         )}
@@ -239,10 +168,32 @@ export function AssetsStudioView({
         {subTab === 'backgrounds' && (
           <BackgroundsManager
             project={project}
-            library={library}
+            activePack={activePack}
+            libraryBackgrounds={library.customBackgrounds}
             onUpdateProject={onUpdateProject}
-            onSaveToLibrary={handleSaveBgToLibrary}
-            onDeleteFromLibrary={handleDeleteBgFromLibrary}
+            onSaveToLibrary={(bg) => {
+              void persistLibrary(
+                (prev) => {
+                  const exists = prev.customBackgrounds.some((b) => b.id === bg.id);
+                  return {
+                    ...prev,
+                    customBackgrounds: exists
+                      ? prev.customBackgrounds.map((b) => (b.id === bg.id ? bg : b))
+                      : [...prev.customBackgrounds, bg],
+                  };
+                },
+                `Đã lưu bối cảnh "${bg.label}" vào Kho dùng lại.`,
+              );
+            }}
+            onDeleteFromLibrary={(bgId) => {
+              void persistLibrary(
+                (prev) => ({
+                  ...prev,
+                  customBackgrounds: prev.customBackgrounds.filter((b) => b.id !== bgId),
+                }),
+                'Đã xóa bối cảnh khỏi Kho dùng lại.',
+              );
+            }}
             onNotify={onNotify}
           />
         )}
@@ -250,10 +201,32 @@ export function AssetsStudioView({
         {subTab === 'props' && (
           <PropsManager
             project={project}
-            library={library}
+            activePack={activePack}
+            libraryObjects={library.customObjects}
             onUpdateProject={onUpdateProject}
-            onSaveToLibrary={handleSaveObjToLibrary}
-            onDeleteFromLibrary={handleDeleteObjFromLibrary}
+            onSaveToLibrary={(obj) => {
+              void persistLibrary(
+                (prev) => {
+                  const exists = prev.customObjects.some((o) => o.id === obj.id);
+                  return {
+                    ...prev,
+                    customObjects: exists
+                      ? prev.customObjects.map((o) => (o.id === obj.id ? obj : o))
+                      : [...prev.customObjects, obj],
+                  };
+                },
+                `Đã lưu vật thể "${obj.label}" vào Kho dùng lại.`,
+              );
+            }}
+            onDeleteFromLibrary={(objId) => {
+              void persistLibrary(
+                (prev) => ({
+                  ...prev,
+                  customObjects: prev.customObjects.filter((o) => o.id !== objId),
+                }),
+                'Đã xóa vật thể khỏi Kho dùng lại.',
+              );
+            }}
             onNotify={onNotify}
           />
         )}

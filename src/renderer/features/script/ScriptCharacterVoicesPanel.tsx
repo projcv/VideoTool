@@ -146,7 +146,7 @@ export function ScriptCharacterVoicesPanel({
               const activeVoiceLabel =
                 localVoices.length > 0 && resolved.localVoice !== 'default'
                   ? getVoiceDisplayLabel(resolved.localVoice, localVoices)
-                  : getVoiceDisplayLabel(resolved.geminiVoice, localVoices);
+                  : 'Chưa kết nối giọng cục bộ';
               const isPreviewing = previewingCharacterId === character.id;
 
               return (
@@ -209,6 +209,7 @@ export function ScriptCharacterVoicesPanel({
                       size="sm"
                       variant="secondary"
                       className="shrink-0"
+                      disabled={localVoices.length === 0}
                       icon={<Dices className="w-3.5 h-3.5" />}
                       onClick={() => handleRandomizeVoice(character)}
                     />

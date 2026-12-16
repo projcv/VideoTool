@@ -11,7 +11,7 @@ export function readStoredTheme(): ThemeMode {
   } catch {
     // ignore storage errors
   }
-  return 'system';
+  return 'dark';
 }
 
 export function resolveThemeDark(mode: ThemeMode): boolean {
@@ -28,7 +28,7 @@ export function applyThemeToDocument(mode: ThemeMode): boolean {
 
 export function useTheme() {
   const [mode, setModeState] = useState<ThemeMode>(() =>
-    typeof window === 'undefined' ? 'system' : readStoredTheme(),
+    typeof window === 'undefined' ? 'dark' : readStoredTheme(),
   );
   const [resolvedDark, setResolvedDark] = useState<boolean>(() =>
     typeof window === 'undefined' ? true : resolveThemeDark(readStoredTheme()),
@@ -44,6 +44,10 @@ export function useTheme() {
     setResolvedDark(applyThemeToDocument(next));
   }, []);
 
+  const toggleDark = useCallback(() => {
+    setMode(resolvedDark ? 'light' : 'dark');
+  }, [resolvedDark, setMode]);
+
   useEffect(() => {
     setResolvedDark(applyThemeToDocument(mode));
     if (mode !== 'system' || !window.matchMedia) return;
@@ -53,5 +57,5 @@ export function useTheme() {
     return () => mq.removeEventListener('change', onChange);
   }, [mode]);
 
-  return { mode, resolvedDark, setMode };
+  return { mode, resolvedDark, setMode, toggleDark };
 }

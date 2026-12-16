@@ -1,4 +1,43 @@
-import type { AudioLineMeta, Character, Project, QaReport, StudioLibrary, Timeline } from '../../shared/schemas';
+import type { PackAssetCatalog, PackId, ProductionPack } from '../../packs';
+import type { CompileScriptResult } from '../../packs/scriptCompiler/types';
+import type { AspectRatio, AudioLineMeta, Character, Project, QaReport, StudioLibrary, Timeline } from '../../shared/schemas';
+
+export interface ProductExportArchiveResult {
+  outputDir: string;
+  relativeOutputDir: string;
+  folderName: string;
+  slug: string;
+  videoPath: string;
+  scriptPath: string;
+  videoFileName: string;
+  scriptFileName: string;
+}
+
+export interface PackListResponse {
+  packs: ProductionPack[];
+  defaultPackId: PackId;
+}
+
+export interface PackContextResponse {
+  pack: ProductionPack;
+  skillMarkdown: string;
+  assetCatalog: PackAssetCatalog;
+  assetCatalogMarkdown: string;
+  sampleScript: string;
+}
+
+export interface CompilePackScriptResponse extends CompileScriptResult {
+  agentErrorReport: string;
+}
+
+export interface LocalVoiceProfile {
+  id: string;
+  label: string;
+  gender?: 'male' | 'female' | 'neutral';
+  region?: string;
+  samplePath?: string;
+  notes?: string;
+}
 
 export interface ProjectSummary {
   id: string;
@@ -17,7 +56,6 @@ export interface SystemCapabilities {
   remotionAvailable?: boolean;
   remotionBrowserPath?: string | null;
   serverLocalTtsConfigured: boolean;
-  geminiConfigured: boolean;
 }
 
 export interface PublishCapabilities {
@@ -65,6 +103,7 @@ export interface RemotionExportJobStatus {
     videoFileName: string;
     srtFileName: string;
     qaReport: QaReport;
+    productOutput?: ProductExportArchiveResult;
   };
   error?: string;
 }
@@ -207,6 +246,67 @@ export const studioApi = {
     return parseJsonResponse<SystemCapabilities>(res);
   },
 
+  async getPacks(): Promise<PackListResponse> {
+    const res = await apiFetch('/api/packs');
+    return parseJsonResponse<PackListResponse>(res);
+  },
+
+  async getPackContext(packId: PackId): Promise<PackContextResponse> {
+    const res = await apiFetch(`/api/packs/${encodeURIComponent(packId)}/context`);
+    return parseJsonResponse<PackContextResponse>(res);
+  },
+
+  async createFreshSession(payload: {
+    packId: PackId;
+    title?: string;
+    aspectRatio?: AspectRatio;
+  }): Promise<{ session: Project; project: Project }> {
+    const res = await apiFetch('/api/sessions/fresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return parseJsonResponse<{ session: Project; project: Project }>(res);
+  },
+
+  async compilePackScript(
+    packId: PackId,
+    payload: {
+      rawText: string;
+      acceptedFixIds?: readonly string[];
+      existingCharacters?: readonly Character[];
+      applyAutoDirect?: boolean;
+    },
+  ): Promise<CompilePackScriptResponse> {
+    const res = await apiFetch(`/api/packs/${encodeURIComponent(packId)}/compile-script`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return parseJsonResponse<CompilePackScriptResponse>(res);
+  },
+
+  async getLocalVoices(): Promise<{ voices: LocalVoiceProfile[] }> {
+    const res = await apiFetch('/api/local-voices');
+    return parseJsonResponse<{ voices: LocalVoiceProfile[] }>(res);
+  },
+
+  async saveLocalVoice(voice: LocalVoiceProfile): Promise<{ voices: LocalVoiceProfile[] }> {
+    const res = await apiFetch('/api/local-voices', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(voice),
+    });
+    return parseJsonResponse<{ voices: LocalVoiceProfile[] }>(res);
+  },
+
+  async deleteLocalVoice(voiceId: string): Promise<{ voices: LocalVoiceProfile[] }> {
+    const res = await apiFetch(`/api/local-voices/${encodeURIComponent(voiceId)}`, {
+      method: 'DELETE',
+    });
+    return parseJsonResponse<{ voices: LocalVoiceProfile[] }>(res);
+  },
+
   async listProjects(): Promise<ProjectSummary[]> {
     const res = await apiFetch('/api/projects');
     const data = await parseJsonResponse<{ projects: ProjectSummary[] }>(res);
@@ -262,7 +362,7 @@ export const studioApi = {
       text: string;
       voice: string;
       speed: number;
-      provider: 'vieneu-local' | 'gemini-tts';
+      provider: 'vieneu-local';
       pronunciationMap?: Record<string, string>;
     },
   ): Promise<{ hit: boolean; cacheHash: string; normalizedText: string; meta: AudioLineMeta | null }> {
@@ -288,28 +388,6 @@ export const studioApi = {
     signal?: AbortSignal,
   ): Promise<{ meta: AudioLineMeta; cacheHit: boolean }> {
     const res = await apiFetch(`/api/projects/${encodeURIComponent(projectId)}/tts/save-local`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal,
-    });
-    return parseJsonResponse(res);
-  },
-
-  async synthesizeGeminiTts(
-    projectId: string,
-    payload: {
-      shotId: string;
-      lineIndex: number;
-      text: string;
-      voice: string;
-      speed: number;
-      emotion?: string;
-      pronunciationMap?: Record<string, string>;
-    },
-    signal?: AbortSignal,
-  ): Promise<{ meta: AudioLineMeta; cacheHit: boolean }> {
-    const res = await apiFetch(`/api/projects/${encodeURIComponent(projectId)}/tts/gemini`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -428,7 +506,12 @@ export const studioApi = {
     jobId: string,
     timeline: Timeline,
     overflowWarnings: number,
-  ): Promise<{ videoFileName: string; srtFileName: string; qaReport: QaReport }> {
+  ): Promise<{
+    videoFileName: string;
+    srtFileName: string;
+    qaReport: QaReport;
+    productOutput?: ProductExportArchiveResult;
+  }> {
     const res = await apiFetch(
       `/api/projects/${encodeURIComponent(projectId)}/export/${encodeURIComponent(jobId)}/finish`,
       {

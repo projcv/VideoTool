@@ -5,7 +5,7 @@
  * kèm thông tin đích nhảy (tab / shotId / section).
  */
 
-export type ErrorTargetTab = 'studio' | 'script' | 'characters' | 'preview' | 'export';
+export type ErrorTargetTab = 'script' | 'characters' | 'preview' | 'export';
 
 export type ErrorTargetSection =
   | 'json'
@@ -169,7 +169,7 @@ export function mapValidationIssueToFriendly(
       raw: trimmed,
       jumpTo: shotId
         ? { tab: 'script', shotId, section: 'style', actionLabel: 'Đến chỗ lỗi' }
-        : { tab: 'studio', section: 'style', actionLabel: 'Mở Phong cách' },
+        : { tab: 'script', section: 'style', actionLabel: 'Mở Kịch bản' },
     };
   }
 
@@ -214,9 +214,9 @@ export function mapRuntimeErrorToFriendly(error: unknown, contextAction = 'thự
       severity: 'error',
       locationLabel: 'Giọng đọc cục bộ',
       message:
-        'Không thể tạo giọng đọc vì máy chủ giọng đọc cục bộ chưa chạy hoặc sai địa chỉ. Hãy chạy start-tts.bat hoặc bật chế độ giọng đọc dự phòng trong mục Giọng đọc.',
+        'Không thể tạo giọng đọc vì máy chủ giọng đọc cục bộ chưa chạy hoặc sai địa chỉ. Hãy chạy start-tts.bat rồi bấm Kiểm tra lại trong phần Cài đặt.',
       raw,
-      jumpTo: { tab: 'studio', section: 'tts', actionLabel: 'Mở Giọng đọc' },
+      jumpTo: { tab: 'script', section: 'tts', actionLabel: 'Kiểm tra Giọng đọc' },
     };
   }
 

@@ -29,7 +29,8 @@ export const VI = {
       undo: 'Hoàn tác',
       redo: 'Làm lại',
       audition: 'Nghe thử',
-      importScript: 'Nạp kịch bản',
+      importScript: 'Nhập .vscript.md / .json',
+      copySkillBundle: 'Copy Skill + Tài sản cho Agent',
       exportVideo: 'Xuất video',
       jumpToError: 'Đến chỗ lỗi',
       synthesizeAll: 'Tạo giọng đọc',
@@ -38,6 +39,9 @@ export const VI = {
       hideAdvanced: 'Thu gọn nâng cao',
       shortcuts: 'Phím tắt',
       showOnboarding: 'Hướng dẫn bắt đầu',
+      newSession: 'Phiên mới / Đổi thể loại',
+      skillAndSample: 'Skill & Mẫu',
+      assetVaultLink: 'Kho tài nguyên dùng lại',
     },
     theme: {
       label: 'Giao diện',
@@ -47,13 +51,12 @@ export const VI = {
     },
   },
   nav: {
-    journeyTitle: 'Hành trình 5 bước',
+    journeyTitle: 'Quy trình 4 bước',
     steps: {
-      studio: { label: 'Tạo video', shortLabel: 'Tạo' },
-      script: { label: 'Kịch bản', shortLabel: 'Kịch bản' },
-      characters: { label: 'Tài nguyên', shortLabel: 'Tài nguyên' },
-      preview: { label: 'Xem trước', shortLabel: 'Xem' },
-      export: { label: 'Xuất video', shortLabel: 'Xuất' },
+      script: { label: '1. Kịch bản', shortLabel: 'Kịch bản' },
+      characters: { label: '2. Tài nguyên', shortLabel: 'Tài nguyên' },
+      preview: { label: '3. Xem trước', shortLabel: 'Xem trước' },
+      export: { label: '4. Xuất video', shortLabel: 'Xuất video' },
     },
     badges: {
       pending: 'Chưa làm',
@@ -63,7 +66,7 @@ export const VI = {
   },
   systemBar: {
     title: 'Trạng thái hệ thống',
-    allReady: 'Trình xuất video, giọng đọc & máy chủ sẵn sàng',
+    allReady: 'Trình xuất video & giọng đọc cục bộ sẵn sàng',
     expand: 'Chi tiết',
     collapse: 'Thu gọn',
     ffmpeg: {
@@ -76,13 +79,7 @@ export const VI = {
       label: 'Giọng đọc cục bộ',
       ready: 'Đã kết nối cục bộ',
       missing: 'Chưa bật giọng đọc cục bộ',
-      fix: 'Chưa thấy dịch vụ giọng đọc cục bộ. Hãy chạy start-tts.bat hoặc kiểm tra địa chỉ máy chủ trong bước Tạo video.',
-    },
-    gemini: {
-      label: 'Giọng đọc dự phòng',
-      ready: 'Đã cấu hình trực tuyến',
-      missing: 'Chưa cấu hình',
-      fix: 'Không bắt buộc nếu đã bật giọng đọc cục bộ. Cấu hình khóa trực tuyến nếu muốn dùng giọng đọc dự phòng.',
+      fix: 'Chưa thấy dịch vụ giọng đọc cục bộ. Hãy chạy start-tts.bat rồi bấm Kiểm tra lại ngay tại đây.',
     },
   },
   onboarding: {

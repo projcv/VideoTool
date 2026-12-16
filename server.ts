@@ -19,7 +19,6 @@ import {
   getRemotionExportJobStatus,
   startRemotionExportJob,
 } from './src/server/remotionRenderService';
-import { synthesizeWithGeminiTts } from './src/server/geminiService';
 import { computeContentHash, ProjectStore } from './src/server/projectStore';
 import { StudioLibraryStore } from './src/server/libraryStore';
 import {
@@ -45,7 +44,30 @@ import {
   SERVER_SESSION_TOKEN,
 } from './src/server/security/localApiGuard';
 import { createRequireLicenseMiddleware } from './src/server/security/requireLicense';
-import { CharacterSchema, ProjectSchema, StudioLibrarySchema, TimelineSchema } from './src/shared/schemas';
+import {
+  buildPackAssetCatalog,
+  compileInputScript,
+  DEFAULT_PACK_ID,
+  formatErrorsForAgent,
+  isValidPackId,
+  PRODUCTION_PACK_LIST,
+} from './src/packs';
+import {
+  deleteLocalVoice,
+  loadLocalVoices,
+  LocalVoiceProfileSchema,
+  saveLocalVoice,
+} from './src/server/localVoicesService';
+import { loadPackContext } from './src/server/packContextService';
+import { EphemeralSessionStore } from './src/server/sessionStore';
+import {
+  AspectRatioSchema,
+  CharacterSchema,
+  PackIdSchema,
+  ProjectSchema,
+  StudioLibrarySchema,
+  TimelineSchema,
+} from './src/shared/schemas';
 import { normalizeVietnameseForTts } from './src/shared/viNormalizer';
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -56,6 +78,7 @@ const HOST =
 const MAX_EXPORT_FRAMES = 54000; // Tối đa 30 phút @ 30fps
 
 const store = new ProjectStore();
+const sessionStore = new EphemeralSessionStore();
 const libraryStore = new StudioLibraryStore();
 
 function formatError(err: unknown): { message: string; detail?: string } {
@@ -99,10 +122,13 @@ async function createApp() {
     defaultJsonParser(req, res, next);
   });
 
-  // Dọn tệp tạm cũ quá 2 giờ (không tự tạo dự án mẫu để mỗi lần mở ứng dụng là một dự án mới)
+  // Dọn tệp tạm cũ quá 2 giờ và toàn bộ thư mục phiên ephemeral cũ khi khởi động (stateless session boot)
   const sweptTempCount = sweepStaleExportTempFiles();
-  if (sweptTempCount > 0) {
-    console.log(`Đã dọn ${sweptTempCount} tệp tạm xuất video bị bỏ rơi.`);
+  const cleanedSessionDirs = sessionStore.cleanupStaleSessions();
+  if (sweptTempCount > 0 || cleanedSessionDirs > 0) {
+    console.log(
+      `Đã dọn ${sweptTempCount} tệp tạm xuất video và ${cleanedSessionDirs} thư mục phiên cũ khi khởi động.`,
+    );
   }
 
   // Bảo vệ toàn bộ /api bằng khóa phiên cục bộ + cổng bản quyền deny-by-default (mount một lần ở gốc)
@@ -257,13 +283,118 @@ async function createApp() {
     }
   });
 
-  // 2. Quản lý dự án (CRUD + ghi nguyên tử + kiểm chứng Zod)
-  app.get('/api/projects', (_req, res) => {
+  // 1.5. Production Packs, Context, Fresh Stateless Sessions & Script Compiler
+  app.get('/api/packs', (_req, res) => {
     try {
-      res.json({ projects: store.listProjects() });
+      res.json({
+        packs: PRODUCTION_PACK_LIST,
+        defaultPackId: DEFAULT_PACK_ID,
+      });
     } catch (err) {
       res.status(500).json(formatError(err));
     }
+  });
+
+  app.get('/api/packs/:packId/context', (req, res) => {
+    try {
+      const { packId } = req.params;
+      if (!isValidPackId(packId)) {
+        res.status(404).json({ message: `Không tìm thấy gói sản xuất "${packId}".` });
+        return;
+      }
+      const library = libraryStore.loadLibrary();
+      const { characters: localCharacters } = loadLocalCharacters();
+      const { voices: localVoices } = loadLocalVoices();
+      const context = loadPackContext(packId, {
+        library,
+        localCharacters,
+        localVoices: localVoices.map((v) => ({
+          id: v.id,
+          label: v.label,
+          gender: v.gender,
+          source: 'local-voices' as const,
+        })),
+      });
+      res.json(context);
+    } catch (err) {
+      res.status(400).json(formatError(err));
+    }
+  });
+
+  app.post('/api/sessions/fresh', (req, res) => {
+    try {
+      const body = z
+        .object({
+          packId: PackIdSchema.default(DEFAULT_PACK_ID),
+          title: z.string().max(120).optional(),
+          aspectRatio: AspectRatioSchema.optional(),
+        })
+        .parse(req.body ?? {});
+      const { characters: localCharacters } = loadLocalCharacters();
+      const session = sessionStore.createFreshSession(body.packId, {
+        title: body.title,
+        aspectRatio: body.aspectRatio,
+        characters: localCharacters,
+      });
+      res.status(201).json({ session, project: session });
+    } catch (err) {
+      res.status(400).json(formatError(err));
+    }
+  });
+
+  app.post('/api/packs/:packId/compile-script', (req, res) => {
+    try {
+      const { packId } = req.params;
+      if (!isValidPackId(packId)) {
+        res.status(404).json({ message: `Không tìm thấy gói sản xuất "${packId}".` });
+        return;
+      }
+      const body = z
+        .object({
+          rawText: z.string().min(1, 'Vui lòng nhập nội dung kịch bản (.vscript.md hoặc JSON).').max(200000),
+          acceptedFixIds: z.array(z.string().max(80)).max(200).optional(),
+          existingCharacters: z.array(CharacterSchema).max(20).optional(),
+          applyAutoDirect: z.boolean().optional(),
+        })
+        .parse(req.body);
+
+      const library = libraryStore.loadLibrary();
+      const { characters: localCharacters } = loadLocalCharacters();
+      const { voices: localVoices } = loadLocalVoices();
+      const mergedChars = body.existingCharacters ?? localCharacters;
+
+      const catalogOptions = {
+        library,
+        localCharacters: mergedChars,
+        localVoices: localVoices.map((v) => ({
+          id: v.id,
+          label: v.label,
+          gender: v.gender,
+          source: 'local-voices' as const,
+        })),
+      };
+
+      const result = compileInputScript(body.rawText, packId, {
+        acceptedFixIds: body.acceptedFixIds,
+        existingCharacters: mergedChars,
+        applyAutoDirect: body.applyAutoDirect,
+        catalogOptions,
+      });
+
+      const packCatalog = buildPackAssetCatalog(packId, catalogOptions);
+      const agentErrorReport = formatErrorsForAgent(result, packCatalog);
+      res.json({
+        ...result,
+        agentErrorReport,
+      });
+    } catch (err) {
+      res.status(400).json(formatError(err));
+    }
+  });
+
+  // 2. Quản lý phiên làm việc (stateless-first: không lưu danh sách dự án gần đây; ưu tiên sessionStore rồi mới fallback store)
+  app.get('/api/projects', (_req, res) => {
+    res.json({ projects: [] });
   });
 
   app.post('/api/projects', (req, res) => {
@@ -272,9 +403,14 @@ async function createApp() {
         .object({
           name: z.string().min(1, 'Tên dự án không được để trống').max(80),
           topic: z.string().max(240).optional(),
+          packId: PackIdSchema.optional(),
         })
         .parse(req.body);
-      const project = store.createProject(body.name, body.topic);
+      const { characters: localCharacters } = loadLocalCharacters();
+      const project = sessionStore.createFreshSession(body.packId ?? DEFAULT_PACK_ID, {
+        title: body.topic?.trim() || body.name,
+        characters: localCharacters,
+      });
       res.status(201).json({ project });
     } catch (err) {
       res.status(400).json(formatError(err));
@@ -283,7 +419,9 @@ async function createApp() {
 
   app.get('/api/projects/:id', (req, res) => {
     try {
-      const project = store.openProject(req.params.id);
+      const project = sessionStore.hasSession(req.params.id)
+        ? sessionStore.getSession(req.params.id)
+        : store.openProject(req.params.id);
       res.json({ project });
     } catch (err) {
       res.status(404).json(formatError(err));
@@ -293,7 +431,9 @@ async function createApp() {
   app.put('/api/projects/:id', (req, res) => {
     try {
       const incoming = ProjectSchema.parse({ ...req.body, id: req.params.id });
-      const saved = store.saveProject(incoming);
+      const saved = sessionStore.hasSession(req.params.id)
+        ? sessionStore.saveSession(incoming)
+        : store.saveProject(incoming);
       res.json({ project: saved });
     } catch (err) {
       res.status(400).json(formatError(err));
@@ -312,7 +452,11 @@ async function createApp() {
 
   app.delete('/api/projects/:id', (req, res) => {
     try {
-      store.deleteProject(req.params.id);
+      if (sessionStore.hasSession(req.params.id)) {
+        sessionStore.disposeSession(req.params.id);
+      } else {
+        store.deleteProject(req.params.id);
+      }
       res.json({ ok: true });
     } catch (err) {
       res.status(400).json(formatError(err));
@@ -327,7 +471,7 @@ async function createApp() {
           text: z.string().min(1),
           voice: z.string().min(1),
           speed: z.number().min(0.5).max(2),
-          provider: z.enum(['vieneu-local', 'gemini-tts']),
+          provider: z.enum(['vieneu-local']),
           pronunciationMap: z.record(z.string(), z.string()).optional(),
         })
         .parse(req.body);
@@ -340,7 +484,9 @@ async function createApp() {
         voice: body.voice,
         speed: Number(body.speed.toFixed(2)),
       });
-      const cached = store.getCachedAudio(req.params.id, cacheHash);
+      const cached = sessionStore.hasSession(req.params.id)
+        ? sessionStore.getCachedAudio(req.params.id, cacheHash)
+        : store.getCachedAudio(req.params.id, cacheHash);
       res.json({
         hit: Boolean(cached),
         cacheHash,
@@ -376,110 +522,31 @@ async function createApp() {
       });
 
       const wavBuffer = Buffer.from(body.wavBase64, 'base64');
-      const meta = store.saveLineAudio(req.params.id, {
+      const savePayload = {
         shotId: body.shotId,
         lineIndex: body.lineIndex,
         normalizedText,
         voice: body.voice,
         speed: body.speed,
-        provider: 'vieneu-local',
+        provider: 'vieneu-local' as const,
         cacheHash,
         wavBuffer,
-      });
+      };
+      const meta = sessionStore.hasSession(req.params.id)
+        ? sessionStore.saveLineAudio(req.params.id, savePayload)
+        : store.saveLineAudio(req.params.id, savePayload);
       res.json({ meta, cacheHit: false });
     } catch (err) {
       res.status(400).json(formatError(err));
     }
   });
 
-  // 5. Gemini TTS dự phòng (server-side) có cache theo SHA-256
-  app.post('/api/projects/:id/tts/gemini', async (req, res) => {
-    const controller = new AbortController();
-    res.on('close', () => {
-      if (!res.writableEnded) controller.abort();
-    });
-    try {
-      const body = z
-        .object({
-          shotId: z.string().regex(/^SH\d{3}$/),
-          lineIndex: z.number().int().min(0),
-          text: z.string().min(1),
-          voice: z.string().default('Kore'),
-          speed: z.number().min(0.5).max(2).default(1.0),
-          emotion: z.string().optional(),
-          pronunciationMap: z.record(z.string(), z.string()).optional(),
-        })
-        .parse(req.body);
-
-      const normalizedText = normalizeVietnameseForTts(body.text, body.pronunciationMap);
-      const cacheHash = computeContentHash({
-        v: 'tts-v2',
-        provider: 'gemini-tts',
-        normalizedText,
-        voice: body.voice,
-        speed: Number(body.speed.toFixed(2)),
-      });
-
-      const cached = store.getCachedAudio(req.params.id, cacheHash);
-      if (cached) {
-        const meta = store.saveLineAudio(req.params.id, {
-          shotId: body.shotId,
-          lineIndex: body.lineIndex,
-          normalizedText,
-          voice: body.voice,
-          speed: body.speed,
-          provider: 'gemini-tts',
-          cacheHash,
-          wavBuffer: cached.wavBuffer,
-        });
-        res.json({ meta, cacheHit: true });
-        return;
-      }
-
-      let wavBuffer: Buffer;
-      if (licenseManager.isAiProxyEnabled()) {
-        const proxied = await licenseManager.callAiProxy<{ audioBase64: string }>(
-          '/api/ai/tts',
-          {
-            text: normalizedText,
-            voiceName: body.voice,
-            emotion: body.emotion,
-          },
-          controller.signal,
-        );
-        if (!proxied.audioBase64) {
-          throw new Error('Máy chủ AI Proxy không trả về dữ liệu âm thanh hợp lệ.');
-        }
-        wavBuffer = Buffer.from(proxied.audioBase64, 'base64');
-      } else {
-        wavBuffer = await synthesizeWithGeminiTts({
-          text: normalizedText,
-          voiceName: body.voice,
-          emotion: body.emotion,
-          signal: controller.signal,
-        });
-      }
-
-      const meta = store.saveLineAudio(req.params.id, {
-        shotId: body.shotId,
-        lineIndex: body.lineIndex,
-        normalizedText,
-        voice: body.voice,
-        speed: body.speed,
-        provider: 'gemini-tts',
-        cacheHash,
-        wavBuffer,
-      });
-      res.json({ meta, cacheHit: false });
-    } catch (err) {
-      res.status(502).json(formatError(err));
-    }
-  });
-
   // Phục vụ tệp WAV đã tổng hợp an toàn (path-confined)
   app.get('/api/projects/:id/audio/:file', (req, res) => {
     try {
-      const filePath = store.resolveAudioFile(req.params.id, req.params.file);
+      const filePath = sessionStore.hasSession(req.params.id)
+        ? sessionStore.resolveAudioFile(req.params.id, req.params.file)
+        : store.resolveAudioFile(req.params.id, req.params.file);
       res.setHeader('Content-Type', 'audio/wav');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cache-Control', 'no-cache');
@@ -489,7 +556,7 @@ async function createApp() {
     }
   });
 
-  // 5.5. Tải lên & phục vụ ảnh nền ngoài an toàn (PNG/JPG/WEBP, lưu cục bộ trong thư mục dự án)
+  // 5.5. Tải lên & phục vụ ảnh nền ngoài an toàn (PNG/JPG/WEBP, lưu cục bộ trong thư mục phiên/dự án)
   app.post('/api/projects/:id/backgrounds/upload', (req, res) => {
     try {
       const body = z
@@ -499,7 +566,9 @@ async function createApp() {
           dataBase64: z.string().min(32),
         })
         .parse(req.body);
-      const saved = store.saveExternalBackground(req.params.id, body);
+      const saved = sessionStore.hasSession(req.params.id)
+        ? sessionStore.saveExternalBackground(req.params.id, body)
+        : store.saveExternalBackground(req.params.id, body);
       res.status(201).json(saved);
     } catch (err) {
       res.status(400).json(formatError(err));
@@ -508,7 +577,9 @@ async function createApp() {
 
   app.get('/api/projects/:id/backgrounds/:file', (req, res) => {
     try {
-      const { filePath, contentType } = store.resolveBackgroundFile(req.params.id, req.params.file);
+      const { filePath, contentType } = sessionStore.hasSession(req.params.id)
+        ? sessionStore.resolveBackgroundFile(req.params.id, req.params.file)
+        : store.resolveBackgroundFile(req.params.id, req.params.file);
       res.setHeader('Content-Type', contentType);
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cache-Control', 'public, max-age=3600');
@@ -539,6 +610,32 @@ async function createApp() {
   app.delete('/api/local-characters/:id', (req, res) => {
     try {
       res.json(deleteLocalCharacter(req.params.id));
+    } catch (err) {
+      res.status(400).json(formatError(err));
+    }
+  });
+
+  // Hồ sơ giọng đọc cục bộ tái sử dụng (local-voices/)
+  app.get('/api/local-voices', (_req, res) => {
+    try {
+      res.json(loadLocalVoices());
+    } catch (err) {
+      res.status(500).json(formatError(err));
+    }
+  });
+
+  app.post('/api/local-voices', (req, res) => {
+    try {
+      const parsed = LocalVoiceProfileSchema.parse(req.body);
+      res.status(201).json(saveLocalVoice(parsed));
+    } catch (err) {
+      res.status(400).json(formatError(err));
+    }
+  });
+
+  app.delete('/api/local-voices/:id', (req, res) => {
+    try {
+      res.json(deleteLocalVoice(req.params.id));
     } catch (err) {
       res.status(400).json(formatError(err));
     }
@@ -640,9 +737,13 @@ async function createApp() {
         })
         .parse(req.body);
 
+      const dirs = sessionStore.hasSession(req.params.id)
+        ? sessionStore.ensureSessionDirs(req.params.id)
+        : undefined;
       const session = await initFfmpegExportSession({
         projectId: req.params.id,
         ...body,
+        dirs,
       });
       res.json(session);
     } catch (err) {
@@ -697,12 +798,17 @@ async function createApp() {
           overflowWarnings: z.number().int().min(0).default(0),
         })
         .parse(req.body);
-      const project = store.openProject(req.params.id);
+      const isSession = sessionStore.hasSession(req.params.id);
+      const project = isSession
+        ? sessionStore.getSession(req.params.id)
+        : store.openProject(req.params.id);
+      const dirs = isSession ? sessionStore.ensureSessionDirs(req.params.id) : undefined;
       const result = await finishFfmpegExportSession({
         jobId: req.params.jobId,
         project,
         timeline: body.timeline,
         overflowWarnings: body.overflowWarnings,
+        dirs,
       });
       res.json(result);
     } catch (err) {
@@ -737,7 +843,11 @@ async function createApp() {
         });
         return;
       }
-      const project = store.openProject(req.params.id);
+      const isSession = sessionStore.hasSession(req.params.id);
+      const project = isSession
+        ? sessionStore.getSession(req.params.id)
+        : store.openProject(req.params.id);
+      const dirs = isSession ? sessionStore.ensureSessionDirs(req.params.id) : undefined;
       const started = startRemotionExportJob({
         project,
         timeline: body.timeline,
@@ -746,6 +856,7 @@ async function createApp() {
         fps: body.fps,
         crf: body.crf,
         serverBaseUrl: `http://127.0.0.1:${PORT}`,
+        dirs,
       });
       res.status(202).json(started);
     } catch (err) {
@@ -773,7 +884,9 @@ async function createApp() {
 
   app.get('/api/projects/:id/out/:file', (req, res) => {
     try {
-      const filePath = store.resolveOutFile(req.params.id, req.params.file);
+      const filePath = sessionStore.hasSession(req.params.id)
+        ? sessionStore.resolveOutFile(req.params.id, req.params.file)
+        : store.resolveOutFile(req.params.id, req.params.file);
       res.setHeader('X-Content-Type-Options', 'nosniff');
       if (filePath.toLowerCase().endsWith('.wav')) {
         res.setHeader('Content-Type', 'audio/wav');
@@ -802,7 +915,9 @@ async function createApp() {
         privacyStatus: z.enum(['private', 'unlisted', 'public']).optional(),
       });
       const body = PublishPayload.parse(req.body);
-      const videoPath = store.resolveOutFile(req.params.id, body.videoFileName);
+      const videoPath = sessionStore.hasSession(req.params.id)
+        ? sessionStore.resolveOutFile(req.params.id, body.videoFileName)
+        : store.resolveOutFile(req.params.id, body.videoFileName);
       const result = await publishExportedVideo({
         videoPath,
         platform: body.platform,

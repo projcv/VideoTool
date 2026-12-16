@@ -87,7 +87,6 @@ describe('UI Logic thuần (U1) — Formatters, History, ErrorMapper, StepStatus
         ffmpegVersion: '7.0',
         ffprobeAvailable: true,
         serverLocalTtsConfigured: true,
-        geminiConfigured: true,
       },
       localTtsHealth: { reachable: true, engine: 'vieneu-tts', sampleRate: 24000 },
     });
@@ -126,7 +125,6 @@ describe('UI Logic thuần (U1) — Formatters, History, ErrorMapper, StepStatus
         ffmpegVersion: '7.0',
         ffprobeAvailable: true,
         serverLocalTtsConfigured: true,
-        geminiConfigured: true,
       },
       localTtsHealth: { reachable: true, engine: 'vieneu-tts', sampleRate: 24000 },
     });

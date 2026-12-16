@@ -11,6 +11,16 @@ export const KebabIdSchema = z
   .max(64, 'Mã định danh tối đa 64 ký tự')
   .regex(KEBAB_ID_REGEX, 'Mã định danh phải là chữ thường dạng kebab-case (ví dụ: phong-khach)');
 
+export const PackIdSchema = z.enum([
+  'sticker-diorama-25d',
+  'classic-2d-cartoon',
+  'painted-2d-parallax',
+  'papercut-25d',
+  'riso-editorial',
+  'ink-crosshatch',
+  'motion-diagram',
+]);
+
 export const EmotionSchema = z.enum([
   'neutral',
   'happy',
@@ -630,6 +640,8 @@ export const ShotSchema = z.object({
 
 export const ScriptSchema = z.object({
   version: ScriptVersionSchema.optional(),
+  packId: PackIdSchema.optional(),
+  packVersion: z.string().min(1).max(32).optional(),
   meta: z.object({
     topic: z.string().min(1).max(240),
     language: z.literal('vi').default('vi'),
@@ -666,7 +678,7 @@ export const SettingsSchema = z.object({
   geminiModel: z.string().min(1).default('gemini-4-hydrogen'),
   ttsBaseUrl: z.string().default('http://127.0.0.1:8000'),
   ttsPreferLocal: z.boolean().default(true),
-  ttsFallbackGemini: z.boolean().default(true),
+  ttsFallbackGemini: z.boolean().default(false),
   ttsVoice: z.string().min(1).default('default'),
   ttsMaleVoice: z.string().min(1).default('auto'),
   ttsFemaleVoice: z.string().min(1).default('auto'),
@@ -708,6 +720,9 @@ export const AudioLineMetaSchema = z.object({
 export const ProjectSchema = z.object({
   id: KebabIdSchema,
   name: z.string().min(1).max(80),
+  packId: PackIdSchema.optional(),
+  packVersion: z.string().min(1).max(32).optional(),
+  sourceVscript: z.string().optional(),
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
   settings: SettingsSchema,

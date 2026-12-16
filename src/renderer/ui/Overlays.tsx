@@ -82,11 +82,29 @@ export interface DrawerProps {
   open: boolean;
   onClose: () => void;
   title: string;
+  description?: string;
   side?: 'left' | 'right';
+  size?: 'sm' | 'md' | 'lg';
+  footer?: ReactNode;
   children: ReactNode;
 }
 
-export function Drawer({ open, onClose, title, side = 'right', children }: DrawerProps) {
+const DRAWER_WIDTH: Record<NonNullable<DrawerProps['size']>, string> = {
+  sm: 'w-[min(92vw,360px)]',
+  md: 'w-[min(94vw,440px)]',
+  lg: 'w-[min(95vw,520px)]',
+};
+
+export function Drawer({
+  open,
+  onClose,
+  title,
+  description,
+  side = 'right',
+  size = 'md',
+  footer,
+  children,
+}: DrawerProps) {
   const titleId = useId();
   const trapRef = useFocusTrap(open, onClose);
 
@@ -106,17 +124,28 @@ export function Drawer({ open, onClose, title, side = 'right', children }: Drawe
         aria-labelledby={titleId}
         tabIndex={-1}
         className={[
-          'w-[min(90vw,360px)] h-dvh bg-surface-raised border-border-strong shadow-[var(--shadow-lg)] flex flex-col',
+          DRAWER_WIDTH[size],
+          'h-dvh bg-surface-raised border-border-strong shadow-[var(--shadow-lg)] flex flex-col',
           side === 'right' ? 'ml-auto border-l' : 'mr-auto border-r',
         ].join(' ')}
       >
-        <header className="flex items-center justify-between gap-2 px-4 py-3.5 border-b border-border shrink-0">
-          <h2 id={titleId} className="text-sm font-semibold text-text truncate">
-            {title}
-          </h2>
+        <header className="flex items-start justify-between gap-2 px-4 py-3.5 border-b border-border shrink-0">
+          <div className="min-w-0">
+            <h2 id={titleId} className="text-sm font-semibold text-text truncate">
+              {title}
+            </h2>
+            {description && (
+              <p className="text-[11px] text-text-muted mt-0.5 leading-snug">{description}</p>
+            )}
+          </div>
           <IconButton label="Đóng ngăn kéo" icon={<X className="w-4 h-4" strokeWidth={1.75} />} onClick={onClose} size="sm" />
         </header>
-        <div className="p-4 overflow-y-auto flex-1">{children}</div>
+        <div className="p-4 overflow-y-auto overscroll-contain flex-1">{children}</div>
+        {footer && (
+          <footer className="flex flex-wrap items-center justify-end gap-2 px-4 py-3 border-t border-border bg-surface-subtle/50 shrink-0">
+            {footer}
+          </footer>
+        )}
       </div>
     </div>
   );

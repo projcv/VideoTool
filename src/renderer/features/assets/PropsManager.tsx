@@ -3,7 +3,7 @@ import {
   Box,
   Check,
   Copy,
-  Download,
+  Edit3,
   ImagePlus,
   Pause,
   Play,
@@ -11,10 +11,10 @@ import {
   Search,
   Sparkles,
   Trash2,
-  Wand2,
 } from 'lucide-react';
 import { Application, Container, Graphics, type Texture } from 'pixi.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ProductionPack } from '../../../packs';
 import { buildPropView } from '../../../scene/props';
 import {
   CUSTOM_PART_MOTION_LABELS,
@@ -30,7 +30,6 @@ import type {
   Project,
   PropMotion,
   ShotPropPlacement,
-  StudioLibrary,
 } from '../../../shared/schemas';
 import { studioApi } from '../../services/apiClient';
 import { loadImageAsTexture, readFileAsBase64 } from '../../services/externalBgLoader';
@@ -38,12 +37,12 @@ import {
   Button,
   ColorSwatchPicker,
   ConfirmDialog,
+  Drawer,
   EmptyState,
   FormField,
   IconButton,
   Input,
   Select,
-  Slider,
   Switch,
 } from '../../ui';
 import {
@@ -56,33 +55,38 @@ import {
   makeUniqueAssetId,
   slugifyAssetId,
 } from './assetPresets';
+import { PropMiniThumbnail } from './assetThumbnails';
+import {
+  ASSET_VAULT_FILTER_LABELS,
+  filterVaultAssets,
+  type AssetVaultSourceFilter,
+} from './assetVaultFilter';
 
 export interface PropsManagerProps {
   project: Project;
-  library: StudioLibrary;
+  activePack?: ProductionPack | null;
+  libraryObjects: readonly NamedCustomObject[];
   onUpdateProject: (updater: (prev: Project) => Project) => void;
-  onSaveToLibrary: (obj: NamedCustomObject) => Promise<void>;
-  onDeleteFromLibrary: (objId: string) => Promise<void>;
+  onSaveToLibrary: (obj: NamedCustomObject) => void;
+  onDeleteFromLibrary: (objId: string) => void;
   onNotify: (tone: 'success' | 'error' | 'warning' | 'info', message: string) => void;
 }
-
-type FilterSource = 'all' | 'project' | 'builtin' | 'library';
 
 interface UnifiedPropItem {
   key: string;
   id: string;
   label: string;
-  source: 'builtin' | 'project' | 'library';
+  source: 'builtin' | 'saved';
   typeLabel: string;
-  accentColor: string;
   imagePath?: string;
   tags: string[];
+  compatiblePacks?: PropAssetMeta['compatiblePacks'];
   builtin?: PropAssetMeta;
   custom?: NamedCustomObject;
 }
 
-const PREVIEW_W = 400;
-const PREVIEW_H = 380;
+const PREVIEW_W = 460;
+const PREVIEW_H = 400;
 
 const PROP_COLOR_SWATCHES = [
   '#38BDF8',
@@ -111,126 +115,109 @@ const PREVIEW_MOTIONS: ReadonlyArray<{ value: PropMotion; label: string }> = [
 
 export function PropsManager({
   project,
-  library,
+  activePack,
+  libraryObjects,
   onUpdateProject,
   onSaveToLibrary,
   onDeleteFromLibrary,
   onNotify,
 }: PropsManagerProps) {
-  const [filter, setFilter] = useState<FilterSource>('all');
+  const [sourceFilter, setSourceFilter] = useState<AssetVaultSourceFilter>('all');
   const [categoryId, setCategoryId] = useState<string>('all');
   const [query, setQuery] = useState('');
+  const [showOtherPacks, setShowOtherPacks] = useState(false);
+
   const [selectedKey, setSelectedKey] = useState<string>(() => {
-    const firstCustom = project.script.customObjects[0];
-    return firstCustom ? `project:${firstCustom.id}` : `builtin:${PROP_MANIFEST[0]!.id}`;
+    const firstSaved = libraryObjects[0] ?? project.script.customObjects[0];
+    return firstSaved ? `saved:${firstSaved.id}` : `builtin:${PROP_MANIFEST[0]!.id}`;
   });
   const [previewMotion, setPreviewMotion] = useState<PropMotion>('float');
-  const [isPlaying, setIsPlaying] = useState(true);
   const [previewGlow, setPreviewGlow] = useState(false);
-  const [previewSticker, setPreviewSticker] = useState(false);
+  const [previewSticker, setPreviewSticker] = useState(() => Boolean(activePack && activePack.character.stickerOutlinePx > 0));
+  const [isAnimating, setIsAnimating] = useState(true);
   const [targetShotId, setTargetShotId] = useState<string>(() => project.script.shots[0]?.id ?? '');
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; label: string } | null>(null);
+
+  // Slide-Over Drawer editor state (opened only on "+ Tạo mới", "Nhân bản tùy biến", or "Chỉnh sửa")
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerMode, setDrawerMode] = useState<'create' | 'edit'>('create');
+  const [draft, setDraft] = useState<NamedCustomObject | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
-  const [newPartShape, setNewPartShape] = useState<CustomObjectPart['shape']>('star');
-  const [pendingDelete, setPendingDelete] = useState<{ id: string; label: string; source: 'project' | 'library' } | null>(
-    null,
-  );
-  const [loadedTextures, setLoadedTextures] = useState<Map<string, Texture>>(() => new Map());
+  const [loadedTextures, setLoadedTextures] = useState<ReadonlyMap<string, Texture>>(() => new Map());
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
 
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const appRef = useRef<Application | null>(null);
   const [pixiReady, setPixiReady] = useState(false);
   const animTimeRef = useRef(0);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const projectCustomObjs = project.script.customObjects ?? [];
-  const libraryCustomObjs = library.customObjects ?? [];
+  // Merge saved library objects + any session customObjects seamlessly (deduped by id)
+  const savedObjects = useMemo<NamedCustomObject[]>(() => {
+    const map = new Map<string, NamedCustomObject>();
+    for (const item of libraryObjects) map.set(item.id, item);
+    for (const item of project.script.customObjects) map.set(item.id, item);
+    return Array.from(map.values());
+  }, [libraryObjects, project.script.customObjects]);
 
   const allItems = useMemo<UnifiedPropItem[]>(() => {
-    const list: UnifiedPropItem[] = [];
-    for (const obj of projectCustomObjs) {
-      const typeLabel = obj.imagePath
-        ? 'Ảnh riêng'
-        : obj.basePropId
-          ? `Biến thể · ${obj.basePropId}`
-          : obj.kind === 'composite'
-            ? `Vector (${obj.parts.length} khối)`
-            : obj.kind;
-      list.push({
-        key: `project:${obj.id}`,
+    const items: UnifiedPropItem[] = [];
+    for (const obj of savedObjects) {
+      items.push({
+        key: `saved:${obj.id}`,
         id: obj.id,
-        label: obj.label?.trim() || obj.id,
-        source: 'project',
-        typeLabel,
-        accentColor: obj.primaryColor ?? '#38BDF8',
+        label: obj.label || obj.id,
+        source: 'saved',
+        typeLabel: CUSTOM_KIND_OPTIONS.find((k) => k.value === obj.kind)?.label ?? 'Tùy biến',
         imagePath: obj.imagePath,
-        tags: [obj.id, obj.kind, obj.basePropId ?? '', obj.description ?? ''],
+        tags: [obj.id, obj.label ?? '', obj.kind, obj.description ?? ''],
         custom: obj,
       });
     }
-    for (const obj of libraryCustomObjs) {
-      const typeLabel = obj.imagePath
-        ? 'Ảnh riêng'
-        : obj.basePropId
-          ? `Biến thể · ${obj.basePropId}`
-          : obj.kind;
-      list.push({
-        key: `library:${obj.id}`,
-        id: obj.id,
-        label: obj.label?.trim() || obj.id,
-        source: 'library',
-        typeLabel,
-        accentColor: obj.primaryColor ?? '#A855F7',
-        imagePath: obj.imagePath,
-        tags: [obj.id, obj.kind, obj.basePropId ?? '', obj.description ?? ''],
-        custom: obj,
-      });
-    }
-    for (const meta of PROP_MANIFEST) {
-      list.push({
-        key: `builtin:${meta.id}`,
-        id: meta.id,
-        label: meta.label,
+    for (const prop of PROP_MANIFEST) {
+      items.push({
+        key: `builtin:${prop.id}`,
+        id: prop.id,
+        label: prop.label,
         source: 'builtin',
-        typeLabel: meta.tags[0] ?? 'Đạo cụ',
-        accentColor: '#38BDF8',
-        tags: [...meta.tags, meta.id],
-        builtin: meta,
+        typeLabel: 'Dựng sẵn',
+        tags: [prop.id, prop.label, ...prop.tags],
+        compatiblePacks: prop.compatiblePacks,
+        builtin: prop,
       });
     }
-    return list;
-  }, [projectCustomObjs, libraryCustomObjs]);
+    return items;
+  }, [savedObjects]);
 
   const filteredItems = useMemo(() => {
-    const q = query.trim().toLowerCase();
     const cat = PROP_CATEGORIES.find((c) => c.id === categoryId);
-    return allItems.filter((item) => {
-      if (filter !== 'all' && item.source !== filter) return false;
-      if (cat && cat.id !== 'all') {
-        const hay = `${item.label} ${item.tags.join(' ')}`.toLowerCase();
-        if (!cat.keywords.some((kw) => hay.includes(kw))) return false;
-      }
-      if (!q) return true;
-      return (
-        item.label.toLowerCase().includes(q) ||
-        item.id.toLowerCase().includes(q) ||
-        item.tags.some((t) => t.toLowerCase().includes(q))
-      );
+    return filterVaultAssets(allItems, {
+      sourceFilter,
+      query,
+      kind: 'prop',
+      activePack,
+      showOtherPacks,
+      categoryPredicate:
+        cat && cat.keywords.length > 0
+          ? (item) => {
+              const hay = `${item.id} ${item.label} ${item.tags.join(' ')}`.toLowerCase();
+              return cat.keywords.some((kw) => hay.includes(kw));
+            }
+          : undefined,
     });
-  }, [allItems, filter, categoryId, query]);
+  }, [allItems, sourceFilter, query, activePack, showOtherPacks, categoryId]);
 
   const selectedItem = useMemo(
     () => allItems.find((i) => i.key === selectedKey) ?? filteredItems[0] ?? allItems[0] ?? null,
     [allItems, filteredItems, selectedKey],
   );
 
+  // Sync preview toggles when switching item
   useEffect(() => {
-    if (selectedItem?.custom) {
+    if (!selectedItem) return;
+    if (selectedItem.custom) {
       setPreviewMotion(selectedItem.custom.defaultMotion ?? 'float');
       setPreviewGlow(Boolean(selectedItem.custom.glow));
       setPreviewSticker(Boolean(selectedItem.custom.stickerOutline));
-    } else {
-      setPreviewGlow(false);
-      setPreviewSticker(false);
     }
   }, [selectedItem?.key]);
 
@@ -240,25 +227,25 @@ export function PropsManager({
     }
   }, [project.script.shots, targetShotId]);
 
+  // Load texture for custom imagePath if needed
+  const activeImagePath = drawerOpen && draft?.imagePath ? draft.imagePath : selectedItem?.imagePath;
   useEffect(() => {
-    const imgPath = selectedItem?.imagePath;
-    if (!imgPath || loadedTextures.has(imgPath)) return;
+    if (!activeImagePath || loadedTextures.has(activeImagePath)) return;
     let cancelled = false;
-    loadImageAsTexture(imgPath).then((tex) => {
-      if (!cancelled && tex) {
-        setLoadedTextures((prev) => {
-          const next = new Map(prev);
-          next.set(imgPath, tex);
-          return next;
-        });
-      }
+    void loadImageAsTexture(activeImagePath).then((tex) => {
+      if (cancelled || !tex) return;
+      setLoadedTextures((prev) => {
+        const next = new Map(prev);
+        next.set(activeImagePath, tex);
+        return next;
+      });
     });
     return () => {
       cancelled = true;
     };
-  }, [selectedItem?.imagePath, loadedTextures]);
+  }, [activeImagePath, loadedTextures]);
 
-  // Mount 1 single WebGL PixiJS stage for live animated prop preview
+  // Mount single PixiJS preview stage
   useEffect(() => {
     let mounted = true;
     const host = canvasHostRef.current;
@@ -270,7 +257,7 @@ export function PropsManager({
       .init({
         width: PREVIEW_W,
         height: PREVIEW_H,
-        backgroundColor: 0x0f172a,
+        backgroundColor: 0x0b101d,
         antialias: true,
         resolution: 1,
         autoDensity: false,
@@ -306,7 +293,10 @@ export function PropsManager({
     };
   }, []);
 
-  // Animate selected prop on stage
+  // Animate active prop (live reflects draft while Drawer is open!)
+  const previewCustom = drawerOpen && draft ? draft : selectedItem?.custom;
+  const previewPropId = drawerOpen && draft ? draft.id : selectedItem?.id ?? 'money-stack';
+
   useEffect(() => {
     const app = appRef.current;
     if (!app || !pixiReady || !selectedItem) return;
@@ -315,23 +305,22 @@ export function PropsManager({
       const removed = app.stage.removeChildren();
       for (const child of removed) child.destroy({ children: true });
 
-      // Lưới tọa độ mờ giúp căn chỉnh tâm vật thể khi ghép hình khối
       const grid = new Graphics();
       for (let gx = 40; gx < PREVIEW_W; gx += 40) {
-        grid.moveTo(gx, 0).lineTo(gx, PREVIEW_H).stroke({ width: 1, color: 0x1e293b, alpha: 0.7 });
+        grid.moveTo(gx, 0).lineTo(gx, PREVIEW_H).stroke({ width: 1, color: 0x1b2436, alpha: 0.7 });
       }
       for (let gy = 40; gy < PREVIEW_H; gy += 40) {
-        grid.moveTo(0, gy).lineTo(PREVIEW_W, gy).stroke({ width: 1, color: 0x1e293b, alpha: 0.7 });
+        grid.moveTo(0, gy).lineTo(PREVIEW_W, gy).stroke({ width: 1, color: 0x1b2436, alpha: 0.7 });
       }
-      grid.moveTo(PREVIEW_W / 2, 0).lineTo(PREVIEW_W / 2, PREVIEW_H).stroke({ width: 1.5, color: 0x334155, alpha: 0.9 });
-      grid.moveTo(0, PREVIEW_H / 2).lineTo(PREVIEW_W, PREVIEW_H / 2).stroke({ width: 1.5, color: 0x334155, alpha: 0.9 });
+      grid.moveTo(PREVIEW_W / 2, 0).lineTo(PREVIEW_W / 2, PREVIEW_H).stroke({ width: 1.2, color: 0x2b3a55, alpha: 0.85 });
+      grid.moveTo(0, PREVIEW_H / 2).lineTo(PREVIEW_W, PREVIEW_H / 2).stroke({ width: 1.2, color: 0x2b3a55, alpha: 0.85 });
       app.stage.addChild(grid);
 
       const isFast = previewMotion === 'run' || previewMotion === 'fly';
-      const propNode = buildPropView(selectedItem.id, {
-        label: selectedItem.custom ? selectedItem.custom.label : undefined,
-        color: selectedItem.custom?.primaryColor,
-        customObject: selectedItem.custom,
+      const propNode = buildPropView(previewPropId, {
+        label: previewCustom ? previewCustom.label : undefined,
+        color: previewCustom?.primaryColor,
+        customObject: previewCustom,
         timeSec,
         isMovingFast: isFast,
         speed: 1,
@@ -344,35 +333,35 @@ export function PropsManager({
       holder.addChild(propNode);
 
       let cx = PREVIEW_W / 2;
-      let cy = PREVIEW_H / 2 - 8;
-      let scale = 1.25;
+      let cy = PREVIEW_H / 2 - 6;
+      let scale = 1.3;
       let rot = 0;
 
       switch (previewMotion) {
         case 'float':
-          cy += Math.sin(timeSec * 2.6) * 14;
+          cy += Math.sin(timeSec * 2.6) * 12;
           rot = Math.sin(timeSec * 1.3) * 0.05;
           break;
         case 'bounce':
-          cy -= Math.abs(Math.sin(timeSec * 3.8)) * 28;
+          cy -= Math.abs(Math.sin(timeSec * 3.8)) * 24;
           break;
         case 'pulse':
-          scale *= 1 + Math.sin(timeSec * 4.2) * 0.12;
+          scale *= 1 + Math.sin(timeSec * 4.2) * 0.1;
           break;
         case 'swing':
-          rot = Math.sin(timeSec * 3.4) * 0.3;
+          rot = Math.sin(timeSec * 2.8) * 0.18;
           break;
         case 'spin':
-          rot = timeSec * 1.8;
+          rot = timeSec * 1.4;
           break;
         case 'run':
-          cx += Math.sin(timeSec * 2.2) * 56;
-          cy -= Math.abs(Math.sin(timeSec * 10.5)) * 14;
+          cx += Math.sin(timeSec * 2.5) * 44;
+          cy -= Math.abs(Math.sin(timeSec * 7)) * 10;
           break;
         case 'fly':
-          cx += Math.sin(timeSec * 1.8) * 60;
-          cy += Math.sin(timeSec * 4.2) * 24;
-          rot = Math.cos(timeSec * 4.2) * 0.12;
+          cx += Math.sin(timeSec * 2) * 50;
+          cy += Math.sin(timeSec * 4) * 18;
+          rot = Math.cos(timeSec * 2) * 0.12;
           break;
         default:
           break;
@@ -382,16 +371,15 @@ export function PropsManager({
       holder.scale.set(scale);
       holder.rotation = rot;
       app.stage.addChild(holder);
-      app.renderer.render(app.stage);
     };
 
     drawFrame(animTimeRef.current);
-    if (!isPlaying) return;
+    if (!isAnimating) return;
 
     let rafId = 0;
     let lastTs = performance.now();
     const tick = (now: number) => {
-      const dt = Math.min(80, now - lastTs) / 1000;
+      const dt = Math.min(0.05, (now - lastTs) / 1000);
       lastTs = now;
       animTimeRef.current += dt;
       drawFrame(animTimeRef.current);
@@ -399,155 +387,80 @@ export function PropsManager({
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [pixiReady, selectedItem, previewMotion, isPlaying, previewGlow, previewSticker, loadedTextures]);
+  }, [
+    pixiReady,
+    selectedItem,
+    previewPropId,
+    previewCustom,
+    previewMotion,
+    previewGlow,
+    previewSticker,
+    isAnimating,
+    loadedTextures,
+  ]);
 
-  const allExistingProjectPropIds = useMemo(() => {
-    const set = new Set<string>(PROP_MANIFEST.map((p) => p.id));
-    for (const co of projectCustomObjs) set.add(co.id);
-    return set;
-  }, [projectCustomObjs]);
+  const existingIds = useMemo(
+    () => new Set([...PROP_MANIFEST.map((p) => p.id), ...savedObjects.map((o) => o.id)]),
+    [savedObjects],
+  );
 
-  const createNewObject = (presetIndex = 0) => {
-    const preset = CUSTOM_OBJECT_PRESETS[presetIndex] ?? CUSTOM_OBJECT_PRESETS[0]!;
-    const newId = makeUniqueAssetId(preset.id, allExistingProjectPropIds);
-    const created: NamedCustomObject = {
-      id: newId,
+  const openCreateDrawer = () => {
+    const firstPreset = CUSTOM_OBJECT_PRESETS[0]!;
+    const id = makeUniqueAssetId(firstPreset.id, existingIds);
+    setDraft({
+      id,
+      ...JSON.parse(JSON.stringify(firstPreset.template)),
+      glow: previewGlow,
+      stickerOutline: previewSticker,
+    } as NamedCustomObject);
+    setDrawerMode('create');
+    setDrawerOpen(true);
+  };
+
+  const openCloneOrEditDrawer = (item: UnifiedPropItem, forceClone: boolean) => {
+    if (!forceClone && item.custom) {
+      setDraft(JSON.parse(JSON.stringify(item.custom)) as NamedCustomObject);
+      setDrawerMode('edit');
+      setDrawerOpen(true);
+      return;
+    }
+    if (item.custom) {
+      const cloned: NamedCustomObject = {
+        ...(JSON.parse(JSON.stringify(item.custom)) as NamedCustomObject),
+        id: makeUniqueAssetId(`${item.id}-ban-sao`, existingIds),
+        label: `${item.label} (Tùy biến)`,
+      };
+      setDraft(cloned);
+      setDrawerMode('create');
+      setDrawerOpen(true);
+      return;
+    }
+    if (item.builtin) {
+      const cloned = createCloneFromBuiltinProp(item.builtin.id, existingIds);
+      cloned.glow = previewGlow;
+      cloned.stickerOutline = previewSticker;
+      cloned.defaultMotion = previewMotion;
+      setDraft(cloned);
+      setDrawerMode('create');
+      setDrawerOpen(true);
+    }
+  };
+
+  const applyPresetToDraft = (presetId: string) => {
+    const preset = CUSTOM_OBJECT_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    const id = drawerMode === 'edit' && draft ? draft.id : makeUniqueAssetId(preset.id, existingIds);
+    setDraft({
+      id,
       ...JSON.parse(JSON.stringify(preset.template)),
-    };
-    onUpdateProject((prev) => ({
-      ...prev,
-      script: {
-        ...prev.script,
-        customObjects: [...(prev.script.customObjects ?? []), created],
-      },
-    }));
-    setFilter('all');
-    setCategoryId('all');
-    setSelectedKey(`project:${created.id}`);
-    onNotify('success', `Đã tạo vật thể mới "${created.label}".`);
+    } as NamedCustomObject);
   };
 
-  const updateProjectCustomObj = (objId: string, updater: (prev: NamedCustomObject) => NamedCustomObject) => {
-    onUpdateProject((prev) => {
-      const list = prev.script.customObjects ?? [];
-      let renamedFrom: string | null = null;
-      let renamedTo: string | null = null;
-      const nextList = list.map((item) => {
-        if (item.id !== objId) return item;
-        const updated = updater(item);
-        if (updated.id !== objId) {
-          renamedFrom = objId;
-          renamedTo = updated.id;
-        }
-        return updated;
-      });
-      const nextShots =
-        renamedFrom && renamedTo
-          ? prev.script.shots.map((shot) => ({
-              ...shot,
-              props: shot.props.map((p) => (p.propId === renamedFrom ? { ...p, propId: renamedTo! } : p)),
-            }))
-          : prev.script.shots;
-      return {
-        ...prev,
-        script: {
-          ...prev.script,
-          customObjects: nextList,
-          shots: nextShots,
-        },
-      };
-    });
-  };
-
-  const cloneSelectedToProject = () => {
-    if (!selectedItem) return;
-    let created: NamedCustomObject;
-    if (selectedItem.source === 'builtin') {
-      created = createCloneFromBuiltinProp(selectedItem.id, allExistingProjectPropIds);
-    } else if (selectedItem.custom) {
-      created = {
-        ...(JSON.parse(JSON.stringify(selectedItem.custom)) as NamedCustomObject),
-        id: makeUniqueAssetId(`${selectedItem.custom.id}-ban-sao`, allExistingProjectPropIds),
-        label: `${selectedItem.custom.label ?? selectedItem.custom.id} (Bản sao)`,
-      };
-    } else {
-      return;
-    }
-    onUpdateProject((prev) => ({
-      ...prev,
-      script: {
-        ...prev.script,
-        customObjects: [...(prev.script.customObjects ?? []), created],
-      },
-    }));
-    setSelectedKey(`project:${created.id}`);
-    onNotify('success', `Đã tạo bản biến thể "${created.label}" trong dự án.`);
-  };
-
-  const importLibraryObjToProject = (obj: NamedCustomObject) => {
-    const exists = projectCustomObjs.some((item) => item.id === obj.id);
-    const finalId = exists ? makeUniqueAssetId(obj.id, allExistingProjectPropIds) : obj.id;
-    const copy: NamedCustomObject = { ...(JSON.parse(JSON.stringify(obj)) as NamedCustomObject), id: finalId };
-    onUpdateProject((prev) => ({
-      ...prev,
-      script: {
-        ...prev.script,
-        customObjects: [...(prev.script.customObjects ?? []), copy],
-      },
-    }));
-    setSelectedKey(`project:${copy.id}`);
-    onNotify('success', `Đã nạp vật thể "${copy.label ?? copy.id}" vào dự án.`);
-  };
-
-  const insertSelectedIntoShot = () => {
-    if (!selectedItem || !targetShotId) return;
-    let targetPropId = selectedItem.id;
-    let autoImportObj: NamedCustomObject | null = null;
-    if (selectedItem.source === 'library' && selectedItem.custom) {
-      if (!projectCustomObjs.some((o) => o.id === selectedItem.custom!.id)) {
-        autoImportObj = JSON.parse(JSON.stringify(selectedItem.custom)) as NamedCustomObject;
-      }
-      targetPropId = selectedItem.custom.id;
-    }
-
-    const newPlacement: ShotPropPlacement = {
-      propId: targetPropId,
-      layer: 'mid',
-      x: 540,
-      y: 860,
-      scale: selectedItem.custom?.defaultScale ?? selectedItem.builtin?.defaultScale ?? 1,
-      motion: previewMotion,
-      startAtMs: 0,
-      glow: previewGlow || undefined,
-      stickerOutline: previewSticker || undefined,
-    };
-
-    onUpdateProject((prev) => ({
-      ...prev,
-      script: {
-        ...prev.script,
-        customObjects: autoImportObj
-          ? [...(prev.script.customObjects ?? []), autoImportObj]
-          : prev.script.customObjects ?? [],
-        shots: prev.script.shots.map((shot) =>
-          shot.id === targetShotId ? { ...shot, props: [...shot.props, newPlacement] } : shot,
-        ),
-      },
-    }));
-
-    onNotify('success', `Đã thêm vật thể "${selectedItem.label}" vào cảnh ${targetShotId}.`);
-  };
-
-  const handleUploadPropImage = async (file: File) => {
-    if (!selectedItem || selectedItem.source !== 'project' || !selectedItem.custom) return;
-    const validMimes = ['image/png', 'image/jpeg', 'image/webp'] as const;
-    const mimeType = validMimes.find((m) => m === file.type);
-    if (!mimeType) {
-      onNotify('warning', 'Chỉ hỗ trợ ảnh vật thể định dạng PNG (khuyên dùng nền trong suốt), JPG hoặc WEBP.');
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      onNotify('warning', 'Ảnh vật thể vượt quá 10 MB.');
+  const handleUploadImage = async (file: File | null) => {
+    if (!file || !draft) return;
+    const mimeType = file.type as 'image/png' | 'image/jpeg' | 'image/webp';
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(mimeType)) {
+      onNotify('warning', 'Chỉ hỗ trợ ảnh PNG, JPG hoặc WEBP.');
       return;
     }
     setUploadingImage(true);
@@ -559,708 +472,601 @@ export function PropsManager({
         mimeType,
         dataBase64,
       });
-      updateProjectCustomObj(selectedItem.custom.id, (prev) => ({
-        ...prev,
-        imagePath: uploaded.imagePath,
-        basePropId: undefined,
-      }));
-      onNotify('success', `Đã gắn ảnh vật thể "${file.name}".`);
+      setDraft((prev) => (prev ? { ...prev, imagePath: uploaded.imagePath } : prev));
+      onNotify('success', 'Đã tải ảnh vật thể lên Kho tài nguyên.');
     } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : 'Không thể tải ảnh vật thể lên.');
+      onNotify('error', err instanceof Error ? err.message : 'Không thể tải ảnh vật thể.');
     } finally {
       setUploadingImage(false);
+      if (imageInputRef.current) imageInputRef.current.value = '';
     }
   };
 
-  const confirmDelete = async () => {
-    if (!pendingDelete) return;
-    if (pendingDelete.source === 'project') {
-      onUpdateProject((prev) => ({
+  const saveDraftToVault = () => {
+    if (!draft) return;
+    const safeId = slugifyAssetId(draft.id || draft.label || 'vat-the');
+    const finalObj: NamedCustomObject = {
+      ...draft,
+      id: safeId,
+      label: (draft.label || safeId).trim(),
+      glow: previewGlow,
+      stickerOutline: previewSticker,
+      defaultMotion: previewMotion,
+    };
+
+    // 1. Persist immediately to Reusable Asset Vault
+    onSaveToLibrary(finalObj);
+
+    // 2. Also ensure active session script knows about this custom object
+    onUpdateProject((prev) => {
+      const exists = prev.script.customObjects.some((o) => o.id === finalObj.id);
+      return {
         ...prev,
         script: {
           ...prev.script,
-          customObjects: (prev.script.customObjects ?? []).filter((o) => o.id !== pendingDelete.id),
-          shots: prev.script.shots.map((s) => ({
-            ...s,
-            props: s.props.filter((p) => p.propId !== pendingDelete.id),
-          })),
+          customObjects: exists
+            ? prev.script.customObjects.map((o) => (o.id === finalObj.id ? finalObj : o))
+            : [...prev.script.customObjects, finalObj],
         },
-      }));
-      setSelectedKey(`builtin:${PROP_MANIFEST[0]!.id}`);
-      onNotify('info', `Đã xóa vật thể "${pendingDelete.label}" khỏi dự án.`);
-    } else {
-      await onDeleteFromLibrary(pendingDelete.id);
-      setSelectedKey(`builtin:${PROP_MANIFEST[0]!.id}`);
+      };
+    });
+
+    setSelectedKey(`saved:${finalObj.id}`);
+    setDrawerOpen(false);
+  };
+
+  const quickSaveCurrentToVault = () => {
+    if (!selectedItem) return;
+    if (selectedItem.custom) {
+      const updated: NamedCustomObject = {
+        ...selectedItem.custom,
+        glow: previewGlow,
+        stickerOutline: previewSticker,
+        defaultMotion: previewMotion,
+      };
+      onSaveToLibrary(updated);
+      return;
     }
+    if (selectedItem.builtin) {
+      const cloned = createCloneFromBuiltinProp(selectedItem.builtin.id, existingIds);
+      cloned.glow = previewGlow;
+      cloned.stickerOutline = previewSticker;
+      cloned.defaultMotion = previewMotion;
+      onSaveToLibrary(cloned);
+      setSelectedKey(`saved:${cloned.id}`);
+    }
+  };
+
+  const insertSelectedIntoShot = () => {
+    if (!selectedItem || !targetShotId) return;
+    const placement: ShotPropPlacement = {
+      propId: selectedItem.id,
+      layer: 'mid',
+      x: 540,
+      y: 960,
+      scale: selectedItem.custom?.defaultScale ?? 1,
+      motion: previewMotion,
+      startAtMs: 0,
+      glow: previewGlow || undefined,
+      stickerOutline: previewSticker || undefined,
+    };
+    onUpdateProject((prev) => {
+      const nextCustomObjects =
+        selectedItem.custom && !prev.script.customObjects.some((o) => o.id === selectedItem.id)
+          ? [...prev.script.customObjects, selectedItem.custom]
+          : prev.script.customObjects;
+      return {
+        ...prev,
+        script: {
+          ...prev.script,
+          customObjects: nextCustomObjects,
+          shots: prev.script.shots.map((s) =>
+            s.id === targetShotId ? { ...s, props: [...s.props, placement] } : s,
+          ),
+        },
+      };
+    });
+    onNotify('success', `Đã thêm "${selectedItem.label}" vào cảnh ${targetShotId}.`);
+  };
+
+  const confirmDelete = () => {
+    if (!pendingDelete) return;
+    const targetId = pendingDelete.id;
+    onDeleteFromLibrary(targetId);
+    onUpdateProject((prev) => ({
+      ...prev,
+      script: {
+        ...prev.script,
+        customObjects: prev.script.customObjects.filter((o) => o.id !== targetId),
+      },
+    }));
     setPendingDelete(null);
   };
 
-  const isEditable = selectedItem?.source === 'project' && Boolean(selectedItem.custom);
-  const activeCustom = selectedItem?.custom;
-
-  const updatePart = (partIndex: number, updater: (part: CustomObjectPart) => CustomObjectPart) => {
-    if (!activeCustom) return;
-    updateProjectCustomObj(activeCustom.id, (prev) => ({
-      ...prev,
-      parts: prev.parts.map((part, idx) => (idx === partIndex ? updater(part) : part)),
-    }));
-  };
-
-  const removePart = (partIndex: number) => {
-    if (!activeCustom) return;
-    updateProjectCustomObj(activeCustom.id, (prev) => ({
-      ...prev,
-      parts: prev.parts.filter((_, idx) => idx !== partIndex),
-    }));
-  };
-
-  const addPart = () => {
-    if (!activeCustom) return;
-    if (activeCustom.parts.length >= 24) {
-      onNotify('warning', 'Mỗi vật thể hỗ trợ tối đa 24 khối hình.');
-      return;
-    }
-    updateProjectCustomObj(activeCustom.id, (prev) => ({
-      ...prev,
-      parts: [...prev.parts, createDefaultPart(newPartShape)],
-    }));
-  };
-
   return (
-    <div className="flex flex-col lg:grid lg:grid-cols-[276px_minmax(0,1fr)_372px] gap-4 lg:h-full lg:min-h-0">
-      {/* Cột trái: Danh mục toàn bộ vật thể & đạo cụ */}
-      <aside className="flex flex-col rounded-[var(--radius-lg)] border border-border bg-surface overflow-hidden lg:min-h-0">
-        <div className="p-3 border-b border-border space-y-2.5 shrink-0">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-text">Vật thể ({allItems.length})</h2>
+    <div className="h-full min-h-0 flex flex-col lg:flex-row gap-4 overflow-hidden">
+      {/* LEFT PANE: Asset Browser with Real Visual Thumbnails */}
+      <aside className="w-full lg:w-[320px] xl:w-[340px] shrink-0 min-h-0 flex flex-col rounded-[var(--radius-lg)] bg-surface border border-border overflow-hidden">
+        <div className="shrink-0 p-3 border-b border-border space-y-2.5">
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-3.5 h-3.5 text-text-subtle absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Input
+                aria-label="Tìm vật thể và đạo cụ"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Tìm đạo cụ..."
+                className="pl-8 h-9 text-xs"
+              />
+            </div>
             <Button
-              size="sm"
               variant="primary"
+              size="sm"
+              className="shrink-0 whitespace-nowrap"
               leftIcon={<Plus className="w-3.5 h-3.5" />}
-              onClick={() => createNewObject(0)}
-              className="whitespace-nowrap shrink-0"
+              onClick={openCreateDrawer}
             >
               Tạo mới
             </Button>
           </div>
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-text-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Tìm cây, xe, cúp, tiền, thú…"
-              className="w-full h-8 pl-8 pr-2.5 rounded-[var(--radius-md)] border border-border bg-surface-subtle text-xs text-text placeholder:text-text-muted focus:outline-none focus:border-primary"
-            />
-          </div>
-          <div className="grid grid-cols-4 gap-1 p-0.5 rounded-[var(--radius-md)] bg-surface-subtle border border-border">
-            {(
-              [
-                ['all', 'Tất cả'],
-                ['project', `Dự án (${projectCustomObjs.length})`],
-                ['builtin', `Sẵn (${PROP_MANIFEST.length})`],
-                ['library', `Kho (${libraryCustomObjs.length})`],
-              ] as const
-            ).map(([val, lbl]) => (
-              <button
-                key={val}
-                type="button"
-                onClick={() => setFilter(val)}
-                className={`px-1.5 py-1 rounded text-[11px] font-medium transition-colors truncate ${
-                  filter === val ? 'bg-surface text-text shadow-xs border border-border' : 'text-text-muted hover:text-text'
-                }`}
-              >
-                {lbl}
-              </button>
-            ))}
-          </div>
-          <Select
-            value={categoryId}
-            onChange={(e) => setCategoryId(e.target.value)}
-            options={PROP_CATEGORIES.map((c) => ({ value: c.id, label: `Nhóm: ${c.label}` }))}
-          />
-        </div>
 
-        <div className="flex-1 overflow-y-auto p-2 space-y-1 max-h-[320px] lg:max-h-none">
-          {filteredItems.length === 0 ? (
-            <EmptyState
-              icon={<Box className="w-5 h-5" />}
-              title="Chưa thấy vật thể phù hợp"
-              description="Đổi từ khóa tìm kiếm hoặc tạo nhanh một vật thể mới bằng vector hoặc ảnh PNG."
-              action={
-                <Button size="sm" variant="primary" onClick={() => createNewObject(0)}>
-                  Tạo vật thể mới
-                </Button>
-              }
-            />
-          ) : (
-            filteredItems.map((item) => {
-              const active = selectedItem?.key === item.key;
-              const sourceLabel =
-                item.source === 'project' ? 'Dự án' : item.source === 'library' ? 'Kho chung' : 'Dựng sẵn';
+          {/* Non-truncated full-label filter pills */}
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Lọc nguồn vật thể">
+            {(['all', 'builtin', 'saved'] as const).map((tab) => {
+              const active = sourceFilter === tab;
               return (
                 <button
-                  key={item.key}
+                  key={tab}
                   type="button"
-                  onClick={() => setSelectedKey(item.key)}
-                  className={`w-full flex items-center gap-2.5 p-2 rounded-[var(--radius-md)] border text-left transition-colors ${
+                  onClick={() => setSourceFilter(tab)}
+                  className={[
+                    'px-2.5 py-1 rounded-[var(--radius-sm)] text-xs font-medium transition-colors whitespace-nowrap',
                     active
-                      ? 'bg-primary-soft border-primary/50 text-text'
-                      : 'bg-transparent border-transparent hover:bg-surface-subtle text-text'
-                  }`}
+                      ? 'bg-primary text-primary-fg'
+                      : 'bg-surface-subtle text-text-muted hover:text-text border border-border',
+                  ].join(' ')}
                 >
-                  <div className="w-8 h-8 rounded-[var(--radius-md)] border border-border bg-surface-subtle shrink-0 flex items-center justify-center overflow-hidden">
-                    {item.imagePath ? (
-                      <img src={item.imagePath} alt="" className="w-full h-full object-contain p-0.5" loading="lazy" />
-                    ) : (
-                      <span
-                        className="w-3.5 h-3.5 rounded-sm border border-black/15"
-                        style={{ backgroundColor: item.accentColor }}
-                      />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold truncate">{item.label}</p>
-                    <p className="text-[11px] text-text-muted truncate">
-                      {sourceLabel} · {item.typeLabel}
-                    </p>
-                  </div>
+                  {ASSET_VAULT_FILTER_LABELS[tab]}
                 </button>
               );
-            })
+            })}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Select
+              aria-label="Nhóm vật thể"
+              value={categoryId}
+              onChange={(e) => setCategoryId(e.target.value)}
+              options={PROP_CATEGORIES.map((c) => ({ value: c.id, label: c.label }))}
+              className="text-xs h-8"
+            />
+          </div>
+
+          {activePack && (
+            <label className="flex items-center justify-between gap-2 text-[11px] text-text-muted pt-0.5 cursor-pointer select-none">
+              <span className="truncate">Hiện cả phong cách khác</span>
+              <input
+                type="checkbox"
+                checked={showOtherPacks}
+                onChange={(e) => setShowOtherPacks(e.target.checked)}
+                className="rounded border-border-strong accent-primary w-3.5 h-3.5"
+              />
+            </label>
+          )}
+        </div>
+
+        {/* Scannable List with Real Visual Thumbnails */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2 space-y-1">
+          {filteredItems.map((item) => {
+            const active = item.key === selectedItem?.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setSelectedKey(item.key)}
+                className={[
+                  'w-full flex items-center gap-2.5 p-2 rounded-[var(--radius-md)] text-left transition-colors border',
+                  active
+                    ? 'bg-primary-soft border-primary/40 text-text'
+                    : 'bg-transparent border-transparent hover:bg-surface-subtle text-text',
+                ].join(' ')}
+              >
+                <PropMiniThumbnail id={item.id} label={item.label} custom={item.custom} />
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold truncate">{item.label}</div>
+                  <div className="text-[11px] text-text-subtle truncate font-mono">
+                    {item.id} · {item.source === 'saved' ? 'Tự lưu' : 'Dựng sẵn'}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+          {filteredItems.length === 0 && (
+            <div className="py-10 px-4 text-center text-xs text-text-muted">
+              Không tìm thấy vật thể nào khớp bộ lọc.
+            </div>
           )}
         </div>
       </aside>
 
-      {/* Cột giữa: Sân khấu thử chuyển động vật thể trực tiếp */}
-      <section className="flex flex-col rounded-[var(--radius-lg)] border border-border bg-surface overflow-hidden lg:min-h-0">
-        <div className="px-4 py-3 border-b border-border flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="min-w-0">
-            <h3 className="text-sm font-semibold text-text truncate">{selectedItem?.label ?? 'Chưa chọn vật thể'}</h3>
-            <p className="text-xs text-text-muted font-mono tabular-nums truncate">{selectedItem?.id}</p>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="w-36">
-              <Select
-                value={previewMotion}
-                onChange={(e) => {
-                  const next = e.target.value as PropMotion;
-                  setPreviewMotion(next);
-                  if (isEditable && activeCustom) {
-                    updateProjectCustomObj(activeCustom.id, (prev) => ({ ...prev, defaultMotion: next }));
-                  }
-                }}
-                options={PREVIEW_MOTIONS.map((m) => ({ value: m.value, label: m.label }))}
-              />
-            </div>
-            <IconButton
-              label={isPlaying ? 'Tạm dừng chuyển động' : 'Chạy chuyển động'}
-              size="sm"
-              variant="secondary"
-              icon={isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-              onClick={() => setIsPlaying((v) => !v)}
-            />
-          </div>
-        </div>
-
-        <div className="flex-1 flex flex-col items-center justify-center p-4 bg-surface-subtle/60 gap-3 min-h-[340px]">
-          <div
-            ref={canvasHostRef}
-            className="w-full max-w-[380px] aspect-[400/380] rounded-[var(--radius-lg)] border border-border overflow-hidden bg-slate-950 shadow-sm"
-          />
-          <div className="flex flex-wrap items-center justify-center gap-4 text-xs text-text-muted">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <Switch
-                checked={previewGlow}
-                onChange={(checked) => {
-                  setPreviewGlow(checked);
-                  if (isEditable && activeCustom) {
-                    updateProjectCustomObj(activeCustom.id, (prev) => ({ ...prev, glow: checked }));
-                  }
-                }}
-                label="Phát sáng (Glow)"
-              />
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <Switch
-                checked={previewSticker}
-                onChange={(checked) => {
-                  setPreviewSticker(checked);
-                  if (isEditable && activeCustom) {
-                    updateProjectCustomObj(activeCustom.id, (prev) => ({ ...prev, stickerOutline: checked }));
-                  }
-                }}
-                label="Viền Sticker trắng"
-              />
-            </label>
-          </div>
-        </div>
-
-        <div className="p-3 border-t border-border bg-surface space-y-2.5 shrink-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              leftIcon={<Copy className="w-3.5 h-3.5" />}
-              onClick={cloneSelectedToProject}
-              className="whitespace-nowrap shrink-0"
-            >
-              Nhân bản tùy biến
-            </Button>
-            {selectedItem?.source === 'library' && selectedItem.custom ? (
-              <Button
-                size="sm"
-                variant="primary"
-                leftIcon={<Download className="w-3.5 h-3.5" />}
-                onClick={() => importLibraryObjToProject(selectedItem.custom!)}
-                className="whitespace-nowrap shrink-0"
-              >
-                Nạp vào dự án
-              </Button>
-            ) : selectedItem?.custom ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                leftIcon={<BookmarkPlus className="w-3.5 h-3.5" />}
-                onClick={() => void onSaveToLibrary(selectedItem.custom!)}
-                className="whitespace-nowrap shrink-0"
-              >
-                Lưu vào Kho chung
-              </Button>
-            ) : null}
-            {selectedItem && selectedItem.source !== 'builtin' && (
-              <Button
-                size="sm"
-                variant="ghost"
-                leftIcon={<Trash2 className="w-3.5 h-3.5 text-danger" />}
-                onClick={() =>
-                  setPendingDelete({
-                    id: selectedItem.id,
-                    label: selectedItem.label,
-                    source: selectedItem.source === 'library' ? 'library' : 'project',
-                  })
-                }
-                className="whitespace-nowrap shrink-0 text-danger hover:text-danger"
-              >
-                Xóa
-              </Button>
-            )}
-          </div>
-
-          {project.script.shots.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
-              <div className="flex-1 min-w-[140px]">
-                <Select
-                  value={targetShotId}
-                  onChange={(e) => setTargetShotId(e.target.value)}
-                  options={project.script.shots.map((s) => ({
-                    value: s.id,
-                    label: `${s.id} · ${s.title || 'Cảnh chưa đặt tên'}`,
-                  }))}
+      {/* MAIN PANE: Centered Live Preview Stage + Clean Unified Bottom Control Bar */}
+      <section className="flex-1 min-w-0 min-h-0 flex flex-col rounded-[var(--radius-lg)] bg-surface border border-border overflow-hidden">
+        {selectedItem ? (
+          <>
+            {/* Compact Stage Top Bar */}
+            <div className="shrink-0 px-4 py-2.5 border-b border-border flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-text truncate">{selectedItem.label}</h2>
+                <p className="text-[11px] font-mono text-text-subtle truncate">
+                  {selectedItem.id} · {selectedItem.typeLabel}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <IconButton
+                  label={isAnimating ? 'Tạm dừng chuyển động' : 'Chạy chuyển động'}
+                  variant="secondary"
+                  size="sm"
+                  icon={isAnimating ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                  onClick={() => setIsAnimating((v) => !v)}
                 />
-              </div>
-              <Button
-                size="sm"
-                variant="primary"
-                leftIcon={<Check className="w-3.5 h-3.5" />}
-                onClick={insertSelectedIntoShot}
-                className="whitespace-nowrap shrink-0"
-              >
-                Thêm vào cảnh này
-              </Button>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* Cột phải: Xưởng thiết kế & ghép hình khối vật thể */}
-      <aside className="flex flex-col rounded-[var(--radius-lg)] border border-border bg-surface overflow-hidden lg:min-h-0">
-        <div className="px-4 py-3 border-b border-border flex items-center gap-2 shrink-0">
-          <Wand2 className="w-4 h-4 text-primary shrink-0" />
-          <h3 className="text-sm font-semibold text-text truncate">
-            {isEditable ? 'Xưởng chế tạo vật thể' : 'Khởi tạo vật thể mới'}
-          </h3>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-4 space-y-5">
-          {/* 8 mẫu sáng tạo 1-chạm */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-text">Mẫu sáng tạo 1-chạm</span>
-              <span className="text-[11px] text-text-muted">{CUSTOM_OBJECT_PRESETS.length} mẫu</span>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {CUSTOM_OBJECT_PRESETS.map((preset, idx) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => createNewObject(idx)}
-                  className="flex items-center gap-2 p-2 rounded-[var(--radius-md)] border border-border bg-surface-subtle hover:border-primary/60 text-left transition-colors"
-                >
-                  <span
-                    className="w-3.5 h-3.5 rounded-sm shrink-0 border border-black/15"
-                    style={{ backgroundColor: preset.template.primaryColor ?? '#38BDF8' }}
-                  />
-                  <span className="text-xs font-medium text-text leading-tight line-clamp-1">{preset.title}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {!isEditable || !activeCustom ? (
-            <div className="p-3.5 rounded-[var(--radius-md)] border border-border bg-surface-subtle space-y-3">
-              <div className="flex items-start gap-2.5">
-                <Box className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-                <div className="space-y-1 text-xs">
-                  <p className="font-semibold text-text">
-                    {selectedItem?.source === 'builtin'
-                      ? 'Vật thể dựng sẵn trong thư viện chuẩn'
-                      : 'Vật thể đang nằm trong Kho dùng chung'}
-                  </p>
-                  <p className="text-text-muted leading-relaxed">
-                    {selectedItem?.source === 'builtin'
-                      ? 'Bạn có thể chèn ngay vào bất kỳ cảnh nào, hoặc bấm "Nhân bản tùy biến" để đổi màu, gắn thêm chi tiết vector hay hiệu ứng phát sáng.'
-                      : 'Bấm "Nạp vào dự án" để mở khóa toàn bộ bảng chỉnh sửa hình khối và ảnh.'}
-                  </p>
-                </div>
-              </div>
-              {selectedItem?.source === 'library' && selectedItem.custom ? (
-                <Button size="sm" variant="primary" onClick={() => importLibraryObjToProject(selectedItem.custom!)}>
-                  Nạp vào dự án để sửa
-                </Button>
-              ) : (
-                <Button size="sm" variant="primary" onClick={cloneSelectedToProject}>
-                  Nhân bản để tùy biến
-                </Button>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {/* Tải ảnh PNG/WEBP riêng cho vật thể */}
-              <div className="space-y-2">
-                <span className="text-xs font-semibold text-text block">Dùng ảnh PNG/WEBP riêng (Sticker / Sản phẩm)</span>
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) void handleUploadPropImage(f);
-                      e.target.value = '';
-                    }}
-                  />
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    leftIcon={<ImagePlus className="w-3.5 h-3.5" />}
-                    loading={uploadingImage}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="whitespace-nowrap shrink-0"
-                  >
-                    {activeCustom.imagePath ? 'Đổi ảnh vật thể' : 'Tải ảnh PNG/WEBP'}
-                  </Button>
-                  {activeCustom.imagePath && (
+                {selectedItem.custom && (
+                  <>
                     <Button
+                      variant="secondary"
                       size="sm"
-                      variant="ghost"
-                      onClick={() =>
-                        updateProjectCustomObj(activeCustom.id, (prev) => ({ ...prev, imagePath: undefined }))
-                      }
-                      className="whitespace-nowrap shrink-0"
+                      leftIcon={<Edit3 className="w-3.5 h-3.5" />}
+                      onClick={() => openCloneOrEditDrawer(selectedItem, false)}
                     >
-                      Bỏ ảnh, vẽ vector
+                      Chỉnh sửa
                     </Button>
-                  )}
+                    <IconButton
+                      label="Xóa vật thể tùy biến"
+                      size="sm"
+                      className="text-danger hover:bg-danger-soft"
+                      icon={<Trash2 className="w-3.5 h-3.5" />}
+                      onClick={() => setPendingDelete({ id: selectedItem.id, label: selectedItem.label })}
+                    />
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Large Centered Stage */}
+            <div className="flex-1 min-h-0 bg-canvas flex items-center justify-center p-4 overflow-hidden">
+              <div
+                ref={canvasHostRef}
+                className="w-full max-w-[460px] aspect-[460/400] max-h-full rounded-[var(--radius-lg)] border border-border overflow-hidden shadow-[var(--shadow-md)] bg-[#0B101D]"
+              />
+            </div>
+
+            {/* Unified Bottom Control Bar (Single Nhân bản tùy biến button, no clutter) */}
+            <div className="shrink-0 px-4 py-3 border-t border-border bg-surface-subtle/60 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-4">
+                <Switch checked={previewGlow} onChange={setPreviewGlow} label="Phát sáng (Glow)" />
+                <Switch checked={previewSticker} onChange={setPreviewSticker} label="Viền Sticker trắng" />
+                <div className="w-36">
+                  <Select
+                    aria-label="Chuyển động xem thử"
+                    value={previewMotion}
+                    onChange={(e) => setPreviewMotion(e.target.value as PropMotion)}
+                    options={PREVIEW_MOTIONS.map((m) => ({ value: m.value, label: m.label }))}
+                    className="h-8 text-xs"
+                  />
                 </div>
               </div>
 
-              <FormField label="Tên hiển thị / Nhãn dưới vật thể">
-                <Input
-                  value={activeCustom.label ?? ''}
-                  onChange={(e) =>
-                    updateProjectCustomObj(activeCustom.id, (prev) => ({
-                      ...prev,
-                      label: e.target.value || undefined,
-                    }))
-                  }
-                  placeholder="Để trống nếu không hiện nhãn"
-                />
-              </FormField>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="whitespace-nowrap"
+                  leftIcon={<Copy className="w-3.5 h-3.5" />}
+                  onClick={() => openCloneOrEditDrawer(selectedItem, true)}
+                >
+                  Nhân bản tùy biến
+                </Button>
 
-              <FormField label="Mã định danh (ID)">
-                <Input
-                  value={activeCustom.id}
-                  className="font-mono text-xs"
-                  onChange={(e) => {
-                    const nextId = slugifyAssetId(e.target.value, activeCustom.id);
-                    if (nextId !== activeCustom.id && !allExistingProjectPropIds.has(nextId)) {
-                      updateProjectCustomObj(activeCustom.id, (prev) => ({ ...prev, id: nextId }));
-                      setSelectedKey(`project:${nextId}`);
-                    }
-                  }}
-                />
-              </FormField>
+                <Button
+                  variant="soft"
+                  size="sm"
+                  className="whitespace-nowrap"
+                  leftIcon={<BookmarkPlus className="w-3.5 h-3.5" />}
+                  onClick={quickSaveCurrentToVault}
+                >
+                  Lưu dùng lại
+                </Button>
 
-              {!activeCustom.imagePath && (
-                <>
-                  <FormField label="Nền tảng hình dáng">
+                {project.script.shots.length > 0 && (
+                  <div className="inline-flex items-center gap-1.5">
                     <Select
-                      value={activeCustom.basePropId ? `base:${activeCustom.basePropId}` : `kind:${activeCustom.kind}`}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        if (v.startsWith('base:')) {
-                          updateProjectCustomObj(activeCustom.id, (prev) => ({
-                            ...prev,
-                            basePropId: v.slice(5),
-                          }));
-                        } else {
-                          updateProjectCustomObj(activeCustom.id, (prev) => ({
-                            ...prev,
-                            basePropId: undefined,
-                            kind: v.slice(5) as CustomObjectKind,
-                          }));
-                        }
-                      }}
-                      options={[
-                        ...CUSTOM_KIND_OPTIONS.map((k) => ({ value: `kind:${k.value}`, label: k.label })),
-                        ...PROP_MANIFEST.map((p) => ({ value: `base:${p.id}`, label: `Biến thể sẵn: ${p.label}` })),
-                      ]}
+                      aria-label="Chọn cảnh để chèn đạo cụ"
+                      value={targetShotId}
+                      onChange={(e) => setTargetShotId(e.target.value)}
+                      options={project.script.shots.map((s) => ({ value: s.id, label: s.id }))}
+                      className="h-8 w-24 text-xs font-mono"
                     />
-                  </FormField>
-
-                  <div className="space-y-3 pt-1">
-                    <ColorSwatchPicker
-                      label="Màu chính"
-                      value={activeCustom.primaryColor ?? '#38BDF8'}
-                      swatches={PROP_COLOR_SWATCHES}
-                      onChange={(hex) =>
-                        updateProjectCustomObj(activeCustom.id, (prev) => ({ ...prev, primaryColor: hex }))
-                      }
-                    />
-                    {!activeCustom.basePropId && (
-                      <>
-                        <ColorSwatchPicker
-                          label="Màu phụ"
-                          value={activeCustom.secondaryColor ?? '#22C55E'}
-                          swatches={PROP_COLOR_SWATCHES}
-                          onChange={(hex) =>
-                            updateProjectCustomObj(activeCustom.id, (prev) => ({ ...prev, secondaryColor: hex }))
-                          }
-                        />
-                        <ColorSwatchPicker
-                          label="Màu điểm nhấn"
-                          value={activeCustom.accentColor ?? '#F59E0B'}
-                          swatches={PROP_COLOR_SWATCHES}
-                          onChange={(hex) =>
-                            updateProjectCustomObj(activeCustom.id, (prev) => ({ ...prev, accentColor: hex }))
-                          }
-                        />
-                      </>
-                    )}
-                    {activeCustom.kind === 'planet' && !activeCustom.basePropId && (
-                      <Switch
-                        checked={Boolean(activeCustom.hasRings)}
-                        onChange={(checked) =>
-                          updateProjectCustomObj(activeCustom.id, (prev) => ({ ...prev, hasRings: checked }))
-                        }
-                        label="Có vành đai hành tinh"
-                      />
-                    )}
-                  </div>
-                </>
-              )}
-
-              <FormField label="Chuyển động mặc định khi chèn vào cảnh">
-                <Select
-                  value={activeCustom.defaultMotion ?? 'float'}
-                  onChange={(e) => {
-                    const m = e.target.value as PropMotion;
-                    setPreviewMotion(m);
-                    updateProjectCustomObj(activeCustom.id, (prev) => ({ ...prev, defaultMotion: m }));
-                  }}
-                  options={Object.entries(PROP_MOTION_LABELS).map(([value, label]) => ({ value, label }))}
-                />
-              </FormField>
-
-              {/* Trình ghép lớp hình khối vector (Multi-Part Builder) */}
-              <div className="pt-3 border-t border-border space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-text">
-                    <Sparkles className="w-3.5 h-3.5 text-primary" />
-                    <span>Các khối hình ghép thêm ({activeCustom.parts.length})</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <div className="flex-1 min-w-0">
-                    <Select
-                      value={newPartShape}
-                      onChange={(e) => setNewPartShape(e.target.value as CustomObjectPart['shape'])}
-                      options={Object.entries(CUSTOM_OBJECT_SHAPE_LABELS).map(([value, label]) => ({ value, label }))}
-                    />
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    leftIcon={<Plus className="w-3.5 h-3.5" />}
-                    onClick={addPart}
-                    className="whitespace-nowrap shrink-0"
-                  >
-                    Thêm khối
-                  </Button>
-                </div>
-
-                {activeCustom.parts.length > 0 && (
-                  <div className="space-y-2.5">
-                    {activeCustom.parts.map((part, idx) => (
-                      <div
-                        key={idx}
-                        className="p-2.5 rounded-[var(--radius-md)] border border-border bg-surface-subtle space-y-2.5"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-text">
-                            Khối #{idx + 1} · {CUSTOM_OBJECT_SHAPE_LABELS[part.shape]}
-                          </span>
-                          <IconButton
-                            label={`Xóa khối #${idx + 1}`}
-                            size="sm"
-                            variant="ghost"
-                            icon={<Trash2 className="w-3.5 h-3.5 text-danger" />}
-                            onClick={() => removePart(idx)}
-                          />
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2">
-                          <Slider
-                            label="Vị trí X"
-                            min={-120}
-                            max={120}
-                            step={2}
-                            value={part.x ?? 0}
-                            onChange={(v) => updatePart(idx, (p) => ({ ...p, x: v }))}
-                          />
-                          <Slider
-                            label="Vị trí Y"
-                            min={-120}
-                            max={120}
-                            step={2}
-                            value={part.y ?? 0}
-                            onChange={(v) => updatePart(idx, (p) => ({ ...p, y: v }))}
-                          />
-                        </div>
-
-                        {part.shape === 'text' ? (
-                          <div className="grid grid-cols-2 gap-2">
-                            <Input
-                              value={part.text ?? ''}
-                              onChange={(e) => updatePart(idx, (p) => ({ ...p, text: e.target.value }))}
-                              placeholder="Chữ / Ký hiệu"
-                            />
-                            <Slider
-                              label="Cỡ chữ"
-                              min={12}
-                              max={72}
-                              step={2}
-                              value={part.fontSize ?? 28}
-                              onChange={(v) => updatePart(idx, (p) => ({ ...p, fontSize: v }))}
-                            />
-                          </div>
-                        ) : part.shape === 'circle' || part.shape === 'star' ? (
-                          <Slider
-                            label="Bán kính"
-                            min={8}
-                            max={100}
-                            step={2}
-                            value={part.radius ?? 32}
-                            onChange={(v) =>
-                              updatePart(idx, (p) => ({
-                                ...p,
-                                radius: v,
-                                innerRadius: p.shape === 'star' ? Math.round(v * 0.45) : p.innerRadius,
-                              }))
-                            }
-                          />
-                        ) : part.shape === 'ellipse' || part.shape === 'ring' ? (
-                          <div className="grid grid-cols-2 gap-2">
-                            <Slider
-                              label="Rộng RX"
-                              min={8}
-                              max={110}
-                              step={2}
-                              value={part.radiusX ?? part.radius ?? 42}
-                              onChange={(v) => updatePart(idx, (p) => ({ ...p, radiusX: v }))}
-                            />
-                            <Slider
-                              label="Cao RY"
-                              min={8}
-                              max={110}
-                              step={2}
-                              value={part.radiusY ?? part.radius ?? 28}
-                              onChange={(v) => updatePart(idx, (p) => ({ ...p, radiusY: v }))}
-                            />
-                          </div>
-                        ) : part.shape === 'rect' || part.shape === 'roundRect' ? (
-                          <div className="grid grid-cols-2 gap-2">
-                            <Slider
-                              label="Chiều rộng"
-                              min={12}
-                              max={180}
-                              step={2}
-                              value={part.width ?? 72}
-                              onChange={(v) => updatePart(idx, (p) => ({ ...p, width: v }))}
-                            />
-                            <Slider
-                              label="Chiều cao"
-                              min={12}
-                              max={180}
-                              step={2}
-                              value={part.height ?? 48}
-                              onChange={(v) => updatePart(idx, (p) => ({ ...p, height: v }))}
-                            />
-                          </div>
-                        ) : null}
-
-                        <div className="grid grid-cols-2 gap-2 items-center">
-                          <label className="flex items-center gap-2 text-xs text-text-muted">
-                            <span>Màu:</span>
-                            <input
-                              type="color"
-                              value={part.fill ?? '#38BDF8'}
-                              onChange={(e) => updatePart(idx, (p) => ({ ...p, fill: e.target.value.toUpperCase() }))}
-                              className="w-7 h-7 rounded border border-border bg-transparent cursor-pointer"
-                            />
-                          </label>
-                          <Select
-                            value={part.partMotion ?? 'none'}
-                            onChange={(e) =>
-                              updatePart(idx, (p) => ({ ...p, partMotion: e.target.value as CustomPartMotion }))
-                            }
-                            options={Object.entries(CUSTOM_PART_MOTION_LABELS).map(([value, label]) => ({
-                              value,
-                              label: label.split(' (')[0]!,
-                            }))}
-                          />
-                        </div>
-                      </div>
-                    ))}
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      className="whitespace-nowrap"
+                      leftIcon={<Plus className="w-3.5 h-3.5" />}
+                      onClick={insertSelectedIntoShot}
+                    >
+                      Thêm vào cảnh hiện tại
+                    </Button>
                   </div>
                 )}
               </div>
             </div>
-          )}
-        </div>
-      </aside>
+          </>
+        ) : (
+          <div className="flex-1 flex items-center justify-center p-6">
+            <EmptyState
+              icon={<Box className="w-5 h-5" />}
+              title="Chọn một vật thể để xem trước"
+              description="Hoặc bấm Tạo mới để chế tạo đạo cụ và lưu vào Kho dùng lại."
+              action={
+                <Button variant="primary" leftIcon={<Plus className="w-4 h-4" />} onClick={openCreateDrawer}>
+                  Tạo vật thể mới
+                </Button>
+              }
+            />
+          </div>
+        )}
+      </section>
+
+      {/* SLIDE-OVER DRAWER: 1-Click Presets & Full Customization Editor */}
+      <Drawer
+        open={drawerOpen && Boolean(draft)}
+        onClose={() => setDrawerOpen(false)}
+        title={drawerMode === 'edit' ? 'Chỉnh sửa vật thể' : 'Khởi tạo vật thể mới'}
+        description="Lưu ngay vào Kho tài nguyên dùng lại để tái sử dụng cho mọi video."
+        size="lg"
+        footer={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setDrawerOpen(false)}>
+              Hủy
+            </Button>
+            <Button variant="primary" size="sm" leftIcon={<Check className="w-3.5 h-3.5" />} onClick={saveDraftToVault}>
+              Lưu vào Kho dùng lại
+            </Button>
+          </>
+        }
+      >
+        {draft && (
+          <div className="space-y-4">
+            {/* 1-Click Templates */}
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-text flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-primary" />
+                <span>Mẫu 1-chạm</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {CUSTOM_OBJECT_PRESETS.slice(0, 6).map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => applyPresetToDraft(preset.id)}
+                    className="p-2.5 rounded-[var(--radius-md)] bg-surface-subtle hover:bg-primary-soft border border-border hover:border-primary/40 text-left transition-colors"
+                  >
+                    <div className="text-xs font-semibold text-text truncate">{preset.title}</div>
+                    <div className="text-[11px] text-text-muted truncate mt-0.5">{preset.tagline}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Identity & Kind */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border">
+              <FormField label="Tên vật thể">
+                {({ id }) => (
+                  <Input
+                    id={id}
+                    value={draft.label ?? ''}
+                    onChange={(e) => setDraft({ ...draft, label: e.target.value })}
+                    placeholder="VD: Cúp vàng chiến thắng"
+                  />
+                )}
+              </FormField>
+              <FormField label="Mã ID (kebab-case)">
+                {({ id }) => (
+                  <Input
+                    id={id}
+                    className="font-mono text-xs"
+                    value={draft.id}
+                    disabled={drawerMode === 'edit'}
+                    onChange={(e) => setDraft({ ...draft, id: slugifyAssetId(e.target.value) })}
+                  />
+                )}
+              </FormField>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <FormField label="Loại vật thể">
+                {({ id }) => (
+                  <Select
+                    id={id}
+                    value={draft.kind}
+                    onChange={(e) => setDraft({ ...draft, kind: e.target.value as CustomObjectKind })}
+                    options={CUSTOM_KIND_OPTIONS.map((k) => ({ value: k.value, label: k.label }))}
+                  />
+                )}
+              </FormField>
+              <FormField label="Chuyển động mặc định">
+                {({ id }) => (
+                  <Select
+                    id={id}
+                    value={draft.defaultMotion ?? 'float'}
+                    onChange={(e) => {
+                      const next = e.target.value as PropMotion;
+                      setDraft({ ...draft, defaultMotion: next });
+                      setPreviewMotion(next);
+                    }}
+                    options={Object.entries(PROP_MOTION_LABELS).map(([value, label]) => ({ value, label }))}
+                  />
+                )}
+              </FormField>
+            </div>
+
+            {/* Custom Image Upload */}
+            <div className="p-3 rounded-[var(--radius-md)] bg-surface-subtle border border-border flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-text">Ảnh PNG/WEBP tách nền (tùy chọn)</div>
+                <div className="text-[11px] text-text-muted truncate">
+                  {draft.imagePath ? draft.imagePath : 'Hoặc dùng hình khối vector phía dưới.'}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={(e) => void handleUploadImage(e.target.files?.[0] ?? null)}
+                />
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={uploadingImage}
+                  leftIcon={<ImagePlus className="w-3.5 h-3.5" />}
+                  onClick={() => imageInputRef.current?.click()}
+                >
+                  Tải ảnh
+                </Button>
+                {draft.imagePath && (
+                  <IconButton
+                    label="Gỡ ảnh"
+                    size="sm"
+                    className="text-danger"
+                    icon={<Trash2 className="w-3.5 h-3.5" />}
+                    onClick={() => setDraft({ ...draft, imagePath: undefined })}
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* Colors */}
+            <div className="space-y-3 pt-2 border-t border-border">
+              <ColorSwatchPicker
+                label="Màu chính"
+                value={draft.primaryColor ?? '#38BDF8'}
+                swatches={PROP_COLOR_SWATCHES}
+                onChange={(c) => setDraft({ ...draft, primaryColor: c })}
+              />
+              <ColorSwatchPicker
+                label="Màu nhấn"
+                value={draft.accentColor ?? '#F59E0B'}
+                swatches={PROP_COLOR_SWATCHES}
+                onChange={(c) => setDraft({ ...draft, accentColor: c })}
+              />
+            </div>
+
+            {/* Parts Builder */}
+            <div className="space-y-2.5 pt-2 border-t border-border">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-text">
+                  Thành phần hình khối ({draft.parts?.length ?? 0})
+                </span>
+                <Button
+                  variant="soft"
+                  size="sm"
+                  leftIcon={<Plus className="w-3.5 h-3.5" />}
+                  onClick={() =>
+                    setDraft({
+                      ...draft,
+                      parts: [...(draft.parts ?? []), createDefaultPart('rounded-rect')],
+                    })
+                  }
+                >
+                  Thêm khối
+                </Button>
+              </div>
+              {(draft.parts ?? []).map((part, idx) => (
+                <div
+                  key={idx}
+                  className="p-2.5 rounded-[var(--radius-md)] bg-surface-subtle border border-border grid grid-cols-12 gap-2 items-end"
+                >
+                  <div className="col-span-5">
+                    <FormField label="Hình">
+                      {({ id }) => (
+                        <Select
+                          id={id}
+                          value={part.shape}
+                          onChange={(e) => {
+                            const nextParts = [...(draft.parts ?? [])];
+                            nextParts[idx] = { ...part, shape: e.target.value as CustomObjectPart['shape'] };
+                            setDraft({ ...draft, parts: nextParts });
+                          }}
+                          options={Object.entries(CUSTOM_OBJECT_SHAPE_LABELS).map(([value, label]) => ({
+                            value,
+                            label,
+                          }))}
+                          className="h-8 text-xs"
+                        />
+                      )}
+                    </FormField>
+                  </div>
+                  <div className="col-span-4">
+                    <FormField label="Chuyển động">
+                      {({ id }) => (
+                        <Select
+                          id={id}
+                          value={part.partMotion ?? 'none'}
+                          onChange={(e) => {
+                            const nextParts = [...(draft.parts ?? [])];
+                            nextParts[idx] = { ...part, partMotion: e.target.value as CustomPartMotion };
+                            setDraft({ ...draft, parts: nextParts });
+                          }}
+                          options={Object.entries(CUSTOM_PART_MOTION_LABELS).map(([value, label]) => ({
+                            value,
+                            label,
+                          }))}
+                          className="h-8 text-xs"
+                        />
+                      )}
+                    </FormField>
+                  </div>
+                  <div className="col-span-2">
+                    <input
+                      type="color"
+                      aria-label={`Màu khối ${idx + 1}`}
+                      value={part.fill ?? '#38BDF8'}
+                      onChange={(e) => {
+                        const nextParts = [...(draft.parts ?? [])];
+                        nextParts[idx] = { ...part, fill: e.target.value };
+                        setDraft({ ...draft, parts: nextParts });
+                      }}
+                      className="w-full h-8 rounded-[var(--radius-sm)] border border-border-strong bg-transparent p-0.5 cursor-pointer"
+                    />
+                  </div>
+                  <div className="col-span-1 flex justify-end">
+                    <IconButton
+                      label="Xóa khối"
+                      size="sm"
+                      className="text-danger"
+                      icon={<Trash2 className="w-3.5 h-3.5" />}
+                      onClick={() =>
+                        setDraft({
+                          ...draft,
+                          parts: (draft.parts ?? []).filter((_, i) => i !== idx),
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </Drawer>
 
       <ConfirmDialog
         open={Boolean(pendingDelete)}
-        title="Xác nhận xóa vật thể"
-        description={`Bạn có chắc muốn xóa vật thể "${pendingDelete?.label ?? ''}"? Vật thể này cũng sẽ được gỡ khỏi các cảnh đang sử dụng.`}
-        confirmLabel="Xóa vật thể"
-        tone="danger"
-        onConfirm={() => void confirmDelete()}
         onClose={() => setPendingDelete(null)}
+        onConfirm={confirmDelete}
+        title={`Xóa vật thể "${pendingDelete?.label ?? ''}"?`}
+        description="Vật thể sẽ bị gỡ khỏi Kho tài nguyên dùng lại."
+        confirmLabel="Xóa vật thể"
       />
     </div>
   );
