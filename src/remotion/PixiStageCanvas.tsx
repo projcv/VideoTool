@@ -64,8 +64,9 @@ export const PixiStageCanvas: React.FC<PixiStageCanvasProps> = ({
     const renderer = new DeterministicFrameRenderer();
     setReady(false);
 
+    const renderMode = Math.min(renderWidth, renderHeight) >= 1080 ? 'export' : 'preview';
     renderer
-      .init({ width: renderWidth, height: renderHeight })
+      .init({ width: renderWidth, height: renderHeight, renderMode })
       .then((canvas) => {
         if (!alive) {
           renderer.destroy();

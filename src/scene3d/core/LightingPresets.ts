@@ -207,24 +207,45 @@ export function resolveLightingPreset(
 }
 
 /**
- * Resolve a LightingPresetConfig from a ProductionPack's `engine.lightingPreset`,
- * respecting explicit shot `timeOfDay` overrides while preserving pack mood defaults.
+ * Resolve a LightingPresetConfig from:
+ * 1) Explicit per-shot `light:` override (`shotLightingOverride`) — highest priority
+ * 2) Scene `isIndoor` + `timeOfDay` modulated by the ProductionPack's lighting bias
+ *    (daytime indoor -> `indoor_warm`/`studio`, daytime outdoor -> `day`, never dark `candlelight` on day shots;
+ *     nighttime indoor warm -> `candlelight`, nighttime outdoor -> `night` or pack `neon`).
  */
 export function resolvePackLightingPreset(
   packLightingPreset: LightingPresetId | undefined,
   timeOfDay: TimeOfDay,
   isIndoor: boolean,
+  shotLightingOverride?: LightingPresetId,
 ): LightingPresetConfig {
-  if (packLightingPreset && LIGHTING_PRESETS[packLightingPreset]) {
-    if (timeOfDay === 'night' && (packLightingPreset === 'day' || packLightingPreset === 'indoor_warm')) {
-      return LIGHTING_PRESETS.night;
-    }
-    if (timeOfDay === 'sunset' && packLightingPreset === 'day') {
-      return LIGHTING_PRESETS.dusk;
-    }
-    return LIGHTING_PRESETS[packLightingPreset];
+  if (shotLightingOverride && LIGHTING_PRESETS[shotLightingOverride]) {
+    return LIGHTING_PRESETS[shotLightingOverride];
   }
-  return resolveLightingPreset(timeOfDay, isIndoor);
+
+  if (timeOfDay === 'day') {
+    if (isIndoor) {
+      if (packLightingPreset === 'studio') return LIGHTING_PRESETS.studio;
+      if (packLightingPreset === 'overcast') return LIGHTING_PRESETS.overcast;
+      return LIGHTING_PRESETS.indoor_warm;
+    }
+    if (packLightingPreset === 'overcast') return LIGHTING_PRESETS.overcast;
+    return LIGHTING_PRESETS.day;
+  }
+
+  if (timeOfDay === 'sunset') {
+    if (packLightingPreset === 'candlelight' && isIndoor) {
+      return LIGHTING_PRESETS.candlelight;
+    }
+    return LIGHTING_PRESETS.dusk;
+  }
+
+  // Nighttime
+  if (packLightingPreset === 'neon') return LIGHTING_PRESETS.neon;
+  if (packLightingPreset === 'candlelight') return LIGHTING_PRESETS.candlelight;
+  if (packLightingPreset === 'indoor_warm' && isIndoor) return LIGHTING_PRESETS.candlelight;
+  if (packLightingPreset === 'studio' && isIndoor) return LIGHTING_PRESETS.studio;
+  return LIGHTING_PRESETS.night;
 }
 
 /**

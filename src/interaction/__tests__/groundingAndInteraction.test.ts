@@ -107,9 +107,10 @@ describe('Character–Scene Grounding, 3D Depth Occlusion & Logical Environment 
     });
     const mat = built.planeMesh.material as THREE.MeshBasicMaterial;
     expect(mat.depthTest).toBe(true);
-    expect(mat.depthWrite).toBe(true);
+    expect(mat.depthWrite).toBe(false);
     expect(mat.transparent).toBe(true);
-    expect(mat.alphaTest).toBeGreaterThan(0.2);
+    expect(mat.alphaTest).toBeGreaterThan(0);
+    expect(mat.alphaTest).toBeLessThanOrEqual(0.05);
     // Card bottom sits strictly on floor y = 0 (center at heightM / 2)
     expect(built.planeMesh.position.y).toBeCloseTo(1.7 * 0.5, 4);
     // Contact shadow stays locked right above floor at y = 0.005

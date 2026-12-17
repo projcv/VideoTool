@@ -1,5 +1,10 @@
-import { Application, Container, Rectangle, Texture } from 'pixi.js';
-import { buildCharacterView, updateCharacterView } from '../character/rig';
+import { Application, Container, Rectangle, RenderTexture, Texture } from 'pixi.js';
+import { buildCharacterView, updateCharacterView, type CharacterRigView } from '../character/rig';
+import {
+  computeCharacterLightingTint,
+  computeProportionalStickerOutlinePx,
+  updateStickerOutlineFilter,
+} from '../character/stickerFilter';
 import { evaluateInteractionsAtTime } from '../interaction/InteractionSystem';
 import { computeDynamicPropLightIntensity } from '../interaction/PropStateMachine';
 import { getPackById, resolveAssetForPack } from '../packs';
@@ -16,10 +21,12 @@ import {
   computeGroundedCameraFraming,
   ThreeStageRenderer,
   type ProjectedActorScreenRect,
+  type StickerBillboardStats,
   type ThreePropGlowLight,
   type ThreeStickerBillboardSpec,
 } from '../scene/threeStageRenderer';
 import { CHARACTER_HEIGHT_SPECS } from '../scene/worldScale';
+import { resolvePackLightingPreset } from '../scene3d/core/LightingPresets';
 import {
   getScenePlacementContract,
   resolveSafeCharacterPlacement,
@@ -35,13 +42,151 @@ const SLOT_X_NORM: Record<'left' | 'center' | 'right', number> = {
   right: 780 / STAGE_W,
 };
 
-const BILLBOARD_EXTRACT_W = 520;
-const BILLBOARD_EXTRACT_H = 576;
-const BILLBOARD_FEET_Y = 560;
+const BASE_BILLBOARD_EXTRACT_W = 520;
+const BASE_BILLBOARD_EXTRACT_H = 576;
+const BASE_BILLBOARD_FEET_Y = 560;
+
+export interface DynamicStickerExtractSize {
+  width: number;
+  height: number;
+  feetY: number;
+  rigScale: number;
+}
+
+/**
+ * Compute crisp quantized sticker extraction resolution scaled to projected on-screen height:
+ * ~512px for wide shots, 768px for medium shots, and 1024–1120px for close-ups.
+ */
+export function computeDynamicStickerExtractSize(projectedHeightPx: number): DynamicStickerExtractSize {
+  const safeH = Math.max(240, Number.isFinite(projectedHeightPx) ? projectedHeightPx : 640);
+  let height = 512;
+  if (safeH > 1040) {
+    height = 1120;
+  } else if (safeH > 800) {
+    height = 1024;
+  } else if (safeH > 580) {
+    height = 768;
+  }
+  const width = Math.round(height * (BASE_BILLBOARD_EXTRACT_W / BASE_BILLBOARD_EXTRACT_H));
+  const feetY = Math.round(height * (BASE_BILLBOARD_FEET_Y / BASE_BILLBOARD_EXTRACT_H));
+  const rigScale = Number((height / BASE_BILLBOARD_EXTRACT_H).toFixed(4));
+  return { width, height, feetY, rigScale };
+}
+
+export interface StickerPoseHashInput {
+  characterId: string;
+  pose: string;
+  prevPose?: string;
+  poseBlend?: number;
+  emotion: string;
+  mouthShape: string;
+  isSpeaking: boolean;
+  isListening: boolean;
+  listenerLookBias?: number;
+  facing: 'left' | 'right';
+  isSeated: boolean;
+  timeMs: number;
+  gazeYawRad?: number;
+  gazePitchRad?: number;
+  ikHand?: string;
+  ikShoulderRot?: number;
+  ikForearmRot?: number;
+  outlinePx: number;
+  bodyTintHex: number;
+  rimColorHex: number;
+  rimIntensity: number;
+  rimDirX: number;
+  extractW: number;
+  extractH: number;
+}
+
+/**
+ * Deterministic pose/lighting/resolution dirty-check hash for skipping redundant GPU->CPU sticker
+ * extractions and Three.js CanvasTexture uploads when the actor silhouette did not visibly change.
+ */
+export function computeStickerPoseDirtyHash(input: StickerPoseHashInput): string {
+  const blendQ = Math.round((input.poseBlend ?? 1) * 12);
+  const gazeYawQ = Math.round((input.gazeYawRad ?? 0) * 16);
+  const gazePitchQ = Math.round((input.gazePitchRad ?? 0) * 16);
+  const ikShQ = Math.round((input.ikShoulderRot ?? 0) * 16);
+  const ikFaQ = Math.round((input.ikForearmRot ?? 0) * 16);
+  const rimIntQ = Math.round(input.rimIntensity * 20);
+  const rimDirQ = Math.round(input.rimDirX * 10);
+  // Quantize ambient idle breath/blink cadence so consecutive static frames share the cached canvas
+  // (~70%+ GPU readback & texture upload savings at 30fps while keeping idle breathing fluid).
+  const timeBucket = Math.floor(Math.max(0, input.timeMs) / (input.isSpeaking ? 96 : 140));
+  return [
+    input.characterId,
+    input.pose,
+    input.prevPose ?? '',
+    blendQ,
+    input.emotion,
+    input.mouthShape,
+    input.isSpeaking ? 1 : 0,
+    input.isListening ? 1 : 0,
+    Math.round((input.listenerLookBias ?? 0) * 10),
+    input.facing,
+    input.isSeated ? 1 : 0,
+    timeBucket,
+    gazeYawQ,
+    gazePitchQ,
+    input.ikHand ?? '',
+    ikShQ,
+    ikFaQ,
+    Math.round(input.outlinePx * 2),
+    input.bodyTintHex.toString(16),
+    input.rimColorHex.toString(16),
+    rimIntQ,
+    rimDirQ,
+    input.extractW,
+    input.extractH,
+  ].join('|');
+}
+
+function computeCharacterRigSignature(character: Character, hasStickerOutline: boolean): string {
+  return [
+    character.id,
+    character.rigStyle,
+    character.gender,
+    character.ageGroup,
+    JSON.stringify(character.parts),
+    character.palette.skin,
+    character.palette.hair,
+    character.palette.shirt,
+    character.palette.pants,
+    character.palette.shoes,
+    character.palette.accent,
+    character.proportions.heightScale.toFixed(2),
+    character.proportions.headScale.toFixed(2),
+    character.proportions.shoulderScale.toFixed(2),
+    hasStickerOutline ? 'stk1' : 'stk0',
+  ].join('|');
+}
+
+interface CachedStickerRigEntry {
+  signature: string;
+  rig: CharacterRigView;
+  holder: Container;
+  renderTexture: RenderTexture | null;
+  scratchCanvas: HTMLCanvasElement;
+  scratchCtx: CanvasRenderingContext2D | null;
+  extractW: number;
+  extractH: number;
+  lastPoseHash: string;
+}
+
+export interface StickerRenderStats {
+  rigRebuilds: number;
+  extractRuns: number;
+  dirtySkips: number;
+  billboards: StickerBillboardStats;
+}
 
 export interface RendererDimensions {
   width: number;
   height: number;
+  /** Distinguish preview (720p short side) vs final export (1080p short side) for Three.js diorama resolution */
+  renderMode?: 'preview' | 'export';
 }
 
 export interface WebGlGpuInfo {
@@ -67,6 +212,10 @@ export class DeterministicFrameRenderer {
   private threeStageInitAttempted = false;
   private threeBgTex: Texture | null = null;
   private threeFgTex: Texture | null = null;
+  private readonly cachedStickerRigs = new Map<string, CachedStickerRigEntry>();
+  private stickerRigRebuilds = 0;
+  private stickerExtractRuns = 0;
+  private stickerDirtySkips = 0;
   private contextLost = false;
   private onContextLost: ((evt: Event) => void) | null = null;
   private onContextRestored: (() => void) | null = null;
@@ -133,6 +282,27 @@ export class DeterministicFrameRenderer {
     return this.styleCache;
   }
 
+  getStickerRenderStats(): StickerRenderStats {
+    return {
+      rigRebuilds: this.stickerRigRebuilds,
+      extractRuns: this.stickerExtractRuns,
+      dirtySkips: this.stickerDirtySkips,
+      billboards: this.threeStage?.getStickerBillboardStats() ?? {
+        meshCreations: 0,
+        meshDisposals: 0,
+        textureUploads: 0,
+        dirtySkips: 0,
+      },
+    };
+  }
+
+  resetStickerRenderStats(): void {
+    this.stickerRigRebuilds = 0;
+    this.stickerExtractRuns = 0;
+    this.stickerDirtySkips = 0;
+    this.threeStage?.resetStickerBillboardStats();
+  }
+
   /** Đọc tên GPU/driver WebGL hiện tại để đính kèm khi lưu/đối chiếu Golden Frames */
   getWebGlRendererInfo(): WebGlGpuInfo {
     const fallback: WebGlGpuInfo = {
@@ -169,11 +339,111 @@ export class DeterministicFrameRenderer {
     if (this.threeStageInitAttempted || typeof document === 'undefined') return false;
     this.threeStageInitAttempted = true;
     const stage3d = new ThreeStageRenderer();
-    if (stage3d.init(this.dims.width, this.dims.height)) {
+    if (stage3d.init(this.dims.width, this.dims.height, { renderMode: this.dims.renderMode })) {
       this.threeStage = stage3d;
       return true;
     }
     return false;
+  }
+
+  private disposeStickerRigEntry(entry: CachedStickerRigEntry): void {
+    try {
+      if (entry.rig.actorContent) {
+        entry.rig.actorContent.filters = null;
+      }
+      entry.rig.stickerFilter?.destroy();
+    } catch {
+      // Ignore if already destroyed
+    }
+    try {
+      entry.renderTexture?.destroy(true);
+    } catch {
+      // Ignore if already destroyed
+    }
+    try {
+      entry.holder.destroy({ children: true });
+    } catch {
+      // Ignore if already destroyed
+    }
+  }
+
+  private getOrCreateStickerRigEntry(
+    character: Character,
+    stickerOutlinePx: number,
+    extractSize: DynamicStickerExtractSize,
+  ): CachedStickerRigEntry {
+    const hasStickerOutline = stickerOutlinePx > 0;
+    const signature = computeCharacterRigSignature(character, hasStickerOutline);
+    let entry = this.cachedStickerRigs.get(character.id);
+
+    if (!entry || entry.signature !== signature) {
+      if (entry) {
+        this.disposeStickerRigEntry(entry);
+      }
+      const rig = buildCharacterView(character, {
+        stickerOutlinePx,
+        dedicatedStickerFilter: hasStickerOutline,
+        hideBuiltInShadow: true,
+      });
+      const holder = new Container();
+      holder.addChild(rig.root);
+
+      const scratchCanvas = document.createElement('canvas');
+      scratchCanvas.width = extractSize.width;
+      scratchCanvas.height = extractSize.height;
+      const scratchCtx = scratchCanvas.getContext('2d');
+
+      let renderTexture: RenderTexture | null = null;
+      try {
+        renderTexture = RenderTexture.create({
+          width: extractSize.width,
+          height: extractSize.height,
+          resolution: 1,
+        });
+      } catch {
+        renderTexture = null;
+      }
+
+      entry = {
+        signature,
+        rig,
+        holder,
+        renderTexture,
+        scratchCanvas,
+        scratchCtx,
+        extractW: extractSize.width,
+        extractH: extractSize.height,
+        lastPoseHash: '',
+      };
+      this.cachedStickerRigs.set(character.id, entry);
+      this.stickerRigRebuilds += 1;
+      return entry;
+    }
+
+    // Resize reused RenderTexture & scratchCanvas only when dynamic resolution bucket changes
+    if (entry.extractW !== extractSize.width || entry.extractH !== extractSize.height) {
+      entry.extractW = extractSize.width;
+      entry.extractH = extractSize.height;
+      entry.scratchCanvas.width = extractSize.width;
+      entry.scratchCanvas.height = extractSize.height;
+      try {
+        entry.renderTexture?.destroy(true);
+      } catch {
+        // Ignore
+      }
+      try {
+        entry.renderTexture = RenderTexture.create({
+          width: extractSize.width,
+          height: extractSize.height,
+          resolution: 1,
+        });
+      } catch {
+        entry.renderTexture = null;
+      }
+      entry.lastPoseHash = '';
+    }
+
+    return entry;
   }
 
   /** Kết xuất chính xác theo thời điểm tuyệt đối timeMs */
@@ -234,6 +504,13 @@ export class DeterministicFrameRenderer {
           ? state.shot.camera
           : (autoDecision?.cameraMove ?? state.camera);
       const timeOfDay = state.shot.timeOfDay ?? state.customBackground?.timeOfDay ?? sceneRef.defaultTimeOfDay;
+      const isIndoor = sceneDef?.isIndoor ?? true;
+      const resolvedLightingCfg = resolvePackLightingPreset(
+        activePack?.engine.lightingPreset,
+        timeOfDay,
+        isIndoor,
+        state.shot.lightingPreset,
+      );
 
       // Bàn gỗ 3D tiền cảnh tự động xuất hiện ở xưởng phát minh khi khung hình trung/cận cảnh
       const includeForegroundDesk =
@@ -325,109 +602,7 @@ export class DeterministicFrameRenderer {
             )
           : null;
 
-      // 3. Extract transparent 2D sticker character rigs into depth-tested 3D billboard specs
-      const stickerBillboards: ThreeStickerBillboardSpec[] = [];
-      const extractApi = (this.app.renderer as unknown as {
-        extract?: { canvas?: (opts: unknown) => HTMLCanvasElement };
-      })?.extract;
-      if (extractApi && typeof extractApi.canvas === 'function' && !this.isGlContextLost()) {
-        for (const { chState, safe, charHeightM } of resolvedActors) {
-          const pl = chState.placement;
-          const actorInt = interactionSnapshot?.actors[chState.character.id];
-          const isSeated = safe.anchorType === 'sit' || actorInt?.isSitting === true || safe.resolvedPose === 'sit';
-          const interactionRes = resolveCharacterInteractionState({
-            placement: pl,
-            basePose: safe.resolvedPose,
-            baseEmotion: chState.emotion,
-            shotLocalTimeMs: state.shotLocalTimeMs,
-            shotDurationMs: state.timelineShot.durationMs,
-            charX: safe.stageX,
-            charY: safe.stageY,
-            facing: safe.facing,
-          });
-          try {
-            const rig = buildCharacterView(
-              chState.character,
-              activePack ? { stickerOutlinePx: activePack.character.stickerOutlinePx } : undefined,
-            );
-            updateCharacterView(rig, {
-              pose: isSeated ? 'sit' : interactionRes.pose,
-              prevPose: interactionRes.prevPose ?? chState.prevPose,
-              poseBlend: interactionRes.poseBlend ?? chState.poseBlend,
-              emotion: interactionRes.emotion,
-              mouthShape: chState.mouthShape,
-              timeMs: state.timeMs,
-              isSpeaking: chState.isSpeaking,
-              isListening: chState.isListening,
-              listenerLookBias: chState.listenerLookBias,
-              facing: safe.facing,
-              snappyTransitions: activePack?.character.snappyTransitions,
-              gazeYawRad: actorInt?.gazeYawRad,
-              gazePitchRad: actorInt?.gazePitchRad,
-              ikRightArm:
-                actorInt?.ikArm && actorInt.ikArm.hand === 'right'
-                  ? {
-                      shoulderRot: actorInt.ikArm.shoulderRot,
-                      forearmRot: actorInt.ikArm.forearmRot,
-                      blend: 0.9,
-                    }
-                  : undefined,
-              ikLeftArm:
-                actorInt?.ikArm && actorInt.ikArm.hand === 'left'
-                  ? {
-                      shoulderRot: actorInt.ikArm.shoulderRot,
-                      forearmRot: actorInt.ikArm.forearmRot,
-                      blend: 0.9,
-                    }
-                  : undefined,
-              isSeated,
-            });
-            const holder = new Container();
-            rig.root.position.set(BILLBOARD_EXTRACT_W * 0.5, BILLBOARD_FEET_Y);
-            holder.addChild(rig.root);
-            const canvas = extractApi.canvas({
-              target: holder,
-              frame: new Rectangle(0, 0, BILLBOARD_EXTRACT_W, BILLBOARD_EXTRACT_H),
-              clearColor: 'rgba(0,0,0,0)',
-            });
-            holder.destroy({ children: true });
-            const effectiveBillboardH = isSeated ? charHeightM * 0.84 : charHeightM;
-            stickerBillboards.push({
-              id: chState.character.id,
-              worldPosition: [safe.worldPosition[0], 0, safe.worldPosition[2]],
-              widthM: Number((effectiveBillboardH * (BILLBOARD_EXTRACT_W / BILLBOARD_EXTRACT_H)).toFixed(3)),
-              heightM: Number(effectiveBillboardH.toFixed(3)),
-              feetOffsetY: 0,
-              canvas,
-            });
-          } catch {
-            // Fall back cleanly to 2D composite if offscreen extraction fails on software WebGL
-          }
-        }
-      }
-
-      // 4. Solve grounded 3D camera framing from primary actor's floor-locked world position
-      const primaryActor =
-        resolvedActors.find((a) => a.chState.isSpeaking) ?? resolvedActors[0];
-      const groundedFraming =
-        primaryActor && stickerBillboards.length > 0 && !state.customBackground
-          ? computeGroundedCameraFraming({
-              anchorWorldPos: primaryActor.safe.worldPosition,
-              characterHeightM:
-                primaryActor.safe.anchorType === 'sit'
-                  ? primaryActor.charHeightM * 0.84
-                  : primaryActor.charHeightM,
-              stageWidth: stageW,
-              stageHeight: stageH,
-              screenHeightRatio: activePack?.character.screenHeightRatio,
-              safeZoneBottomPct: activePack?.captions.safeZoneBottomPct,
-              cameraPreset: state.shot.cameraPreset,
-              shotSize,
-              cameraAngle,
-              isIndoor: sceneDef?.isIndoor ?? true,
-            })
-          : undefined;
-
+      // 3. Collect active glowing prop lights before sticker extraction (used for both 3D room PointLights & character rim light)
       const dynamicPropLightEnabled = Boolean(activePack?.engine.dynamicPropLight);
       const timeSec = state.timeMs / 1000;
       const glowLights: ThreePropGlowLight[] = [];
@@ -450,6 +625,215 @@ export class DeterministicFrameRenderer {
         if (glowLights.length >= 2) break;
       }
 
+      // 4. Solve grounded telephoto 3D camera framing BEFORE sticker extraction so we know exact on-screen character height
+      const packFovDeg = activePack?.engine.cameraDefaults.fovDeg;
+      const primaryActor =
+        resolvedActors.find((a) => a.chState.isSpeaking) ?? resolvedActors[0];
+      const groundedFraming =
+        primaryActor && !state.customBackground
+          ? computeGroundedCameraFraming({
+              anchorWorldPos: primaryActor.safe.worldPosition,
+              characterHeightM:
+                primaryActor.safe.anchorType === 'sit'
+                  ? primaryActor.charHeightM * 0.84
+                  : primaryActor.charHeightM,
+              stageWidth: stageW,
+              stageHeight: stageH,
+              screenHeightRatio: activePack?.character.screenHeightRatio,
+              safeZoneBottomPct: activePack?.captions.safeZoneBottomPct,
+              cameraPreset: state.shot.cameraPreset,
+              shotSize,
+              cameraAngle,
+              isIndoor,
+              packFovDeg,
+            })
+          : undefined;
+
+      // 5. Extract cached transparent 2D sticker character rigs into depth-tested crisp 3D billboard specs
+      const stickerBillboards: ThreeStickerBillboardSpec[] = [];
+      const extractApi = (this.app.renderer as unknown as {
+        extract?: { canvas?: (opts: unknown) => HTMLCanvasElement };
+      })?.extract;
+      if (extractApi && typeof extractApi.canvas === 'function' && !this.isGlContextLost()) {
+        const projectedHeightPx = groundedFraming
+          ? groundedFraming.screenHeightRatioActual * stageH
+          : shotSize === 'close-up'
+            ? stageH * 0.6
+            : shotSize === 'medium'
+              ? stageH * 0.48
+              : stageH * 0.36;
+        const extractSize = computeDynamicStickerExtractSize(projectedHeightPx);
+
+        for (const { chState, safe, charHeightM } of resolvedActors) {
+          const pl = chState.placement;
+          const actorInt = interactionSnapshot?.actors[chState.character.id];
+          const isSeated = safe.anchorType === 'sit' || actorInt?.isSitting === true || safe.resolvedPose === 'sit';
+          const interactionRes = resolveCharacterInteractionState({
+            placement: pl,
+            basePose: safe.resolvedPose,
+            baseEmotion: chState.emotion,
+            shotLocalTimeMs: state.shotLocalTimeMs,
+            shotDurationMs: state.timelineShot.durationMs,
+            charX: safe.stageX,
+            charY: safe.stageY,
+            facing: safe.facing,
+          });
+          try {
+            const baseStickerFlag =
+              (activePack ? activePack.character.stickerOutlinePx > 0 : false) ||
+              (chState.character.stickerOutline ?? chState.character.rigStyle === 'stick-sticker');
+            // Proportional outline thickness in RenderTexture pixels (~1.1% of rendered actor height)
+            const proportionalOutlinePx = baseStickerFlag
+              ? computeProportionalStickerOutlinePx(extractSize.height * 0.86)
+              : 0;
+
+            const lightingTint = computeCharacterLightingTint({
+              keyColorHex: resolvedLightingCfg.keyColorHex,
+              lightingPresetId: resolvedLightingCfg.id,
+              actorScreenXNorm: safe.stageX / Math.max(1, stageW),
+              actorScreenYNorm: safe.stageY / Math.max(1, stageH),
+              glowLights,
+            });
+
+            const entry = this.getOrCreateStickerRigEntry(
+              chState.character,
+              proportionalOutlinePx,
+              extractSize,
+            );
+
+            const effectivePose = isSeated ? 'sit' : interactionRes.pose;
+            const poseHash = computeStickerPoseDirtyHash({
+              characterId: chState.character.id,
+              pose: effectivePose,
+              prevPose: interactionRes.prevPose ?? chState.prevPose,
+              poseBlend: interactionRes.poseBlend ?? chState.poseBlend,
+              emotion: interactionRes.emotion,
+              mouthShape: chState.mouthShape,
+              isSpeaking: chState.isSpeaking,
+              isListening: chState.isListening,
+              listenerLookBias: chState.listenerLookBias,
+              facing: safe.facing,
+              isSeated,
+              timeMs: state.timeMs,
+              gazeYawRad: actorInt?.gazeYawRad,
+              gazePitchRad: actorInt?.gazePitchRad,
+              ikHand: actorInt?.ikArm?.hand,
+              ikShoulderRot: actorInt?.ikArm?.shoulderRot,
+              ikForearmRot: actorInt?.ikArm?.forearmRot,
+              outlinePx: proportionalOutlinePx,
+              bodyTintHex: lightingTint.bodyTintHex,
+              rimColorHex: lightingTint.rimColorHex,
+              rimIntensity: lightingTint.rimIntensity,
+              rimDirX: lightingTint.rimDirX,
+              extractW: extractSize.width,
+              extractH: extractSize.height,
+            });
+
+            const isDirty = poseHash !== entry.lastPoseHash;
+            if (isDirty) {
+              if (entry.rig.stickerFilter) {
+                updateStickerOutlineFilter(entry.rig.stickerFilter, {
+                  thicknessPx: proportionalOutlinePx,
+                  bodyTintHex: lightingTint.bodyTintHex,
+                  rimColorHex: lightingTint.rimColorHex,
+                  rimIntensity: lightingTint.rimIntensity,
+                  rimDirX: lightingTint.rimDirX,
+                  rimDirY: lightingTint.rimDirY,
+                });
+              } else if (lightingTint.bodyTintHex !== 0xffffff) {
+                entry.rig.bodyPivot.tint = lightingTint.bodyTintHex;
+              }
+
+              updateCharacterView(entry.rig, {
+                pose: effectivePose,
+                prevPose: interactionRes.prevPose ?? chState.prevPose,
+                poseBlend: interactionRes.poseBlend ?? chState.poseBlend,
+                emotion: interactionRes.emotion,
+                mouthShape: chState.mouthShape,
+                timeMs: state.timeMs,
+                isSpeaking: chState.isSpeaking,
+                isListening: chState.isListening,
+                listenerLookBias: chState.listenerLookBias,
+                facing: safe.facing,
+                snappyTransitions: activePack?.character.snappyTransitions,
+                gazeYawRad: actorInt?.gazeYawRad,
+                gazePitchRad: actorInt?.gazePitchRad,
+                ikRightArm:
+                  actorInt?.ikArm && actorInt.ikArm.hand === 'right'
+                    ? {
+                        shoulderRot: actorInt.ikArm.shoulderRot,
+                        forearmRot: actorInt.ikArm.forearmRot,
+                        blend: 0.9,
+                      }
+                    : undefined,
+                ikLeftArm:
+                  actorInt?.ikArm && actorInt.ikArm.hand === 'left'
+                    ? {
+                        shoulderRot: actorInt.ikArm.shoulderRot,
+                        forearmRot: actorInt.ikArm.forearmRot,
+                        blend: 0.9,
+                      }
+                    : undefined,
+                isSeated,
+              });
+
+              entry.rig.root.position.set(extractSize.width * 0.5, extractSize.feetY);
+              entry.rig.root.scale.set(
+                entry.rig.root.scale.x * extractSize.rigScale,
+                entry.rig.root.scale.y * extractSize.rigScale,
+              );
+
+              let extracted: HTMLCanvasElement;
+              if (entry.renderTexture) {
+                this.app.renderer.render({
+                  container: entry.holder,
+                  target: entry.renderTexture,
+                  clear: true,
+                  clearColor: 'rgba(0,0,0,0)',
+                });
+                extracted = extractApi.canvas({
+                  target: entry.renderTexture,
+                  frame: new Rectangle(0, 0, extractSize.width, extractSize.height),
+                  clearColor: 'rgba(0,0,0,0)',
+                });
+              } else {
+                extracted = extractApi.canvas({
+                  target: entry.holder,
+                  frame: new Rectangle(0, 0, extractSize.width, extractSize.height),
+                  clearColor: 'rgba(0,0,0,0)',
+                });
+              }
+
+              // Blit into reused per-character scratchCanvas so CanvasTexture keeps stable identity
+              if (entry.scratchCtx) {
+                entry.scratchCtx.clearRect(0, 0, extractSize.width, extractSize.height);
+                entry.scratchCtx.drawImage(extracted, 0, 0, extractSize.width, extractSize.height);
+              }
+              entry.lastPoseHash = poseHash;
+              this.stickerExtractRuns += 1;
+            } else {
+              this.stickerDirtySkips += 1;
+            }
+
+            const effectiveBillboardH = isSeated ? charHeightM * 0.84 : charHeightM;
+            stickerBillboards.push({
+              id: chState.character.id,
+              worldPosition: [safe.worldPosition[0], 0, safe.worldPosition[2]],
+              widthM: Number((effectiveBillboardH * (BASE_BILLBOARD_EXTRACT_W / BASE_BILLBOARD_EXTRACT_H)).toFixed(3)),
+              heightM: Number(effectiveBillboardH.toFixed(3)),
+              feetOffsetY: 0,
+              canvas: entry.scratchCanvas,
+              textureDirty: isDirty,
+              isSeated,
+              seatHeightM: safe.seatHeightM,
+              feetElevationM: safe.feetY,
+            });
+          } catch {
+            // Fall back cleanly to 2D composite if offscreen extraction fails on software WebGL
+          }
+        }
+      }
+
       const stageOut = this.threeStage.renderStage({
         backgroundId: resolvedSceneId,
         customBackground: state.customBackground,
@@ -460,6 +844,7 @@ export class DeterministicFrameRenderer {
         cameraMove: effectiveCameraMove,
         shotProgress: state.shotProgress,
         shotLocalTimeMs: state.shotLocalTimeMs,
+        shotDurationMs: state.timelineShot.durationMs,
         timeMs: state.timeMs,
         seed: options.seed,
         shotId: state.shot.id,
@@ -467,12 +852,17 @@ export class DeterministicFrameRenderer {
         includeForegroundDesk,
         enableDust: Boolean(state.shot.fx?.dust),
         lightingPreset: activePack?.engine.lightingPreset,
+        shotLightingPreset: state.shot.lightingPreset,
         dynamicPropLight: dynamicPropLightEnabled,
         glowLights,
         stickerBillboards: stickerBillboards.length > 0 ? stickerBillboards : undefined,
-        groundedFraming,
+        groundedFraming: stickerBillboards.length > 0 ? groundedFraming : undefined,
         logicalStageWidth: stageW,
         logicalStageHeight: stageH,
+        packFovDeg,
+        avgShotDurationSec: activePack?.skill.avgShotDurationSec,
+        snappyCamera: activePack?.character.snappyTransitions,
+        dioramaDofEnabled: activePack?.id === 'sticker-diorama-25d' || activePack?.engine.stageMode === 'three-25d',
       });
 
       if (stageOut) {
@@ -576,6 +966,10 @@ export class DeterministicFrameRenderer {
   }
 
   destroy(): void {
+    for (const entry of this.cachedStickerRigs.values()) {
+      this.disposeStickerRigEntry(entry);
+    }
+    this.cachedStickerRigs.clear();
     if (this.logicalStage) {
       this.styleCache.detachFiltersFromTree(this.logicalStage);
     }

@@ -1577,12 +1577,16 @@ export function composeSceneOnStage(
       });
       rig.root.scale.set(rig.root.scale.x * finalScale, rig.root.scale.y * finalScale);
 
-      // Giữ viền trắng sticker (#FFFFFF) sắc nét, không nhuộm xỉn màu nhân vật có viền sticker
+      // Giữ viền trắng sticker (#FFFFFF) tinh khiết, chỉ nhuộm nhẹ thân nhân vật (bodyPivot) theo ánh sáng bối cảnh
       const hasStickerOutline =
         (activePack ? activePack.character.stickerOutlinePx > 0 : false) ||
         (chState.character.stickerOutline ?? chState.character.rigStyle === 'stick-sticker');
-      if (softAmbientTint !== 0xffffff && !hasStickerOutline) {
-        rig.root.tint = softAmbientTint;
+      if (softAmbientTint !== 0xffffff) {
+        if (hasStickerOutline) {
+          rig.bodyPivot.tint = softAmbientTint;
+        } else {
+          rig.root.tint = softAmbientTint;
+        }
       }
 
       rig.root.zIndex = Math.round(resolvedBaseY);

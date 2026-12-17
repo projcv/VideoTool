@@ -1,0 +1,361 @@
+{
+  "phase": "after",
+  "packId": "sticker-diorama-25d",
+  "capturedAt": "2026-12-17T01:38:41.606Z",
+  "grid": {
+    "rows": [
+      "living-room",
+      "inventor-workshop",
+      "coffee-shop",
+      "ancient-library",
+      "street"
+    ],
+    "cols": [
+      "day:wide",
+      "day:medium",
+      "day:close-up",
+      "night:wide",
+      "night:medium",
+      "night:close-up"
+    ],
+    "sheetWidth": 906,
+    "sheetHeight": 1316
+  },
+  "benchmark60Frames": {
+    "meshCreations": 1,
+    "textureUploads": 26,
+    "elapsedMs": 2.49
+  },
+  "metrics": [
+    {
+      "sceneId": "living-room",
+      "shotSize": "wide",
+      "timeOfDay": "day",
+      "lightingPresetResolved": "indoor_warm",
+      "fovDeg": 40,
+      "screenHeightRatio": 0.4756,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 174.34
+    },
+    {
+      "sceneId": "living-room",
+      "shotSize": "medium",
+      "timeOfDay": "day",
+      "lightingPresetResolved": "indoor_warm",
+      "fovDeg": 38,
+      "screenHeightRatio": 0.4755,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 92.33
+    },
+    {
+      "sceneId": "living-room",
+      "shotSize": "close-up",
+      "timeOfDay": "day",
+      "lightingPresetResolved": "indoor_warm",
+      "fovDeg": 35,
+      "screenHeightRatio": 0.4754,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 36.51
+    },
+    {
+      "sceneId": "living-room",
+      "shotSize": "wide",
+      "timeOfDay": "night",
+      "lightingPresetResolved": "candlelight",
+      "fovDeg": 40,
+      "screenHeightRatio": 0.4756,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 40.04
+    },
+    {
+      "sceneId": "living-room",
+      "shotSize": "medium",
+      "timeOfDay": "night",
+      "lightingPresetResolved": "candlelight",
+      "fovDeg": 38,
+      "screenHeightRatio": 0.4755,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 33.89
+    },
+    {
+      "sceneId": "living-room",
+      "shotSize": "close-up",
+      "timeOfDay": "night",
+      "lightingPresetResolved": "candlelight",
+      "fovDeg": 35,
+      "screenHeightRatio": 0.4754,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 33.82
+    },
+    {
+      "sceneId": "inventor-workshop",
+      "shotSize": "wide",
+      "timeOfDay": "day",
+      "lightingPresetResolved": "indoor_warm",
+      "fovDeg": 40,
+      "screenHeightRatio": 0.4756,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 79.8
+    },
+    {
+      "sceneId": "inventor-workshop",
+      "shotSize": "medium",
+      "timeOfDay": "day",
+      "lightingPresetResolved": "indoor_warm",
+      "fovDeg": 38,
+      "screenHeightRatio": 0.4755,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 31.23
+    },
+    {
+      "sceneId": "inventor-workshop",
+      "shotSize": "close-up",
+      "timeOfDay": "day",
+      "lightingPresetResolved": "indoor_warm",
+      "fovDeg": 35,
+      "screenHeightRatio": 0.4754,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 25.18
+    },
+    {
+      "sceneId": "inventor-workshop",
+      "shotSize": "wide",
+      "timeOfDay": "night",
+      "lightingPresetResolved": "candlelight",
+      "fovDeg": 40,
+      "screenHeightRatio": 0.4756,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 24.82
+    },
+    {
+      "sceneId": "inventor-workshop",
+      "shotSize": "medium",
+      "timeOfDay": "night",
+      "lightingPresetResolved": "candlelight",
+      "fovDeg": 38,
+      "screenHeightRatio": 0.4755,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 25.37
+    },
+    {
+      "sceneId": "inventor-workshop",
+      "shotSize": "close-up",
+      "timeOfDay": "night",
+      "lightingPresetResolved": "candlelight",
+      "fovDeg": 35,
+      "screenHeightRatio": 0.4754,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 24.71
+    },
+    {
+      "sceneId": "coffee-shop",
+      "shotSize": "wide",
+      "timeOfDay": "day",
+      "lightingPresetResolved": "indoor_warm",
+      "fovDeg": 40,
+      "screenHeightRatio": 0.4756,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 30.92
+    },
+    {
+      "sceneId": "coffee-shop",
+      "shotSize": "medium",
+      "timeOfDay": "day",
+      "lightingPresetResolved": "indoor_warm",
+      "fovDeg": 38,
+      "screenHeightRatio": 0.4755,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 30.72
+    },
+    {
+      "sceneId": "coffee-shop",
+      "shotSize": "close-up",
+      "timeOfDay": "day",
+      "lightingPresetResolved": "indoor_warm",
+      "fovDeg": 35,
+      "screenHeightRatio": 0.4754,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 30.66
+    },
+    {
+      "sceneId": "coffee-shop",
+      "shotSize": "wide",
+      "timeOfDay": "night",
+      "lightingPresetResolved": "candlelight",
+      "fovDeg": 40,
+      "screenHeightRatio": 0.4756,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 25.9
+    },
+    {
+      "sceneId": "coffee-shop",
+      "shotSize": "medium",
+      "timeOfDay": "night",
+      "lightingPresetResolved": "candlelight",
+      "fovDeg": 38,
+      "screenHeightRatio": 0.4755,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 27.97
+    },
+    {
+      "sceneId": "coffee-shop",
+      "shotSize": "close-up",
+      "timeOfDay": "night",
+      "lightingPresetResolved": "candlelight",
+      "fovDeg": 35,
+      "screenHeightRatio": 0.4754,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 33.98
+    },
+    {
+      "sceneId": "ancient-library",
+      "shotSize": "wide",
+      "timeOfDay": "day",
+      "lightingPresetResolved": "indoor_warm",
+      "fovDeg": 40,
+      "screenHeightRatio": 0.4756,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 173.88
+    },
+    {
+      "sceneId": "ancient-library",
+      "shotSize": "medium",
+      "timeOfDay": "day",
+      "lightingPresetResolved": "indoor_warm",
+      "fovDeg": 38,
+      "screenHeightRatio": 0.4755,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 58.13
+    },
+    {
+      "sceneId": "ancient-library",
+      "shotSize": "close-up",
+      "timeOfDay": "day",
+      "lightingPresetResolved": "indoor_warm",
+      "fovDeg": 35,
+      "screenHeightRatio": 0.4754,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 60.14
+    },
+    {
+      "sceneId": "ancient-library",
+      "shotSize": "wide",
+      "timeOfDay": "night",
+      "lightingPresetResolved": "candlelight",
+      "fovDeg": 40,
+      "screenHeightRatio": 0.4756,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 48.23
+    },
+    {
+      "sceneId": "ancient-library",
+      "shotSize": "medium",
+      "timeOfDay": "night",
+      "lightingPresetResolved": "candlelight",
+      "fovDeg": 38,
+      "screenHeightRatio": 0.4755,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 48.06
+    },
+    {
+      "sceneId": "ancient-library",
+      "shotSize": "close-up",
+      "timeOfDay": "night",
+      "lightingPresetResolved": "candlelight",
+      "fovDeg": 35,
+      "screenHeightRatio": 0.4754,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 54.63
+    },
+    {
+      "sceneId": "street",
+      "shotSize": "wide",
+      "timeOfDay": "day",
+      "lightingPresetResolved": "day",
+      "fovDeg": 40,
+      "screenHeightRatio": 0.4756,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 200.43
+    },
+    {
+      "sceneId": "street",
+      "shotSize": "medium",
+      "timeOfDay": "day",
+      "lightingPresetResolved": "day",
+      "fovDeg": 38,
+      "screenHeightRatio": 0.4755,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 45.72
+    },
+    {
+      "sceneId": "street",
+      "shotSize": "close-up",
+      "timeOfDay": "day",
+      "lightingPresetResolved": "day",
+      "fovDeg": 35,
+      "screenHeightRatio": 0.4754,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 60.89
+    },
+    {
+      "sceneId": "street",
+      "shotSize": "wide",
+      "timeOfDay": "night",
+      "lightingPresetResolved": "night",
+      "fovDeg": 40,
+      "screenHeightRatio": 0.4756,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 68.24
+    },
+    {
+      "sceneId": "street",
+      "shotSize": "medium",
+      "timeOfDay": "night",
+      "lightingPresetResolved": "night",
+      "fovDeg": 38,
+      "screenHeightRatio": 0.4755,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 38.3
+    },
+    {
+      "sceneId": "street",
+      "shotSize": "close-up",
+      "timeOfDay": "night",
+      "lightingPresetResolved": "night",
+      "fovDeg": 35,
+      "screenHeightRatio": 0.4754,
+      "extractHeightPx": 1024,
+      "outlinePx": 9.5,
+      "renderMs": 36.65
+    }
+  ]
+}

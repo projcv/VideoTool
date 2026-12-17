@@ -23,6 +23,8 @@ const LookGradeShader = {
     uGrainStrength: { value: 0.015 },
     uFrameSeed: { value: 0.123 },
     uCloseupSoftness: { value: 0.0 },
+    uDofStrength: { value: 0.0 },
+    uDofFocusY: { value: 0.56 },
     uTexelSize: { value: new THREE.Vector2(1 / 540, 1 / 960) },
   },
   vertexShader: /* glsl */ `
@@ -43,6 +45,8 @@ const LookGradeShader = {
     uniform float uGrainStrength;
     uniform float uFrameSeed;
     uniform float uCloseupSoftness;
+    uniform float uDofStrength;
+    uniform float uDofFocusY;
     uniform vec2 uTexelSize;
     varying vec2 vUv;
 
@@ -56,19 +60,23 @@ const LookGradeShader = {
       vec4 base = texture2D(tDiffuse, vUv);
       vec3 col = base.rgb;
 
-      // Optional very gentle radial DOF softness ONLY on closeup shots
-      if (uCloseupSoftness > 0.001) {
-        vec2 centered = (vUv - 0.5) * vec2(1.0, 1.15);
-        float edgeMask = smoothstep(0.32, 0.78, length(centered)) * uCloseupSoftness;
-        if (edgeMask > 0.005) {
-          vec2 off = uTexelSize * (1.8 * edgeMask);
-          vec3 blur = (
-            texture2D(tDiffuse, vUv + vec2(off.x, off.y)).rgb +
-            texture2D(tDiffuse, vUv + vec2(-off.x, off.y)).rgb +
-            texture2D(tDiffuse, vUv + vec2(off.x, -off.y)).rgb +
-            texture2D(tDiffuse, vUv + vec2(-off.x, -off.y)).rgb
-          ) * 0.25;
-          col = mix(col, blur, clamp(edgeMask * 0.65, 0.0, 0.5));
+      // Subtle deterministic diorama bokeh DOF (8-tap Poisson disc on foreground/background bands)
+      float dofAmount = max(uDofStrength, uCloseupSoftness * 0.65);
+      if (dofAmount > 0.005) {
+        vec2 centered = (vUv - vec2(0.5, uDofFocusY)) * vec2(0.75, 1.35);
+        float coc = smoothstep(0.16, 0.72, length(centered)) * dofAmount;
+        if (coc > 0.006) {
+          vec2 radius = uTexelSize * (3.2 * coc);
+          vec3 acc = col * 0.20;
+          acc += texture2D(tDiffuse, vUv + vec2( 0.92,  0.38) * radius).rgb * 0.10;
+          acc += texture2D(tDiffuse, vUv + vec2(-0.92, -0.38) * radius).rgb * 0.10;
+          acc += texture2D(tDiffuse, vUv + vec2(-0.38,  0.92) * radius).rgb * 0.10;
+          acc += texture2D(tDiffuse, vUv + vec2( 0.38, -0.92) * radius).rgb * 0.10;
+          acc += texture2D(tDiffuse, vUv + vec2( 0.62, -0.62) * radius * 0.65).rgb * 0.10;
+          acc += texture2D(tDiffuse, vUv + vec2(-0.62,  0.62) * radius * 0.65).rgb * 0.10;
+          acc += texture2D(tDiffuse, vUv + vec2( 0.62,  0.62) * radius * 0.65).rgb * 0.10;
+          acc += texture2D(tDiffuse, vUv + vec2(-0.62, -0.62) * radius * 0.65).rgb * 0.10;
+          col = mix(col, acc, clamp(coc * 0.85, 0.0, 0.78));
         }
       }
 
@@ -164,7 +172,14 @@ export class LookPostPipeline {
     }
   }
 
-  render(profile: LookProfile, frameSeed: number, isCloseup: boolean, bloomBoost = 0): boolean {
+  render(
+    profile: LookProfile,
+    frameSeed: number,
+    isCloseup: boolean,
+    bloomBoost = 0,
+    dofStrength = 0,
+    dofFocusY = 0.56,
+  ): boolean {
     if (!this.composer || !this.bloomPass || !this.gradePass) return false;
 
     const safeBoost = Math.max(0, Math.min(0.45, bloomBoost));
@@ -183,6 +198,8 @@ export class LookPostPipeline {
     u.uGrainStrength.value = profile.post.grainStrength;
     u.uFrameSeed.value = frameSeed;
     u.uCloseupSoftness.value = isCloseup ? profile.post.closeupSoftness : 0.0;
+    u.uDofStrength.value = Math.max(0, Math.min(1, dofStrength));
+    u.uDofFocusY.value = Math.max(0.25, Math.min(0.8, dofFocusY));
 
     this.composer.render();
     return true;

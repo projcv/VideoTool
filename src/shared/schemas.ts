@@ -615,6 +615,9 @@ export const ShotSchema = z.object({
   showSpeechBubble: z.boolean().optional(),
   // Trường mở rộng tùy chọn hệ bối cảnh, phối cảnh & góc máy (Enhanced Scene)
   timeOfDay: TimeOfDaySchema.optional(),
+  lightingPreset: z
+    .enum(['day', 'dusk', 'night', 'indoor_warm', 'candlelight', 'studio', 'neon', 'overcast'])
+    .optional(),
   cameraAngle: CameraAngleSchema.optional(),
   shotSize: ShotSizeSchema.optional(),
   cameraPreset: CameraPresetSchema.optional(),

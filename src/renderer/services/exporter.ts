@@ -131,7 +131,7 @@ export async function exportProjectVideo(params: {
 
   const renderer = new DeterministicFrameRenderer();
   try {
-    await renderer.init({ width, height });
+    await renderer.init({ width, height, renderMode: isDraft ? 'preview' : 'export' });
     if (preferFfmpeg) {
       return await runFfmpegPipeExport({
         renderer,

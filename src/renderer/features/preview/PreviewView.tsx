@@ -264,7 +264,7 @@ export function PreviewView({
     if (previewEngine === 'remotion' || project.script.shots.length === 0) return;
     let alive = true;
     const renderer = new DeterministicFrameRenderer();
-    renderer.init({ width: stageWidth, height: stageHeight }).then((canvas) => {
+    renderer.init({ width: stageWidth, height: stageHeight, renderMode: 'preview' }).then((canvas) => {
       if (!alive) {
         renderer.destroy();
         return;

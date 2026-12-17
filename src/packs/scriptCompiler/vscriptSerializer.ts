@@ -17,6 +17,7 @@ function inferPropAnchor(x: number, stageWidth: number): string {
 }
 
 function inferLightingFromShot(shot: Shot, defaultLight: string): string {
+  if (shot.lightingPreset) return shot.lightingPreset;
   if (shot.timeOfDay === 'night') return 'night';
   if (shot.timeOfDay === 'sunset') return 'dusk';
   if (shot.timeOfDay === 'day') return 'day';

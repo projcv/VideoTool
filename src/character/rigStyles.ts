@@ -1,4 +1,4 @@
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, type Filter } from 'pixi.js';
 import type {
   Accessory,
   AgeGroup,
@@ -378,7 +378,7 @@ function drawCommonHeadAccessory(params: {
  */
 export function buildStickStickerRig(
   character: Character,
-  options?: { stickerOutlinePx?: number },
+  options?: { stickerOutlinePx?: number; dedicatedStickerFilter?: boolean; hideBuiltInShadow?: boolean },
 ): CharacterRigView {
   const root = new Container();
   const { palette, proportions, parts } = character;
@@ -400,15 +400,20 @@ export function buildStickStickerRig(
 
   // Bóng tiếp đất nằm trực tiếp trên root (NGOÀI vùng filter viền trắng sticker!)
   const shadow = new Graphics();
-  shadow.ellipse(0, 0, 68, 15).fill({ color: 0x0f172a, alpha: 0.26 });
+  if (!options?.hideBuiltInShadow) {
+    shadow.ellipse(0, 0, 68, 15).fill({ color: 0x0f172a, alpha: 0.26 });
+  }
   root.addChild(shadow);
 
   // Container nội dung nhân vật — nhận viền trắng Sticker khi bật
   const actorContent = new Container();
   const outlinePx = options?.stickerOutlinePx;
   const useSticker = outlinePx !== undefined ? outlinePx > 0 : (character.stickerOutline ?? true);
+  let stickerFilter: Filter | null = null;
   if (useSticker) {
-    const stickerFilter = createStickerOutlineFilter(outlinePx ?? 10, 0xffffff);
+    stickerFilter = createStickerOutlineFilter(outlinePx ?? 10, 0xffffff, {
+      uncached: options?.dedicatedStickerFilter,
+    });
     if (stickerFilter) {
       actorContent.filters = [stickerFilter];
     }
@@ -721,6 +726,8 @@ export function buildStickStickerRig(
     character,
     effectiveHeightScale,
     baseBodyY,
+    actorContent,
+    stickerFilter,
   };
 }
 
@@ -731,7 +738,7 @@ export function buildStickStickerRig(
  */
 export function buildChibiRig(
   character: Character,
-  options?: { stickerOutlinePx?: number },
+  options?: { stickerOutlinePx?: number; dedicatedStickerFilter?: boolean; hideBuiltInShadow?: boolean },
 ): CharacterRigView {
   const root = new Container();
   const { palette, proportions, parts } = character;
@@ -753,14 +760,19 @@ export function buildChibiRig(
   const baseBodyY = -126;
 
   const shadow = new Graphics();
-  shadow.ellipse(0, 0, 74, 16).fill({ color: 0x0f172a, alpha: 0.22 });
+  if (!options?.hideBuiltInShadow) {
+    shadow.ellipse(0, 0, 74, 16).fill({ color: 0x0f172a, alpha: 0.22 });
+  }
   root.addChild(shadow);
 
   const actorContent = new Container();
   const outlinePx = options?.stickerOutlinePx;
   const useSticker = outlinePx !== undefined ? outlinePx > 0 : character.stickerOutline === true;
+  let stickerFilter: Filter | null = null;
   if (useSticker) {
-    const stickerFilter = createStickerOutlineFilter(outlinePx ?? 9.5, 0xffffff);
+    stickerFilter = createStickerOutlineFilter(outlinePx ?? 9.5, 0xffffff, {
+      uncached: options?.dedicatedStickerFilter,
+    });
     if (stickerFilter) actorContent.filters = [stickerFilter];
   }
   root.addChild(actorContent);
@@ -1010,6 +1022,8 @@ export function buildChibiRig(
     character,
     effectiveHeightScale,
     baseBodyY,
+    actorContent,
+    stickerFilter,
   };
 }
 
@@ -1021,7 +1035,7 @@ export function buildChibiRig(
  */
 export function buildFlatMinimalRig(
   character: Character,
-  options?: { stickerOutlinePx?: number },
+  options?: { stickerOutlinePx?: number; dedicatedStickerFilter?: boolean; hideBuiltInShadow?: boolean },
 ): CharacterRigView {
   const root = new Container();
   const { palette, proportions, parts } = character;
@@ -1045,14 +1059,19 @@ export function buildFlatMinimalRig(
   const baseBodyY = -172;
 
   const shadow = new Graphics();
-  shadow.ellipse(0, 0, 74, 14).fill({ color: 0x0f172a, alpha: 0.18 });
+  if (!options?.hideBuiltInShadow) {
+    shadow.ellipse(0, 0, 74, 14).fill({ color: 0x0f172a, alpha: 0.18 });
+  }
   root.addChild(shadow);
 
   const actorContent = new Container();
   const outlinePx = options?.stickerOutlinePx;
   const useSticker = outlinePx !== undefined ? outlinePx > 0 : character.stickerOutline === true;
+  let stickerFilter: Filter | null = null;
   if (useSticker) {
-    const stickerFilter = createStickerOutlineFilter(outlinePx ?? 8.5, 0xffffff);
+    stickerFilter = createStickerOutlineFilter(outlinePx ?? 8.5, 0xffffff, {
+      uncached: options?.dedicatedStickerFilter,
+    });
     if (stickerFilter) actorContent.filters = [stickerFilter];
   }
   root.addChild(actorContent);
@@ -1260,6 +1279,8 @@ export function buildFlatMinimalRig(
     character,
     effectiveHeightScale,
     baseBodyY,
+    actorContent,
+    stickerFilter,
   };
 }
 

@@ -258,6 +258,8 @@ function applyPackAutoDirect(script: Script, pack: ProductionPack, enabled: bool
     preferStaticExplainer: pack.scriptRules.preferStaticExplainer,
     snappyCloseUps: pack.scriptRules.snappyCloseUps,
     allowExplainerBoard: pack.engine.allowExplainerBoard,
+    forbidBouncyOnDramatic: pack.scriptRules.forbidBouncyOnDramatic,
+    avgShotDurationSec: pack.skill.avgShotDurationSec,
   });
 
   return {
@@ -265,11 +267,19 @@ function applyPackAutoDirect(script: Script, pack: ProductionPack, enabled: bool
     shots: script.shots.map((shot) => {
       const d = decisions.get(shot.id);
       if (!d) return shot;
+      const sanitized = d.sanitizedCharacterMotions;
       return {
         ...shot,
         shotSize: shot.shotSize ?? d.shotSize,
         cameraAngle: shot.cameraAngle ?? d.cameraAngle,
         camera: shot.camera === 'static' && !d.wasOverriddenByUser ? d.cameraMove : shot.camera,
+        ...(sanitized
+          ? {
+              characters: shot.characters.map((ch) =>
+                sanitized[ch.characterId] ? { ...ch, motion: sanitized[ch.characterId]! } : ch,
+              ),
+            }
+          : {}),
       };
     }),
   };
@@ -729,11 +739,26 @@ export function compileInputScript(
       }
     }
 
-    // 3. Lighting / timeOfDay (inherits previous shot's lighting if omitted)
-    if (pShot.light) {
-      inheritedLight = pShot.light.toLowerCase();
+    // 3. Lighting / timeOfDay (inherits previous shot's lighting if omitted; explicit `light:` is preserved as shot lightingPreset)
+    const explicitLightNorm = pShot.light ? pShot.light.trim().toLowerCase() : undefined;
+    if (explicitLightNorm) {
+      inheritedLight = explicitLightNorm;
     }
     const timeOfDay: TimeOfDay = LIGHT_TO_TIME_OF_DAY[inheritedLight] ?? 'day';
+    const VALID_LIGHTING_PRESETS = new Set([
+      'day',
+      'dusk',
+      'night',
+      'indoor_warm',
+      'candlelight',
+      'studio',
+      'neon',
+      'overcast',
+    ]);
+    const explicitShotLightingPreset =
+      explicitLightNorm && VALID_LIGHTING_PRESETS.has(explicitLightNorm)
+        ? (explicitLightNorm as Shot['lightingPreset'])
+        : undefined;
 
     // 4. Transition
     let resolvedTransition: TransitionType = pack.assets.allowedTransitions[0] ?? 'cut';
@@ -987,6 +1012,7 @@ export function compileInputScript(
       durationHintMs,
       look: pShot.look ?? pack.engine.lookId,
       timeOfDay,
+      ...(explicitShotLightingPreset ? { lightingPreset: explicitShotLightingPreset } : {}),
       ...(resolvedWeather ? { weather: resolvedWeather } : {}),
       ...(resolvedBeatOverlays.length > 0
         ? {

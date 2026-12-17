@@ -1,4 +1,4 @@
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, type Filter } from 'pixi.js';
 import type {
   AgeGroup,
   BottomStyle,
@@ -47,6 +47,8 @@ export interface CharacterRigView {
   character: Character;
   effectiveHeightScale: number;
   baseBodyY?: number;
+  actorContent?: Container;
+  stickerFilter?: Filter | null;
 }
 
 function getAgeScaleMultipliers(ageGroup: AgeGroup): { height: number; head: number; shoulder: number } {
@@ -222,6 +224,8 @@ function drawLegGraphics(params: {
 export interface BuildCharacterViewOptions {
   stickerOutlinePx?: number;
   rigStyleOverride?: Character['rigStyle'];
+  dedicatedStickerFilter?: boolean;
+  hideBuiltInShadow?: boolean;
 }
 
 export function buildCharacterView(
@@ -272,14 +276,19 @@ export function buildCharacterView(
 
   // Bóng chân tiếp đất cố định dưới bàn chân (nằm ngoài vùng viền trắng sticker nếu có)
   const shadow = new Graphics();
-  shadow.ellipse(0, 0, 82, 18).fill({ color: 0x0f172a, alpha: 0.22 });
+  if (!options?.hideBuiltInShadow) {
+    shadow.ellipse(0, 0, 82, 18).fill({ color: 0x0f172a, alpha: 0.22 });
+  }
   root.addChild(shadow);
 
   const actorContent = new Container();
   const outlinePx = options?.stickerOutlinePx;
   const useSticker = outlinePx !== undefined ? outlinePx > 0 : character.stickerOutline === true;
+  let stickerFilter: Filter | null = null;
   if (useSticker) {
-    const stickerFilter = createStickerOutlineFilter(outlinePx ?? 9.5, 0xffffff);
+    stickerFilter = createStickerOutlineFilter(outlinePx ?? 9.5, 0xffffff, {
+      uncached: options?.dedicatedStickerFilter,
+    });
     if (stickerFilter) {
       actorContent.filters = [stickerFilter];
     }
@@ -1010,6 +1019,8 @@ export function buildCharacterView(
     character,
     effectiveHeightScale,
     baseBodyY: -175,
+    actorContent,
+    stickerFilter,
   };
 }
 

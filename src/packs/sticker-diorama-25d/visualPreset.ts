@@ -3,7 +3,7 @@ import type { PackCharacterPreset, PackEnginePreset } from '../types';
 export const STICKER_DIORAMA_25D_ENGINE: PackEnginePreset = {
   stageMode: 'three-25d',
   lookId: 'classic',
-  lightingPreset: 'candlelight',
+  lightingPreset: 'indoor_warm',
   dynamicPropLight: true,
   allowExplainerBoard: false,
   cameraDefaults: {

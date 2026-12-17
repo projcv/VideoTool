@@ -1,0 +1,26 @@
+{
+  "before": {
+    "meshCreations60f": 60,
+    "textureUploads60f": 60,
+    "benchMs60f": 3.323,
+    "dayLightingPresets": [
+      "candlelight"
+    ],
+    "closeupExtractHeightPx": 576
+  },
+  "after": {
+    "meshCreations60f": 1,
+    "textureUploads60f": 26,
+    "benchMs60f": 2.49,
+    "dayLightingPresets": [
+      "indoor_warm",
+      "day"
+    ],
+    "closeupExtractHeightPx": 1024
+  },
+  "delta": {
+    "textureUploadReductionPct": 56.7,
+    "meshCreationReductionPct": 98.3,
+    "closeupResolutionGainX": 1.78
+  }
+}

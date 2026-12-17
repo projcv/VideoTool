@@ -1,4 +1,4 @@
-import type { CameraMove, Emotion, Script, Shot } from '../shared/schemas';
+import type { CameraMove, CharacterMotion, Emotion, Script, Shot } from '../shared/schemas';
 import type { CameraAngle, ShotSize } from './cameraModel';
 
 export interface AutoDirectDecision {
@@ -8,6 +8,8 @@ export interface AutoDirectDecision {
   cameraMove: CameraMove;
   reason: string;
   wasOverriddenByUser: boolean;
+  isDramaticBeat?: boolean;
+  sanitizedCharacterMotions?: Record<string, CharacterMotion>;
 }
 
 export interface AutoDirectRuleTable {
@@ -87,6 +89,19 @@ export interface AutoDirectPackTuning {
   preferStaticExplainer?: boolean;
   snappyCloseUps?: boolean;
   allowExplainerBoard?: boolean;
+  forbidBouncyOnDramatic?: boolean;
+  avgShotDurationSec?: readonly [number, number];
+}
+
+const BOUNCY_MOTIONS: ReadonlySet<CharacterMotion> = new Set(['bounce', 'hop', 'spin']);
+
+export function isShotDramaticBeat(shot: Shot): boolean {
+  return (
+    shot.lines.some((l) => l.emotion === 'sad' || l.emotion === 'worried' || l.emotion === 'angry') ||
+    shot.characters.some(
+      (c) => c.initialEmotion === 'sad' || c.initialEmotion === 'worried' || c.initialEmotion === 'angry',
+    )
+  );
 }
 
 export function resolveAutoDirectForScript(
@@ -103,6 +118,7 @@ export function resolveAutoDirectForScript(
   const preferStaticExplainer = packTuning?.preferStaticExplainer ?? false;
   const snappyCloseUps = packTuning?.snappyCloseUps ?? false;
   const allowExplainerBoard = packTuning?.allowExplainerBoard ?? true;
+  const forbidBouncyOnDramatic = packTuning?.forbidBouncyOnDramatic ?? false;
 
   let prevBgId: string | null = null;
   let lastShotSize: ShotSize | null = null;
@@ -190,6 +206,20 @@ export function resolveAutoDirectForScript(
       sameShotSizeStreak = 1;
     }
 
+    const dramaticBeat = isShotDramaticBeat(shot);
+    let sanitizedCharacterMotions: Record<string, CharacterMotion> | undefined;
+    if (forbidBouncyOnDramatic && dramaticBeat) {
+      for (const ch of shot.characters) {
+        if (BOUNCY_MOTIONS.has(ch.motion)) {
+          if (!sanitizedCharacterMotions) sanitizedCharacterMotions = {};
+          sanitizedCharacterMotions[ch.characterId] = 'none';
+        }
+      }
+      if (suggestedMove === 'whip-pan') {
+        suggestedMove = 'push-in';
+      }
+    }
+
     result.set(shot.id, {
       shotId: shot.id,
       cameraAngle: finalAngle,
@@ -197,6 +227,8 @@ export function resolveAutoDirectForScript(
       cameraMove: suggestedMove,
       reason: explicitAngle || explicitSize ? `Người dùng ghi đè (${finalAngle} · ${finalSize}).` : reason,
       wasOverriddenByUser: Boolean(explicitAngle || explicitSize),
+      isDramaticBeat: dramaticBeat,
+      ...(sanitizedCharacterMotions ? { sanitizedCharacterMotions } : {}),
     });
 
     prevBgId = shot.backgroundId;

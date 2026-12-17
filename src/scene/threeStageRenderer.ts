@@ -25,6 +25,7 @@ import {
 import type { CharacterSpec, ProceduralClipId } from '../characters/CharacterSpec';
 import type { PackLightingPreset } from '../packs/types';
 import { resolvePackLightingPreset } from '../scene3d/core/LightingPresets';
+import type { LightingPresetId } from '../scene3d/core/SceneDefinition';
 
 export interface ThreeInWorldActorSpec {
   id: string;
@@ -52,6 +53,14 @@ export interface ThreeStickerBillboardSpec {
   shadowAlpha?: number;
   /** Transparent character canvas extracted from PixiJS rig (with sticker outline & held prop) */
   canvas?: HTMLCanvasElement | null;
+  /** Set false when pose/mouth/emotion hash did not change since previous frame to skip GPU texture upload */
+  textureDirty?: boolean;
+  /** Whether the actor is seated (activates secondary contact shadow on cushion at seatHeightM) */
+  isSeated?: boolean;
+  /** Height of seat cushion surface in meters when isSeated is true */
+  seatHeightM?: number;
+  /** Vertical elevation of feet above floor y = 0 (attenuates floor contact shadow) */
+  feetElevationM?: number;
 }
 
 export interface GroundedCameraFramingInput {
@@ -66,6 +75,8 @@ export interface GroundedCameraFramingInput {
   cameraAngle?: CameraAngle;
   isIndoor?: boolean;
   yawOffsetRad?: number;
+  /** Optional pack telephoto/diorama FOV (e.g. 38 deg for sticker-diorama-25d) */
+  packFovDeg?: number;
 }
 
 export interface GroundedCameraFramingResult {
@@ -113,6 +124,8 @@ export interface ThreeStageRenderParams {
   cameraMove: CameraMove;
   shotProgress: number;
   shotLocalTimeMs: number;
+  /** Total shot duration in milliseconds (used to pace snappy push-in against avgShotDurationSec) */
+  shotDurationMs?: number;
   timeMs: number;
   seed: number;
   shotId: string;
@@ -122,21 +135,31 @@ export interface ThreeStageRenderParams {
   includeForegroundDesk: boolean;
   /** Opt-in atmospheric dust motes (default false — clean indoor air unless fx.dust: true) */
   enableDust?: boolean;
-  /** Pack-level lighting preset override (indoor_warm, candlelight, studio, neon, day, dusk, night) */
+  /** Pack-level lighting preset bias (indoor_warm, candlelight, studio, neon, day, dusk, night) */
   lightingPreset?: PackLightingPreset;
+  /** Explicit per-shot `light:` override from .vscript.md (highest priority) */
+  shotLightingPreset?: LightingPresetId;
   /** Couple active/powered props to dynamic PointLight intensity + selective bloom boost */
   dynamicPropLight?: boolean;
   /** Nguồn sáng điểm động từ các đạo cụ phát sáng (bình Leyden, tia lửa điện, pin Volta...) */
   glowLights?: readonly ThreePropGlowLight[];
   /** Optional 3D characters rendered directly inside the Three.js scene with true depth testing and shadows */
   inWorldActors?: readonly ThreeInWorldActorSpec[];
-  /** 2D/2.5D sticker characters rendered as depth-tested 3D billboard meshes inside bgScene with grounded contact shadows */
+  /** 2D/2.5D sticker characters rendered in a crisp post-bloom pass with hardware Z-buffer occlusion */
   stickerBillboards?: readonly ThreeStickerBillboardSpec[];
   /** Grounded 3D camera framing computed from true floor-locked anchor coordinates (never lifts 2D feet off y=0) */
   groundedFraming?: GroundedCameraFramingResult;
   /** Logical stage dimensions (e.g. 1080x1920 or 1920x1080) used when returning projectedActors screen coordinates */
   logicalStageWidth?: number;
   logicalStageHeight?: number;
+  /** Optional pack telephoto FOV (e.g. 38 deg) */
+  packFovDeg?: number;
+  /** Pack avgShotDurationSec tuple for snappy push-in pacing */
+  avgShotDurationSec?: readonly [number, number];
+  /** Enable snappy ease-out camera push-in transitions */
+  snappyCamera?: boolean;
+  /** Enable subtle diorama bokeh DOF on background/foreground during close-up & medium shots */
+  dioramaDofEnabled?: boolean;
 }
 
 export interface ThreeStageRenderOutput {
@@ -144,6 +167,13 @@ export interface ThreeStageRenderOutput {
   fgCanvas: HTMLCanvasElement | null;
   hasForegroundDesk: boolean;
   projectedActors: Record<string, ProjectedActorScreenRect>;
+}
+
+export interface StickerBillboardStats {
+  meshCreations: number;
+  meshDisposals: number;
+  textureUploads: number;
+  dirtySkips: number;
 }
 
 export interface ProjectedScreenPoint {
@@ -287,9 +317,28 @@ const _camTarget = new THREE.Vector3();
 const _tmpColor = new THREE.Color();
 const _projVec = new THREE.Vector3();
 
+export function computeDesiredThreeShortSide(params: {
+  width: number;
+  height: number;
+  isSoftwareGl: boolean;
+  renderMode?: 'preview' | 'export';
+  maxTextureSize?: number;
+}): number {
+  if (params.isSoftwareGl) return 540;
+  const shortSide = Math.min(params.width, params.height);
+  const mode = params.renderMode ?? (shortSide >= 1080 ? 'export' : 'preview');
+  if (mode === 'export') {
+    const maxTex = params.maxTextureSize ?? 8192;
+    if (maxTex <= 2048) return 720;
+    if (maxTex < 4096) return 900;
+    return Math.min(1080, Math.max(720, Math.round(shortSide)));
+  }
+  return Math.min(720, Math.max(540, Math.round(shortSide)));
+}
+
 /**
  * Compute VRAM-safe internal WebGL render dimensions while preserving the EXACT aspect ratio
- * for both portrait (9:16 -> 540x960) and landscape (16:9 -> 960x540).
+ * for both portrait (9:16 -> 540x960..1080x1920) and landscape (16:9 -> 960x540..1920x1080).
  */
 export function computeSafeThreeTargetSize(
   width: number,
@@ -380,6 +429,16 @@ export function computeGroundedCameraFraming(
   const safeBottomPct = Math.max(0.08, Math.min(0.32, input.safeZoneBottomPct ?? (isLandscape ? 0.14 : 0.22)));
 
   let fov = isLandscape ? presetCfg.fovLandscape : presetCfg.fovPortrait;
+  if (input.packFovDeg && input.packFovDeg >= 24 && input.packFovDeg <= 65) {
+    // Respect pack telephoto diorama FOV (e.g. 38 deg) with subtle modulation by shot size
+    const shotFovDelta =
+      input.shotSize === 'close-up'
+        ? -3
+        : input.shotSize === 'wide' || input.shotSize === 'establishing'
+          ? 2
+          : 0;
+    fov = Math.max(28, Math.min(54, input.packFovDeg + shotFovDelta - (isLandscape ? 3 : 0)));
+  }
   if (input.cameraAngle === 'low-angle') fov += 2;
   const halfFovRad = ((fov * 0.5) * Math.PI) / 180;
   const tanHalfFov = Math.max(0.18, Math.tan(halfFovRad));
@@ -392,7 +451,7 @@ export function computeGroundedCameraFraming(
   // => targetRatio = charH / (2 * dist * tanHalfFov) => dist = charH / (2 * targetRatio * tanHalfFov)
   const idealDist = charH / (2 * targetRatio * tanHalfFov);
   const minDist = input.isIndoor === false ? 2.4 : 2.15;
-  const maxDist = input.isIndoor === false ? 7.8 : 6.4;
+  const maxDist = input.isIndoor === false ? 8.6 : 7.4;
   const dist = Math.max(minDist, Math.min(maxDist, idealDist));
 
   // Position feet above subtitle safe zone by aiming camera slightly downward (targetY < mid-height)
@@ -447,8 +506,49 @@ export interface BuiltStickerBillboardMesh {
   group: THREE.Group;
   planeMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   shadowMesh: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
+  seatShadowMesh: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
   texture: THREE.CanvasTexture | null;
   dispose: () => void;
+}
+
+export interface StickerContactShadowPose {
+  offsetX: number;
+  offsetZ: number;
+  scaleX: number;
+  scaleZ: number;
+  rotationZ: number;
+  opacity: number;
+}
+
+/**
+ * Compute directional contact shadow offset, elongation, and height-based opacity
+ * opposite the scene's key light vector so characters feel physically grounded in the lighting.
+ */
+export function computeDirectionalContactShadow(params: {
+  keyLightPosition?: readonly [number, number, number];
+  baseRadiusX?: number;
+  baseRadiusZ?: number;
+  baseAlpha?: number;
+  feetElevationM?: number;
+}): StickerContactShadowPose {
+  const [kx, ky, kz] = params.keyLightPosition ?? [2.8, 3.8, 3.2];
+  const horizLen = Math.hypot(kx, kz);
+  const dirX = horizLen > 0.05 ? -kx / horizLen : 0;
+  const dirZ = horizLen > 0.05 ? -kz / horizLen : 0;
+  const elevAngle = Math.atan2(Math.max(0.6, ky), Math.max(0.4, horizLen));
+  const stretch = Math.max(1.0, Math.min(1.48, 1.0 + (1.0 - Math.sin(elevAngle)) * 0.65));
+  const elevM = Math.max(0, params.feetElevationM ?? 0);
+  const heightFade = Math.max(0.12, 1.0 - elevM * 0.85);
+  const shiftMag = 0.09 + (stretch - 1.0) * 0.16;
+
+  return {
+    offsetX: Number((dirX * shiftMag).toFixed(3)),
+    offsetZ: Number((dirZ * shiftMag).toFixed(3)),
+    scaleX: Number(((params.baseRadiusX ?? 0.38) * stretch * (1 + elevM * 0.25)).toFixed(3)),
+    scaleZ: Number(((params.baseRadiusZ ?? 0.22) * (1 + elevM * 0.18)).toFixed(3)),
+    rotationZ: Number(Math.atan2(dirZ, dirX).toFixed(3)),
+    opacity: Number(((params.baseAlpha ?? 0.38) * heightFade).toFixed(3)),
+  };
 }
 
 let sharedContactShadowTex: THREE.CanvasTexture | null = null;
@@ -480,11 +580,13 @@ function getSharedContactShadowTexture(): THREE.CanvasTexture | null {
 
 /**
  * Builds a true 3D depth-tested sticker character billboard plane anchored strictly at
- * `spec.worldPosition` (`y = 0` floor contact) with a soft radial ground contact shadow at `y = 0.005`.
- * Setting `depthTest: true` and `depthWrite: true` lets foreground 3D furniture (coffee table, desk,
- * counter, sofa backrest) naturally occlude the character's legs and lower body.
+ * `spec.worldPosition` (`y = 0` floor contact) with mipmapped smooth alpha blending,
+ * directional ground contact shadow (`y = 0.005`), and secondary seat cushion shadow.
  */
-export function createStickerBillboardMesh(spec: ThreeStickerBillboardSpec): BuiltStickerBillboardMesh {
+export function createStickerBillboardMesh(
+  spec: ThreeStickerBillboardSpec,
+  options?: { maxAnisotropy?: number; useMsaa?: boolean },
+): BuiltStickerBillboardMesh {
   const group = new THREE.Group();
   group.name = `sticker_billboard_${spec.id}`;
   group.position.set(spec.worldPosition[0], spec.worldPosition[1], spec.worldPosition[2]);
@@ -493,19 +595,23 @@ export function createStickerBillboardMesh(spec: ThreeStickerBillboardSpec): Bui
   if (spec.canvas) {
     texture = new THREE.CanvasTexture(spec.canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
-    texture.generateMipmaps = false;
-    texture.minFilter = THREE.LinearFilter;
+    texture.generateMipmaps = true;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
     texture.magFilter = THREE.LinearFilter;
+    texture.anisotropy = Math.max(1, Math.min(16, options?.maxAnisotropy ?? 4));
     texture.needsUpdate = true;
   }
 
   const planeGeo = new THREE.PlaneGeometry(Math.max(0.3, spec.widthM), Math.max(0.5, spec.heightM));
+  const useMsaa = Boolean(options?.useMsaa);
   const planeMat = new THREE.MeshBasicMaterial({
     map: texture,
     transparent: true,
-    alphaTest: 0.42,
+    alphaTest: 0.02,
+    alphaToCoverage: useMsaa,
     depthTest: true,
-    depthWrite: true,
+    depthWrite: false,
+    blending: THREE.NormalBlending,
     side: THREE.DoubleSide,
     toneMapped: false,
   });
@@ -513,6 +619,7 @@ export function createStickerBillboardMesh(spec: ThreeStickerBillboardSpec): Bui
   planeMesh.name = `sticker_billboard_plane_${spec.id}`;
   // Bottom edge strictly locked to feet level (worldPosition[1] + feetOffsetY)
   planeMesh.position.set(0, Math.max(0.5, spec.heightM) * 0.5 + (spec.feetOffsetY ?? 0), 0);
+  planeMesh.renderOrder = 20;
   group.add(planeMesh);
 
   const shadowGeo = new THREE.CircleGeometry(1, 28);
@@ -529,18 +636,41 @@ export function createStickerBillboardMesh(spec: ThreeStickerBillboardSpec): Bui
   shadowMesh.rotation.x = -Math.PI / 2;
   shadowMesh.position.set(0, 0.005, 0);
   shadowMesh.scale.set(spec.shadowRadiusX ?? 0.38, spec.shadowRadiusZ ?? 0.22, 1);
+  shadowMesh.renderOrder = 10;
   group.add(shadowMesh);
+
+  // Secondary soft cushion shadow visible when actor is seated on sofa/bench/chair
+  const seatShadowGeo = new THREE.CircleGeometry(1, 24);
+  const seatShadowMat = new THREE.MeshBasicMaterial({
+    map: getSharedContactShadowTexture(),
+    color: 0x050816,
+    transparent: true,
+    opacity: 0.32,
+    depthTest: true,
+    depthWrite: false,
+  });
+  const seatShadowMesh = new THREE.Mesh(seatShadowGeo, seatShadowMat);
+  seatShadowMesh.name = `sticker_seat_shadow_${spec.id}`;
+  seatShadowMesh.rotation.x = -Math.PI / 2;
+  seatShadowMesh.position.set(0, Math.max(0.01, (spec.seatHeightM ?? 0.44) + 0.008), 0);
+  seatShadowMesh.scale.set(0.32, 0.24, 1);
+  seatShadowMesh.visible = Boolean(spec.isSeated);
+  seatShadowMesh.renderOrder = 11;
+  group.add(seatShadowMesh);
 
   return {
     group,
     planeMesh,
     shadowMesh,
+    seatShadowMesh,
     texture,
     dispose: () => {
       planeGeo.dispose();
       planeMat.dispose();
       shadowGeo.dispose();
       shadowMat.dispose();
+      seatShadowGeo.dispose();
+      seatShadowMat.dispose();
       texture?.dispose();
     },
   };
@@ -602,6 +732,9 @@ export class ThreeStageRenderer {
   private renderer: THREE.WebGLRenderer | null = null;
   private bgScene: THREE.Scene | null = null;
   private fgScene: THREE.Scene | null = null;
+  /** Dedicated crisp overlay scene for 2.5D sticker billboards rendered AFTER bloom/grade/grain/DOF with hardware Z-buffer depth test */
+  private stickerScene: THREE.Scene | null = null;
+  private depthOnlyMat: THREE.MeshBasicMaterial | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
   private iblCache: ProceduralIBLCache | null = null;
   private activeEnvPreset: EnvPresetId | null = null;
@@ -625,8 +758,14 @@ export class ThreeStageRenderer {
   private stickerBillboardGroup: THREE.Group | null = null;
   private readonly cachedBillboards = new Map<
     string,
-    { built: BuiltStickerBillboardMesh; widthM: number; heightM: number; canvas: HTMLCanvasElement | null }
+    { built: BuiltStickerBillboardMesh; widthM: number; heightM: number }
   >();
+  private billboardStats: StickerBillboardStats = {
+    meshCreations: 0,
+    meshDisposals: 0,
+    textureUploads: 0,
+    dirtySkips: 0,
+  };
 
   private width = 540;
   private height = 960;
@@ -634,12 +773,15 @@ export class ThreeStageRenderer {
   private maxAnisotropy = 4;
   private ready = false;
 
-  init(width: number, height: number): boolean {
+  init(width: number, height: number, options?: { renderMode?: 'preview' | 'export' }): boolean {
     if (typeof document === 'undefined') return false;
     const isSw = detectSoftwareWebGl();
-    // Crisp high-resolution rendering on hardware GPU (up to 900x1600 for 1080x1920 export, 720x1280 preview)
-    // while keeping software WebGL safely bounded at 540px short-side.
-    const desiredShortSide = isSw ? 540 : Math.min(width, height) >= 900 ? 900 : 720;
+    const desiredShortSide = computeDesiredThreeShortSide({
+      width,
+      height,
+      isSoftwareGl: isSw,
+      renderMode: options?.renderMode,
+    });
     const safeTarget = computeSafeThreeTargetSize(width, height, desiredShortSide);
     const targetW = safeTarget.width;
     const targetH = safeTarget.height;
@@ -675,6 +817,22 @@ export class ThreeStageRenderer {
         false,
       );
 
+      // VRAM fallback: if GPU maxTextureSize is constrained, step down target resolution cleanly
+      const maxTexSize = renderer.capabilities.maxTextureSize ?? 8192;
+      const clampedShortSide = computeDesiredThreeShortSide({
+        width,
+        height,
+        isSoftwareGl: isSw,
+        renderMode: options?.renderMode,
+        maxTextureSize: maxTexSize,
+      });
+      if (clampedShortSide < desiredShortSide) {
+        const vramSafe = computeSafeThreeTargetSize(width, height, clampedShortSide);
+        this.width = vramSafe.width;
+        this.height = vramSafe.height;
+        renderer.setSize(this.width, this.height, false);
+      }
+
       this.maxAnisotropy = this.isSoftwareGl
         ? 1
         : Math.min(16, renderer.capabilities.getMaxAnisotropy());
@@ -691,6 +849,13 @@ export class ThreeStageRenderer {
       fgScene.environment = initialEnvTex;
       fgScene.environmentIntensity = 0.32;
 
+      const stickerScene = new THREE.Scene();
+      const depthOnlyMat = new THREE.MeshBasicMaterial({
+        colorWrite: false,
+        depthWrite: true,
+        depthTest: true,
+      });
+
       // 2 đèn điểm động cho đạo cụ phát sáng (bình Leyden xanh, tia lửa vàng, pin Volta...)
       this.bgGlowLights = [
         new THREE.PointLight(0x38bdf8, 0, 9.5, 2),
@@ -705,7 +870,7 @@ export class ThreeStageRenderer {
 
       const camera = new THREE.PerspectiveCamera(48, this.width / this.height, 0.1, 140);
 
-      // Lightweight EffectComposer post-pipeline (selective bloom + split-tone grading + vignette + seeded grain)
+      // Lightweight EffectComposer post-pipeline (selective bloom + split-tone grading + diorama DOF + vignette + seeded grain)
       const postPipeline = new LookPostPipeline();
       if (!this.isSoftwareGl) {
         postPipeline.init(renderer, bgScene, camera, this.width, this.height);
@@ -725,6 +890,7 @@ export class ThreeStageRenderer {
       const fgOutCtx = fgOutCanvas.getContext('2d');
 
       if (!bgOutCtx || !fgOutCtx) {
+        depthOnlyMat.dispose();
         renderer.dispose();
         return false;
       }
@@ -732,6 +898,8 @@ export class ThreeStageRenderer {
       this.renderer = renderer;
       this.bgScene = bgScene;
       this.fgScene = fgScene;
+      this.stickerScene = stickerScene;
+      this.depthOnlyMat = depthOnlyMat;
       this.camera = camera;
       this.bgOutCanvas = bgOutCanvas;
       this.bgOutCtx = bgOutCtx;
@@ -801,8 +969,30 @@ export class ThreeStageRenderer {
     }
   }
 
-  private syncStickerBillboards(specs: readonly ThreeStickerBillboardSpec[] | undefined): void {
-    if (!this.bgScene || !this.camera) return;
+  getStickerBillboardStats(): StickerBillboardStats {
+    return { ...this.billboardStats };
+  }
+
+  resetStickerBillboardStats(): void {
+    this.billboardStats = {
+      meshCreations: 0,
+      meshDisposals: 0,
+      textureUploads: 0,
+      dirtySkips: 0,
+    };
+  }
+
+  /**
+   * Synchronize sticker billboard meshes inside the dedicated crisp `stickerScene`.
+   * Compares ONLY physical world dimensions (widthM/heightM) — NEVER canvas object identity —
+   * so meshes, materials, and CanvasTextures are reused cleanly across frames with zero GC churn.
+   */
+  syncStickerBillboards(
+    specs: readonly ThreeStickerBillboardSpec[] | undefined,
+    keyLightPosition?: readonly [number, number, number],
+  ): void {
+    const hostScene = this.stickerScene ?? this.bgScene;
+    if (!hostScene) return;
     if (!specs || specs.length === 0) {
       if (this.stickerBillboardGroup) {
         this.stickerBillboardGroup.visible = false;
@@ -813,13 +1003,13 @@ export class ThreeStageRenderer {
     if (!this.stickerBillboardGroup) {
       this.stickerBillboardGroup = new THREE.Group();
       this.stickerBillboardGroup.name = 'sticker_billboards';
-      this.bgScene.add(this.stickerBillboardGroup);
+      hostScene.add(this.stickerBillboardGroup);
     }
     this.stickerBillboardGroup.visible = true;
 
     const activeIds = new Set<string>();
-    const camX = this.camera.position.x;
-    const camZ = this.camera.position.z;
+    const camX = this.camera?.position.x ?? 0;
+    const camZ = this.camera?.position.z ?? 4;
 
     for (const spec of specs) {
       activeIds.add(spec.id);
@@ -827,25 +1017,52 @@ export class ThreeStageRenderer {
       const dimsChanged =
         !entry ||
         Math.abs(entry.widthM - spec.widthM) > 0.02 ||
-        Math.abs(entry.heightM - spec.heightM) > 0.02 ||
-        entry.canvas !== (spec.canvas ?? null);
+        Math.abs(entry.heightM - spec.heightM) > 0.02;
 
       if (!entry || dimsChanged) {
         if (entry) {
           this.stickerBillboardGroup.remove(entry.built.group);
           entry.built.dispose();
+          this.billboardStats.meshDisposals += 1;
         }
-        const built = createStickerBillboardMesh(spec);
+        const built = createStickerBillboardMesh(spec, {
+          maxAnisotropy: this.maxAnisotropy,
+          useMsaa: !this.isSoftwareGl,
+        });
         this.stickerBillboardGroup.add(built.group);
+        this.billboardStats.meshCreations += 1;
+        if (built.texture) {
+          this.billboardStats.textureUploads += 1;
+        }
         entry = {
           built,
           widthM: spec.widthM,
           heightM: spec.heightM,
-          canvas: spec.canvas ?? null,
         };
         this.cachedBillboards.set(spec.id, entry);
-      } else if (entry.built.texture && spec.canvas) {
-        entry.built.texture.needsUpdate = true;
+      } else if (spec.canvas) {
+        const shouldUpload = spec.textureDirty !== false;
+        if (!entry.built.texture) {
+          const tex = new THREE.CanvasTexture(spec.canvas);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.generateMipmaps = true;
+          tex.minFilter = THREE.LinearMipmapLinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          tex.anisotropy = Math.max(1, Math.min(16, this.maxAnisotropy));
+          tex.needsUpdate = true;
+          entry.built.texture = tex;
+          entry.built.planeMesh.material.map = tex;
+          entry.built.planeMesh.material.needsUpdate = true;
+          this.billboardStats.textureUploads += 1;
+        } else if (shouldUpload) {
+          if (entry.built.texture.image !== spec.canvas) {
+            entry.built.texture.image = spec.canvas;
+          }
+          entry.built.texture.needsUpdate = true;
+          this.billboardStats.textureUploads += 1;
+        } else {
+          this.billboardStats.dirtySkips += 1;
+        }
       }
 
       const b = entry.built;
@@ -855,9 +1072,31 @@ export class ThreeStageRenderer {
       // Cylindrical Y-billboard facing camera so character stays upright on y = 0 floor without pitching backward
       const yawToCam = Math.atan2(camX - spec.worldPosition[0], camZ - spec.worldPosition[2]);
       b.planeMesh.rotation.set(0, yawToCam, 0);
-      b.shadowMesh.position.set(0, 0.005, 0);
-      b.shadowMesh.scale.set(spec.shadowRadiusX ?? 0.38, spec.shadowRadiusZ ?? 0.22, 1);
-      b.shadowMesh.material.opacity = spec.shadowAlpha ?? 0.36;
+
+      // Directional contact shadow aligned with scene key light + height attenuation
+      const shadowPose = computeDirectionalContactShadow({
+        keyLightPosition,
+        baseRadiusX: spec.shadowRadiusX ?? 0.38,
+        baseRadiusZ: spec.shadowRadiusZ ?? 0.22,
+        baseAlpha: spec.shadowAlpha ?? 0.38,
+        feetElevationM: spec.feetElevationM ?? spec.feetOffsetY ?? 0,
+      });
+      b.shadowMesh.position.set(shadowPose.offsetX, 0.005, shadowPose.offsetZ);
+      b.shadowMesh.rotation.set(-Math.PI / 2, 0, shadowPose.rotationZ);
+      b.shadowMesh.scale.set(shadowPose.scaleX, shadowPose.scaleZ, 1);
+      b.shadowMesh.material.opacity = shadowPose.opacity;
+
+      // Secondary contact shadow directly on seat cushion when sitting
+      const isSeated = Boolean(spec.isSeated);
+      b.seatShadowMesh.visible = isSeated;
+      if (isSeated) {
+        b.seatShadowMesh.position.set(
+          shadowPose.offsetX * 0.45,
+          Math.max(0.01, (spec.seatHeightM ?? 0.44) + 0.008),
+          shadowPose.offsetZ * 0.45,
+        );
+        b.seatShadowMesh.material.opacity = Math.min(0.4, shadowPose.opacity * 0.9);
+      }
     }
 
     for (const [id, entry] of this.cachedBillboards.entries()) {
@@ -966,22 +1205,30 @@ export class ThreeStageRenderer {
     let panY = 0;
     let rollZ = 0;
 
-    // 4. Chuyển động máy quay 3D thật (cameraMove) — mượt, liên tục, không giật khung hình
+    // 4. Chuyển động máy quay 3D thật (cameraMove) — mượt, hỗ trợ snappy ease-out theo avgShotDurationSec
     const smoothP = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+    const avgMidSec = params.avgShotDurationSec
+      ? (params.avgShotDurationSec[0] + params.avgShotDurationSec[1]) * 0.5
+      : 3.0;
+    const shotSec = params.shotDurationMs ? Math.max(1.2, params.shotDurationMs / 1000) : avgMidSec;
+    const snappyPace = Math.max(0.85, Math.min(1.65, avgMidSec / shotSec));
+    const snappyEaseOutP = 1 - Math.pow(1 - Math.min(1, p * snappyPace), 3);
+    const pushCurve = params.snappyCamera ? snappyEaseOutP : smoothP;
+
     switch (params.cameraMove) {
       case 'zoom-in':
-        dollyDelta = -0.58 * smoothP;
+        dollyDelta = -0.58 * pushCurve;
         break;
       case 'zoom-out':
         dollyDelta = -0.52 * (1 - smoothP);
         break;
       case 'push-in':
-        dollyDelta = -0.68 * smoothP;
-        panY = 0.05 * smoothP;
+        dollyDelta = -0.68 * pushCurve;
+        panY = 0.05 * pushCurve;
         break;
       case 'pull-out':
-        dollyDelta = 0.58 * smoothP;
-        panY = 0.03 * smoothP;
+        dollyDelta = 0.58 * pushCurve;
+        panY = 0.03 * pushCurve;
         break;
       case 'pan-left':
         panX += 0.34 - 0.68 * smoothP;
@@ -1135,23 +1382,32 @@ export class ThreeStageRenderer {
         isIndoor: built.isIndoor,
         customStyle: params.customBackground?.style,
       });
-      const packLightCfg = params.lightingPreset
-        ? resolvePackLightingPreset(params.lightingPreset, params.timeOfDay, built.isIndoor)
-        : null;
+      const packLightCfg =
+        params.lightingPreset || params.shotLightingPreset
+          ? resolvePackLightingPreset(
+              params.lightingPreset,
+              params.timeOfDay,
+              built.isIndoor,
+              params.shotLightingPreset,
+            )
+          : null;
 
-      // Switch procedural PMREM IBL map when mood/time preset changes (cached, zero network)
+      // Switch procedural PMREM IBL map when resolved lighting preset changes (cached, zero network)
+      const resolvedLightId = packLightCfg?.id;
       const desiredEnvPreset: EnvPresetId =
-        params.lightingPreset === 'candlelight'
+        resolvedLightId === 'candlelight'
           ? 'candlelight'
-          : params.lightingPreset === 'neon'
+          : resolvedLightId === 'neon'
             ? 'neon'
-            : params.lightingPreset === 'night'
+            : resolvedLightId === 'night'
               ? 'night'
-              : params.lightingPreset === 'dusk'
+              : resolvedLightId === 'dusk'
                 ? 'dusk'
-                : params.lightingPreset === 'indoor_warm'
+                : resolvedLightId === 'indoor_warm'
                   ? 'indoor_warm'
-                  : lookProfile.envPreset;
+                  : resolvedLightId === 'day'
+                    ? 'day'
+                    : lookProfile.envPreset;
       if (this.iblCache && this.activeEnvPreset !== desiredEnvPreset) {
         const envTex = this.iblCache.getEnvironmentTexture(this.renderer, desiredEnvPreset);
         this.bgScene.environment = envTex;
@@ -1173,10 +1429,11 @@ export class ThreeStageRenderer {
       // Cập nhật camera 3D, nhân vật 3D / sticker billboards trong thế giới và ánh sáng phát quang từ đạo cụ
       this.syncInWorldActors(params.inWorldActors, timeSec);
       this.updateCamera(params, built);
-      this.syncStickerBillboards(params.stickerBillboards);
+      this.syncStickerBillboards(params.stickerBillboards, packLightCfg?.keyPosition);
       this.updateGlowLights(params.glowLights, timeSec);
 
       // Lượt 1: Dựng lớp bối cảnh 3D chính qua LookPostPipeline (GPU) hoặc direct + software look grade (SwiftShader)
+      // Lưu ý: stickerBillboards nằm trong stickerScene riêng nên KHÔNG bị bloom, color-grade hay grain làm loá/ngả màu viền trắng!
       this.renderer.setClearColor(built.backgroundHex, 1);
       this.renderer.clear();
       const frameIndex = Math.round(params.timeMs * 0.03);
@@ -1193,19 +1450,60 @@ export class ThreeStageRenderer {
               params.glowLights.reduce((acc, g) => acc + (g.bloomBoost ?? 0.14), 0),
             )
           : 0;
+      const dofStrength = params.dioramaDofEnabled
+        ? isCloseup
+          ? 0.58
+          : effectivePreset === 'medium' || effectivePreset === 'desk_medium'
+            ? 0.24
+            : 0.0
+        : isCloseup
+          ? 0.26
+          : 0.0;
 
       const usedPost =
         !this.isSoftwareGl && this.postPipeline
-          ? this.postPipeline.render(lookProfile, frameSeed, isCloseup, dynamicBloomBoost)
+          ? this.postPipeline.render(lookProfile, frameSeed, isCloseup, dynamicBloomBoost, dofStrength, 0.56)
           : false;
       if (!usedPost) {
         this.renderer.render(this.bgScene, this.camera);
+      }
+
+      // Lượt 1B: Kết xuất lớp sticker sắc nét SAU post-process (giữ nguyên viền trắng #FFFFFF tinh khiết)
+      // nhưng vẫn chạy depth-only prepass từ bgScene để bàn/ghế 3D tiền cảnh che khuất chân nhân vật chính xác 100%!
+      const hasStickers = Boolean(params.stickerBillboards && params.stickerBillboards.length > 0 && this.stickerScene);
+      if (usedPost && hasStickers && this.stickerScene && this.depthOnlyMat) {
+        const prevAutoClear = this.renderer.autoClear;
+        const prevBg = this.bgScene.background;
+        this.renderer.autoClear = false;
+        this.renderer.clearDepth();
+        this.bgScene.background = null;
+        this.bgScene.overrideMaterial = this.depthOnlyMat;
+        this.renderer.render(this.bgScene, this.camera);
+        this.bgScene.overrideMaterial = null;
+        this.bgScene.background = prevBg;
+        this.renderer.render(this.stickerScene, this.camera);
+        this.renderer.autoClear = prevAutoClear;
       }
 
       this.bgOutCtx.clearRect(0, 0, this.width, this.height);
       this.bgOutCtx.drawImage(this.renderer.domElement, 0, 0, this.width, this.height);
       if (!usedPost) {
         applySoftwareLookGrade(this.bgOutCtx, this.width, this.height, lookProfile, params.seed + frameIndex);
+        if (hasStickers && this.stickerScene && this.depthOnlyMat) {
+          const prevAutoClear = this.renderer.autoClear;
+          const prevBg = this.bgScene.background;
+          this.renderer.setClearColor(0x000000, 0);
+          this.renderer.clear();
+          this.renderer.autoClear = false;
+          this.bgScene.background = null;
+          this.bgScene.overrideMaterial = this.depthOnlyMat;
+          this.renderer.render(this.bgScene, this.camera);
+          this.bgScene.overrideMaterial = null;
+          this.bgScene.background = prevBg;
+          this.renderer.render(this.stickerScene, this.camera);
+          this.renderer.autoClear = prevAutoClear;
+          this.bgOutCtx.drawImage(this.renderer.domElement, 0, 0, this.width, this.height);
+        }
       }
 
       // Lượt 2 (tùy chọn): Dựng lớp tiền cảnh 3D trong suốt (bàn làm việc gỗ) để kẹp nhân vật 2D phía sau
@@ -1312,8 +1610,13 @@ export class ThreeStageRenderer {
       }
       this.renderer = null;
     }
+    if (this.depthOnlyMat) {
+      this.depthOnlyMat.dispose();
+      this.depthOnlyMat = null;
+    }
     this.bgScene = null;
     this.fgScene = null;
+    this.stickerScene = null;
     this.camera = null;
     this.bgOutCanvas = null;
     this.bgOutCtx = null;
