@@ -1,5 +1,6 @@
 import { generateCharacter } from '../../character/poses';
 import { resolveAutoDirectForScript } from '../../scene/autoDirect';
+import { computeSlotPropCoordinates } from '../../scene/layoutSolver';
 import { hashStringToSeed } from '../../shared/prng';
 import {
   BeatOverlayTypeSchema,
@@ -68,18 +69,17 @@ function anchorToSlot(anchor: string | undefined, index: number): CharacterSlot 
   return index === 0 ? 'left' : index === 1 ? 'right' : 'center';
 }
 
-function anchorToPropCoords(
-  anchor: string | undefined,
-  ratio: '9:16' | '16:9',
-  index: number,
-): { x: number; y: number } {
-  const w = ratio === '16:9' ? 1920 : 1080;
-  const h = ratio === '16:9' ? 1080 : 1920;
+function normalizePropAnchorSlot(anchor: string | undefined): 'left' | 'center' | 'right' {
   const norm = (anchor ?? '').trim().toLowerCase();
-  const baseY = Math.round(h * 0.48) + (index % 2) * 70;
-  if (norm.includes('left')) return { x: Math.round(w * 0.25), y: baseY };
-  if (norm.includes('right')) return { x: Math.round(w * 0.75), y: baseY };
-  return { x: Math.round(w * 0.5), y: baseY };
+  if (norm.includes('left')) return 'left';
+  if (norm.includes('right')) return 'right';
+  return 'center';
+}
+
+function cameraPresetToDefaultShotSize(preset: CameraPreset): ShotSize {
+  if (preset === 'reaction_closeup' || preset === 'closeup') return 'close-up';
+  if (preset === 'desk_medium' || preset === 'medium' || preset === 'over_shoulder') return 'medium';
+  return 'wide';
 }
 
 function stripCodeFences(raw: string): string {
@@ -670,8 +670,11 @@ export function compileInputScript(
   // State inheritance across sequential shots (neutral non-lab default, never science-lab/inventor-workshop)
   let inheritedScene: string = pickNeutralFallbackScene(catalog, pack);
   let inheritedLight: string = pack.engine.lightingPreset;
+  let inheritedExplicitLightingPreset: Shot['lightingPreset'] | undefined;
   let inheritedActors = new Map<string, ShotCharacterPlacement>();
   let inheritedProps = new Map<string, ShotPropPlacement>();
+  let inheritedPropAnchors = new Map<string, 'left' | 'center' | 'right'>();
+  let inheritedPropExplicitScale = new Set<string>();
   const ratio = parsed.frontmatter.ratio ?? pack.meta.defaultAspectRatio;
   let hasBlockingError = false;
   const compiledShots: Shot[] = [];
@@ -707,6 +710,7 @@ export function compileInputScript(
         message: `Cảnh mở đầu ${shotId} chưa khai báo "scene:"; tự động dùng bối cảnh trung tính "${resolvedScene}" (không dùng phòng thí nghiệm).`,
       });
     }
+    const sceneChanged = i > 0 && resolvedScene !== inheritedScene;
     inheritedScene = resolvedScene;
 
     // 2. Camera move or reusable diorama camera preset
@@ -739,12 +743,8 @@ export function compileInputScript(
       }
     }
 
-    // 3. Lighting / timeOfDay (inherits previous shot's lighting if omitted; explicit `light:` is preserved as shot lightingPreset)
+    // 3. Lighting / timeOfDay (inherits previous shot's lighting on the SAME scene; resets cleanly to pack default when scene changes without explicit `light:`)
     const explicitLightNorm = pShot.light ? pShot.light.trim().toLowerCase() : undefined;
-    if (explicitLightNorm) {
-      inheritedLight = explicitLightNorm;
-    }
-    const timeOfDay: TimeOfDay = LIGHT_TO_TIME_OF_DAY[inheritedLight] ?? 'day';
     const VALID_LIGHTING_PRESETS = new Set([
       'day',
       'dusk',
@@ -755,10 +755,17 @@ export function compileInputScript(
       'neon',
       'overcast',
     ]);
-    const explicitShotLightingPreset =
-      explicitLightNorm && VALID_LIGHTING_PRESETS.has(explicitLightNorm)
+    if (explicitLightNorm) {
+      inheritedLight = explicitLightNorm;
+      inheritedExplicitLightingPreset = VALID_LIGHTING_PRESETS.has(explicitLightNorm)
         ? (explicitLightNorm as Shot['lightingPreset'])
         : undefined;
+    } else if (sceneChanged) {
+      inheritedLight = pack.engine.lightingPreset;
+      inheritedExplicitLightingPreset = undefined;
+    }
+    const timeOfDay: TimeOfDay = LIGHT_TO_TIME_OF_DAY[inheritedLight] ?? 'day';
+    const explicitShotLightingPreset = inheritedExplicitLightingPreset;
 
     // 4. Transition
     let resolvedTransition: TransitionType = pack.assets.allowedTransitions[0] ?? 'cut';
@@ -888,11 +895,17 @@ export function compileInputScript(
     inheritedActors = nextActors;
 
     // 7. Props with state inheritance (persist across shots until changed or `- prop: clear`)
+    //    Distribute props grouped per anchor slot so 2–3 props sharing `[right]` NEVER stack on the same pixel.
     const nextProps = new Map<string, ShotPropPlacement>(inheritedProps);
+    const nextPropAnchors = new Map<string, 'left' | 'center' | 'right'>(inheritedPropAnchors);
+    const nextPropExplicitScale = new Set<string>(inheritedPropExplicitScale);
+
     for (let pIdx = 0; pIdx < pShot.props.length; pIdx += 1) {
       const p = pShot.props[pIdx]!;
       if (p.clear) {
         nextProps.clear();
+        nextPropAnchors.clear();
+        nextPropExplicitScale.clear();
         continue;
       }
 
@@ -912,11 +925,13 @@ export function compileInputScript(
       }
 
       const prevProp = nextProps.get(r.value);
-      const coords = p.anchor
-        ? anchorToPropCoords(p.anchor, ratio, pIdx)
-        : prevProp
-          ? { x: prevProp.x, y: prevProp.y }
-          : anchorToPropCoords(undefined, ratio, nextProps.size);
+      const anchorSlot: 'left' | 'center' | 'right' = p.anchor
+        ? normalizePropAnchorSlot(p.anchor)
+        : nextPropAnchors.get(r.value) ?? 'right';
+      nextPropAnchors.set(r.value, anchorSlot);
+      if (p.scale !== undefined) {
+        nextPropExplicitScale.add(r.value);
+      }
 
       const stateLower = (p.state ?? '').toLowerCase();
       const PROP_SEMANTIC_STATES = new Set(['idle', 'active', 'on', 'off', 'powered', 'open', 'closed']);
@@ -947,9 +962,9 @@ export function compileInputScript(
       nextProps.set(r.value, {
         propId: r.value,
         layer: p.layer ?? prevProp?.layer ?? 'mid',
-        x: coords.x,
-        y: coords.y,
-        scale: p.scale ?? prevProp?.scale ?? 1,
+        x: prevProp?.x ?? 540,
+        y: prevProp?.y ?? 760,
+        scale: p.scale ?? (nextPropExplicitScale.has(r.value) ? prevProp?.scale : undefined) ?? 1,
         motion,
         startAtMs: 0,
         ...(isGlow ? { glow: true } : {}),
@@ -958,7 +973,44 @@ export function compileInputScript(
         ...(p.label ? { label: p.label } : prevProp?.label ? { label: prevProp.label } : {}),
       });
     }
+
+    // Re-distribute every active prop cleanly by its anchor slot so no two props ever overlap
+    const hasCharacterInCenter = Array.from(inheritedActors.values()).some((a) => a.slot === 'center');
+    const groupedBySlot: Record<'left' | 'center' | 'right', string[]> = {
+      left: [],
+      center: [],
+      right: [],
+    };
+    for (const propKey of nextProps.keys()) {
+      const slot = nextPropAnchors.get(propKey) ?? 'right';
+      groupedBySlot[slot].push(propKey);
+    }
+    for (const slot of ['left', 'center', 'right'] as const) {
+      const ids = groupedBySlot[slot];
+      for (let slotIdx = 0; slotIdx < ids.length; slotIdx += 1) {
+        const key = ids[slotIdx]!;
+        const existing = nextProps.get(key);
+        if (!existing) continue;
+        const slotCoords = computeSlotPropCoordinates({
+          anchorSlot: slot,
+          slotIndex: slotIdx,
+          slotCount: ids.length,
+          ratio,
+          hasCharacterInCenter,
+        });
+        const baseScale = nextPropExplicitScale.has(key) ? existing.scale : slotCoords.recommendedScaleMul;
+        nextProps.set(key, {
+          ...existing,
+          x: slotCoords.x,
+          y: slotCoords.y,
+          scale: baseScale,
+        });
+      }
+    }
+
     inheritedProps = nextProps;
+    inheritedPropAnchors = nextPropAnchors;
+    inheritedPropExplicitScale = nextPropExplicitScale;
 
     // 8. Dialogue lines
     const shotCharacters = Array.from(inheritedActors.values()).slice(0, 3);
@@ -993,11 +1045,15 @@ export function compileInputScript(
     const shotSize: ShotSize | undefined =
       pShot.shotSize && ShotSizeSchema.safeParse(pShot.shotSize).success
         ? (pShot.shotSize as ShotSize)
-        : undefined;
+        : resolvedCamPreset
+          ? cameraPresetToDefaultShotSize(resolvedCamPreset)
+          : undefined;
     const cameraAngle: CameraAngle | undefined =
       pShot.angle && CameraAngleSchema.safeParse(pShot.angle).success
         ? (pShot.angle as CameraAngle)
         : undefined;
+
+    const uniqueBeatOverlays = Array.from(new Set(resolvedBeatOverlays)).slice(0, 2);
 
     compiledShots.push({
       id: shotId,
@@ -1014,10 +1070,10 @@ export function compileInputScript(
       timeOfDay,
       ...(explicitShotLightingPreset ? { lightingPreset: explicitShotLightingPreset } : {}),
       ...(resolvedWeather ? { weather: resolvedWeather } : {}),
-      ...(resolvedBeatOverlays.length > 0
+      ...(uniqueBeatOverlays.length > 0
         ? {
             fx: {
-              beatOverlays: resolvedBeatOverlays.slice(0, 4),
+              beatOverlays: uniqueBeatOverlays,
             },
           }
         : {}),

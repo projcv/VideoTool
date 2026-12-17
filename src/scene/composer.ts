@@ -69,6 +69,17 @@ import { evaluateInteractionsAtTime } from '../interaction/InteractionSystem';
 import { defaultSceneRegistry } from '../scene3d/core/SceneRegistry';
 import type { ProjectedActorScreenRect } from './threeStageRenderer';
 import { buildBeatOverlaysLayer } from './beatOverlays';
+import {
+  computeScreenSpaceSpeakerAnchor,
+  resolveNonOverlappingPropPositions,
+  screenToWorldPoint,
+  worldToScreenPoint,
+  type CameraTransform2D,
+  type CharacterBoxInput,
+  type PropLayoutInput,
+  type Rect2D,
+  type ScreenSpaceSpeakerAnchor,
+} from './layoutSolver';
 
 export const STAGE_W = 1080;
 export const STAGE_H = 1920;
@@ -841,10 +852,21 @@ export function composeSceneOnStage(
 
   let activeSpeakerX = stageW / 2;
   let activeSpeakerAnchorY = Math.round(stageH * 0.42);
+  let activeSpeakerAnchor: ScreenSpaceSpeakerAnchor | undefined;
   let camX = 0;
   let camY = 0;
   let camScale = 1;
   let camRotation = 0;
+
+  const allowExplainerGlobal =
+    (activePack?.engine.allowExplainerBoard ?? resolvedShot?.allowExplainerBoard ?? true) && !options.skipExplainer;
+  const hasExplainerInShot = canRenderExplainerBoard(state.shot.explainer, allowExplainerGlobal);
+  const explainerObstacleBox: Rect2D | undefined = hasExplainerInShot
+    ? metrics.isLandscape
+      ? { left: 260, top: 72, right: stageW - 260, bottom: Math.round(stageH * 0.54) }
+      : { left: 56, top: safeTop + 20, right: stageW - 56, bottom: Math.round(stageH * 0.48) }
+    : undefined;
+  const captionBandTop = metrics.safeZone.captionBand.y;
 
   if (!isEnhanced) {
     // =========================================================================
@@ -897,6 +919,11 @@ export function composeSceneOnStage(
 
     // Dựng nhân vật trước để các đạo cụ gắn vào tay (attachedCharacterId) biết chính xác tọa độ tay
     const placedRigsStd = new Map<string, CharacterRigView>();
+    const placedCharBoxesStd: CharacterBoxInput[] = [];
+    let activeSpeakerStd2D:
+      | { charX: number; charYFeet: number; heightPx: number; facing: 'left' | 'right' }
+      | undefined;
+
     for (const chState of state.characters) {
       const rig = buildCharacterView(
         chState.character,
@@ -911,6 +938,18 @@ export function composeSceneOnStage(
         slotX,
         charGroundY,
       );
+      const ageSpecStd = CHARACTER_HEIGHT_SPECS[chState.character.ageGroup] ?? CHARACTER_HEIGHT_SPECS.adult;
+      const baseRigHeightStd =
+        RIG_ADULT_BASE_PX * (ageSpecStd.realHeightM / 1.7) * chState.character.proportions.heightScale;
+      const effectiveCharScaleStd = activePack?.character.screenHeightRatio
+        ? enforceCharacterScreenHeightRatio({
+            rawScale: trChar.scale,
+            baseRigHeightPx: baseRigHeightStd,
+            stageHeight: stageH,
+            screenHeightRatio: activePack.character.screenHeightRatio,
+            isLandscape: metrics.isLandscape,
+          }).clampedScale
+        : trChar.scale;
       const interactionRes = resolveCharacterInteractionState({
         placement: chState.placement,
         basePose: trChar.pose,
@@ -939,7 +978,10 @@ export function composeSceneOnStage(
         walkBlend: trChar.walkBlend,
         snappyTransitions: activePack?.character.snappyTransitions,
       });
-      rig.root.scale.set(rig.root.scale.x * trChar.scale, rig.root.scale.y * trChar.scale);
+      rig.root.scale.set(
+        rig.root.scale.x * effectiveCharScaleStd,
+        rig.root.scale.y * effectiveCharScaleStd,
+      );
       charsLayer.addChild(rig.root);
       placedRigsStd.set(chState.character.id, rig);
 
@@ -949,7 +991,7 @@ export function composeSceneOnStage(
         facing: trChar.facing,
         charX: trChar.x,
         charY: trChar.y,
-        charScale: trChar.scale,
+        charScale: effectiveCharScaleStd,
         shotTimeSec,
         customObjects: state.customObjects,
         assetTexturesByPath: options.externalBgTexturesByPath,
@@ -957,13 +999,83 @@ export function composeSceneOnStage(
         fxGraphics: interactiveFxLayer,
       });
 
-      if (chState.isSpeaking) {
+      const estHeightStd = baseRigHeightStd * effectiveCharScaleStd;
+      placedCharBoxesStd.push({
+        x: trChar.x,
+        yFeet: trChar.y,
+        heightPx: estHeightStd,
+        scale: effectiveCharScaleStd,
+        facing: trChar.facing,
+      });
+
+      if (chState.isSpeaking || !activeSpeakerStd2D) {
         activeSpeakerX = trChar.x;
-        activeSpeakerAnchorY = trChar.y - 340 * trChar.scale;
+        activeSpeakerAnchorY = trChar.y - estHeightStd * 0.96;
+        activeSpeakerStd2D = {
+          charX: trChar.x,
+          charYFeet: trChar.y,
+          heightPx: estHeightStd,
+          facing: trChar.facing,
+        };
       }
     }
 
-    for (const prop of state.shot.props) {
+    const camRes = computeCameraTransform({
+      camera: state.camera,
+      cameraPackId: resolvedShot?.cameraPackId,
+      shotProgress: state.shotProgress,
+      shotLocalTimeMs: state.shotLocalTimeMs,
+      seed: options.seed,
+      shotId: state.shot.id,
+      focusX: activeSpeakerX,
+    });
+    camX = camRes.camX;
+    camY = camRes.camY;
+    camScale = camRes.camScale;
+    camRotation = camRes.camRotation;
+    const stdCamTransform: CameraTransform2D = {
+      pivotX: stageW / 2,
+      pivotY: stageH / 2,
+      camX,
+      camY,
+      camScale,
+    };
+
+    // Resolve non-overlapping prop positions for all non-attached props in 2D packs
+    const stdPropInputs: PropLayoutInput[] = [];
+    state.shot.props.forEach((prop, idx) => {
+      if (prop.attachedCharacterId) return;
+      stdPropInputs.push({
+        id: `${idx}:${prop.propId}`,
+        propId: prop.propId,
+        x: prop.x,
+        y: prop.y,
+        scale: prop.scale ?? 1,
+        isExplicitWorld: false,
+      });
+    });
+    const shouldResolveStdProps = Boolean(activePack) || stdPropInputs.length >= 2;
+    const resolvedStdPropsMap = new Map(
+      (shouldResolveStdProps
+        ? resolveNonOverlappingPropPositions({
+            props: stdPropInputs,
+            characters: placedCharBoxesStd,
+            stageWidth: stageW,
+            stageHeight: stageH,
+            safeTop,
+            captionTop: captionBandTop,
+            cameraTransform: stdCamTransform,
+            explainerBox: explainerObstacleBox,
+          })
+        : []
+      ).map((r) => [r.id, r]),
+    );
+
+    let activePropFocusStd: { x: number; y: number; radiusPx: number } | undefined;
+    let activePropFocusStdIsGlow = false;
+
+    for (let propIdx = 0; propIdx < state.shot.props.length; propIdx += 1) {
+      const prop = state.shot.props[propIdx]!;
       const resolvedCustomObj = prop.customObject ?? state.customObjects[prop.propId];
       const isMovingFast =
         prop.motion === 'run' ||
@@ -973,6 +1085,7 @@ export function composeSceneOnStage(
         prop.motion === 'orbit' ||
         prop.motion === 'skip-water' ||
         prop.motion === 'throw-arc';
+      const propGlowActive = isPropEmittingLight(prop.state, prop.glow ?? resolvedCustomObj?.glow);
       const pv = buildPropView(prop.propId, {
         label: prop.label,
         color: prop.color,
@@ -980,8 +1093,9 @@ export function composeSceneOnStage(
         timeSec: shotTimeSec,
         isMovingFast,
         speed: prop.speed ?? 1,
-        glow: prop.glow ?? resolvedCustomObj?.glow,
+        glow: propGlowActive,
         glowColor: prop.glowColor,
+        state: prop.state,
         stickerOutline: prop.stickerOutline ?? resolvedCustomObj?.stickerOutline,
         assetTexturesByPath: options.externalBgTexturesByPath,
       });
@@ -1016,15 +1130,30 @@ export function composeSceneOnStage(
           stageW,
         );
       } else {
+        const solved = resolvedStdPropsMap.get(`${propIdx}:${prop.propId}`);
+        const effectiveProp: ShotPropPlacement = solved
+          ? { ...prop, x: solved.x, y: solved.y, scale: solved.scale }
+          : prop;
         applyPropMotion(
           pv,
-          prop,
+          effectiveProp,
           state.shotLocalTimeMs,
           state.timelineShot.durationMs,
           options.seed,
           interactiveFxLayer,
           stageW,
         );
+        const isPriorityProp = propGlowActive || prop.state === 'active' || prop.state === 'powered';
+        if (!activePropFocusStd || (isPriorityProp && !activePropFocusStdIsGlow)) {
+          const screenPt = worldToScreenPoint(pv.x, pv.y, stdCamTransform);
+          const halfExtent = solved ? Math.max(solved.halfW, solved.halfH) : 64 * (effectiveProp.scale ?? 1);
+          activePropFocusStd = {
+            x: screenPt.x,
+            y: screenPt.y,
+            radiusPx: halfExtent * camScale,
+          };
+          activePropFocusStdIsGlow = isPriorityProp;
+        }
       }
 
       if (prop.layer === 'foreground' || prop.attachedCharacterId) {
@@ -1036,26 +1165,27 @@ export function composeSceneOnStage(
 
     world.addChild(midPropsLayer, charsLayer, interactiveFxLayer, fgPropsLayer);
 
-    const camRes = computeCameraTransform({
-      camera: state.camera,
-      cameraPackId: resolvedShot?.cameraPackId,
-      shotProgress: state.shotProgress,
-      shotLocalTimeMs: state.shotLocalTimeMs,
-      seed: options.seed,
-      shotId: state.shot.id,
-      focusX: activeSpeakerX,
-    });
-    camX = camRes.camX;
-    camY = camRes.camY;
-    camScale = camRes.camScale;
-    camRotation = camRes.camRotation;
-
     world.pivot.set(stageW / 2, stageH / 2);
     world.position.set(stageW / 2 + camX, stageH / 2 + camY);
     world.scale.set(camScale);
     if (camRotation !== 0) {
       world.rotation = camRotation;
     }
+
+    activeSpeakerAnchor = computeScreenSpaceSpeakerAnchor({
+      world2D: activeSpeakerStd2D
+        ? {
+            charX: activeSpeakerStd2D.charX,
+            charYFeet: activeSpeakerStd2D.charYFeet,
+            heightPx: activeSpeakerStd2D.heightPx,
+            cameraTransform: stdCamTransform,
+          }
+        : undefined,
+      facing: activeSpeakerStd2D?.facing ?? 'right',
+      stageWidth: stageW,
+      stageHeight: stageH,
+      propFocus: activePropFocusStd,
+    });
 
     const frameIndex = options.frameIndex ?? Math.round((state.timeMs * 30) / 1000);
     const frameStyleCtx = activeLook
@@ -1282,7 +1412,14 @@ export function composeSceneOnStage(
 
     // 3. Đặt nhân vật chuẩn tỷ lệ + phối cảnh theo độ sâu + bóng đổ định hướng + tương tác vật thể
     let activeSpeakerHeadY = 980;
-    const placedCharRecords: Array<{ x: number; yFeet: number; scale: number; heightPx: number }> = [];
+    let activeSpeakerProjected3D:
+      | { headX: number; headY: number; feetX: number; feetY: number; heightPx: number }
+      | undefined;
+    let activeSpeakerWorld2D:
+      | { charX: number; charYFeet: number; heightPx: number }
+      | undefined;
+    let activeSpeakerFacingEnh: 'left' | 'right' = 'right';
+    const placedCharRecords: Array<{ x: number; yFeet: number; scale: number; heightPx: number; isProjected3D?: boolean }> = [];
     const placedRigsEnh = new Map<string, CharacterRigView>();
 
     // Compute approximate partner X for natural two-person facing
@@ -1438,11 +1575,23 @@ export function composeSceneOnStage(
           yFeet: projected3D.feetY,
           scale: estScale,
           heightPx: projected3D.heightPx,
+          isProjected3D: true,
         });
-        if (chState.isSpeaking) {
+        const resolvedFacing3D: 'left' | 'right' =
+          safeContractPlacement?.facing ?? pl.facing ?? 'right';
+        if (chState.isSpeaking || !activeSpeakerProjected3D) {
           activeSpeakerX = projected3D.headX;
           activeSpeakerHeadY = projected3D.headY;
           activeSpeakerAnchorY = projected3D.headY;
+          activeSpeakerProjected3D = {
+            headX: projected3D.headX,
+            headY: projected3D.headY,
+            feetX: projected3D.feetX,
+            feetY: projected3D.feetY,
+            heightPx: projected3D.heightPx,
+          };
+          activeSpeakerWorld2D = undefined;
+          activeSpeakerFacingEnh = resolvedFacing3D;
         }
         continue;
       }
@@ -1610,15 +1759,162 @@ export function composeSceneOnStage(
       const estHeightPx = baseRigHeightPx * finalScale;
       placedCharRecords.push({ x: trChar.x, yFeet: resolvedBaseY, scale: finalScale, heightPx: estHeightPx });
 
-      if (chState.isSpeaking) {
+      if (chState.isSpeaking || (!activeSpeakerProjected3D && !activeSpeakerWorld2D)) {
         activeSpeakerX = trChar.x;
-        activeSpeakerHeadY = trChar.y - estHeightPx * 0.84;
+        activeSpeakerHeadY = trChar.y - estHeightPx * 0.96;
         activeSpeakerAnchorY = activeSpeakerHeadY;
+        activeSpeakerWorld2D = {
+          charX: trChar.x,
+          charYFeet: trChar.y,
+          heightPx: estHeightPx,
+        };
+        activeSpeakerFacingEnh = trChar.facing;
       }
     }
 
-    // 4. Đặt đạo cụ sạch sẽ, chính xác vị trí (hỗ trợ gắn tay nhân vật + nảy mặt nước + ném vòng cung)
-    for (const prop of state.shot.props) {
+    // 3.5 Tính trước phép biến đổi máy quay để bộ giải vị trí đạo cụ (layoutSolver) không bị zoom cắt mép hoặc đè nhân vật
+    const focusXForCamera = state.characters.length > 0 ? activeSpeakerX : stageW / 2;
+    const allowExplainerInComposer =
+      (activePack?.engine.allowExplainerBoard ?? resolvedShot?.allowExplainerBoard ?? true) && !options.skipExplainer;
+    const perspCam = resolvePerspectiveCamera({
+      cameraAngle,
+      shotSize,
+      cameraHeightM: state.shot.cameraHeightM,
+      sceneHorizonOverride: sceneRef.horizonByAngle,
+      focusX: focusXForCamera,
+      focusEyeY: activeSpeakerHeadY,
+      hasExplainer: canRenderExplainerBoard(state.shot.explainer, allowExplainerInComposer),
+    });
+    const moveRes = computeCameraTransform({
+      camera: effectiveCameraMove,
+      cameraPackId: resolvedShot?.cameraPackId,
+      shotProgress: state.shotProgress,
+      shotLocalTimeMs: state.shotLocalTimeMs,
+      seed: options.seed,
+      shotId: state.shot.id,
+      focusX: focusXForCamera,
+    });
+
+    const hasFgDesk = Boolean(options.threeForegroundTexture);
+    if (useThree3D) {
+      const sizeScale2D =
+        shotSize === 'establishing'
+          ? 0.92
+          : shotSize === 'medium'
+            ? hasFgDesk
+              ? 1.06
+              : 1.12
+            : shotSize === 'close-up'
+              ? hasFgDesk
+                ? 1.12
+                : 1.24
+              : 1.0;
+      const moveScaleDelta = (moveRes.camScale - 1) * 0.35;
+      const motionDamp = effectiveCameraMove === 'shake' ? 0.28 : 0.24;
+      camScale = sizeScale2D * (1 + moveScaleDelta);
+      camX = moveRes.camX * motionDamp + (hasFgDesk ? 0 : perspCam.framingOffsetX * 0.22);
+      camY = moveRes.camY * (motionDamp * 0.8) + (hasFgDesk ? 0 : perspCam.framingOffsetY * 0.2);
+      camRotation = moveRes.camRotation * 0.28;
+    } else {
+      camScale = perspCam.framingScale * moveRes.camScale;
+      camX = perspCam.framingOffsetX + moveRes.camX;
+      camY = perspCam.framingOffsetY + moveRes.camY;
+      camRotation = moveRes.camRotation;
+    }
+
+    const enhCamTransform: CameraTransform2D = useThree3D
+      ? { pivotX: stageW / 2, pivotY: stageH * 0.72, camX, camY, camScale }
+      : { pivotX: stageW / 2, pivotY: stageH / 2, camX, camY, camScale };
+
+    // Map any 3D screen-projected actors into fgPropsStage local space so non-attached props NEVER cover their face/body
+    const charBoxesForPropSolver: CharacterBoxInput[] = placedCharRecords.map((rec) => {
+      if (rec.isProjected3D) {
+        const feetWorld = screenToWorldPoint(rec.x, rec.yFeet, enhCamTransform);
+        return {
+          x: feetWorld.x,
+          yFeet: feetWorld.y,
+          heightPx: rec.heightPx / Math.max(0.4, enhCamTransform.camScale),
+          scale: rec.scale / Math.max(0.4, enhCamTransform.camScale),
+        };
+      }
+      return {
+        x: rec.x,
+        yFeet: rec.yFeet,
+        heightPx: rec.heightPx,
+        scale: rec.scale,
+      };
+    });
+
+    // Pre-solve non-overlapping coordinates for all non-attached props in the shot
+    const enhPropLayoutInputs: PropLayoutInput[] = [];
+    for (let propIdx = 0; propIdx < state.shot.props.length; propIdx += 1) {
+      const prop = state.shot.props[propIdx]!;
+      if (prop.attachedCharacterId) continue;
+      let baseX = prop.x;
+      let baseY = prop.y;
+      let pScale = 1;
+      if (prop.standAt) {
+        const st = resolveStandAtToStage({
+          standAt: prop.standAt,
+          zone: primaryZone,
+          horizonY,
+          cameraAngle,
+        });
+        baseX = st.x;
+        baseY = st.yFeet;
+        pScale = st.perspectiveScale;
+      } else {
+        pScale = computePerspectiveScaleAtY({ yFeet: baseY, horizonY, cameraAngle });
+      }
+      const explicitWorldScale = Boolean(
+        prop.standAt ||
+          prop.scaleMode === 'world' ||
+          prop.scaleMode === 'tabletop' ||
+          prop.scaleMode === 'handheld',
+      );
+      const scaleResPre = computePropRenderScale({
+        propId: prop.propId,
+        enhanced: true,
+        requestedScaleMode: prop.scaleMode,
+        realSizeM: prop.realSizeM,
+        userScale: prop.scale,
+        perspectiveScale: pScale,
+      });
+      const initScale =
+        scaleResPre.effectiveScaleMode === 'overlay' && !explicitWorldScale
+          ? (prop.scale ?? 1)
+          : explicitWorldScale
+            ? scaleResPre.renderScale
+            : (prop.scale ?? 1) * (0.88 + 0.12 * Math.max(0.75, Math.min(1.2, pScale)));
+      enhPropLayoutInputs.push({
+        id: `${propIdx}:${prop.propId}`,
+        propId: prop.propId,
+        x: baseX,
+        y: baseY,
+        scale: initScale,
+        isExplicitWorld: Boolean(prop.standAt),
+      });
+    }
+    const resolvedEnhPropsMap = new Map(
+      resolveNonOverlappingPropPositions({
+        props: enhPropLayoutInputs,
+        characters: charBoxesForPropSolver,
+        stageWidth: stageW,
+        stageHeight: stageH,
+        safeTop,
+        captionTop: captionBandTop,
+        cameraTransform: enhCamTransform,
+        explainerBox: explainerObstacleBox,
+      }).map((r) => [r.id, r]),
+    );
+
+    let activePropFocusEnh: { x: number; y: number; radiusPx: number } | undefined;
+    let activePropFocusEnhIsGlow = false;
+
+    // 4. Đặt đạo cụ sạch sẽ, chính xác vị trí (hỗ trợ gắn tay nhân vật + nảy mặt nước + ném vòng cung + chống chồng đè)
+    for (let propIdx = 0; propIdx < state.shot.props.length; propIdx += 1) {
+      const prop = state.shot.props[propIdx]!;
+      const solvedEnh = resolvedEnhPropsMap.get(`${propIdx}:${prop.propId}`);
       const resolvedCustomObj = prop.customObject ?? state.customObjects[prop.propId];
       const spec = getWorldPropSpec(prop.propId);
       const isMovingFast =
@@ -1675,6 +1971,7 @@ export function composeSceneOnStage(
         speed: prop.speed ?? 1,
         glow: propGlowActive,
         glowColor: prop.glowColor,
+        state: livePropState,
         stickerOutline:
           prop.stickerOutline ??
           resolvedCustomObj?.stickerOutline ??
@@ -1720,9 +2017,9 @@ export function composeSceneOnStage(
         // Hiển thị đạo cụ minh họa nổi sạch sẽ không bọc khung hộp tối gây rối bối cảnh 3D
         const adjustedProp: ShotPropPlacement = {
           ...prop,
-          x: baseX,
-          y: baseY,
-          scale: prop.scale ?? 1,
+          x: solvedEnh ? solvedEnh.x : baseX,
+          y: solvedEnh ? solvedEnh.y : baseY,
+          scale: solvedEnh ? solvedEnh.scale : prop.scale ?? 1,
         };
         applyPropMotion(
           pv,
@@ -1734,17 +2031,28 @@ export function composeSceneOnStage(
           stageW,
         );
         overlayPropsLayer.addChild(pv);
+        const isPriorityProp = propGlowActive || livePropState === 'active' || livePropState === 'powered';
+        if (!activePropFocusEnh || (isPriorityProp && !activePropFocusEnhIsGlow)) {
+          const screenPt = worldToScreenPoint(pv.x, pv.y, enhCamTransform);
+          const halfExt = solvedEnh ? Math.max(solvedEnh.halfW, solvedEnh.halfH) : 64 * (adjustedProp.scale ?? 1);
+          activePropFocusEnh = { x: screenPt.x, y: screenPt.y, radiusPx: halfExt * camScale };
+          activePropFocusEnhIsGlow = isPriorityProp;
+        }
       } else {
         // Chỉ áp dụng quy đổi mét + dịch tâm chân đế khi đạo cụ khai báo standAt/scaleMode tường minh
-        const finalPropScale = explicitWorldScale
-          ? scaleRes.renderScale
-          : (prop.scale ?? 1) * (0.88 + 0.12 * Math.max(0.75, Math.min(1.2, pScale)));
+        const finalPropScale = solvedEnh
+          ? solvedEnh.scale
+          : explicitWorldScale
+            ? scaleRes.renderScale
+            : (prop.scale ?? 1) * (0.88 + 0.12 * Math.max(0.75, Math.min(1.2, pScale)));
+        const resolvedPropX = solvedEnh ? solvedEnh.x : baseX;
+        const resolvedPropY = solvedEnh ? solvedEnh.y : baseY;
         const rawDrawCenterY =
           explicitWorldScale &&
           spec.groundBound &&
           (scaleRes.effectiveScaleMode === 'world' || scaleRes.effectiveScaleMode === 'tabletop')
-            ? baseY - spec.rawBottomOffsetPx * finalPropScale
-            : baseY;
+            ? resolvedPropY - spec.rawBottomOffsetPx * finalPropScale
+            : resolvedPropY;
         const drawCenterY =
           prop.layer === 'foreground' && placedCharRecords.length > 0
             ? clampForegroundPropBelowSightline({
@@ -1756,7 +2064,7 @@ export function composeSceneOnStage(
             : rawDrawCenterY;
         const adjustedProp: ShotPropPlacement = {
           ...prop,
-          x: baseX,
+          x: resolvedPropX,
           y: drawCenterY,
           scale: finalPropScale,
         };
@@ -1780,7 +2088,7 @@ export function composeSceneOnStage(
           drawDirectionalGroundShadow(
             groundShadows,
             pv.x,
-            baseY,
+            resolvedPropY,
             liftPx,
             Math.min(160, Math.max(32, scaleRes.renderedHeightPx * 0.34)),
             Math.min(36, Math.max(9, scaleRes.renderedHeightPx * 0.09)),
@@ -1792,38 +2100,23 @@ export function composeSceneOnStage(
         if (prop.layer === 'foreground') {
           fgPropsLayer.addChild(pv);
         } else {
-          pv.zIndex = Math.round(baseY);
+          pv.zIndex = Math.round(resolvedPropY);
           actorsLayer.addChild(pv);
+        }
+
+        const isPriorityProp = propGlowActive || livePropState === 'active' || livePropState === 'powered';
+        if (!activePropFocusEnh || (isPriorityProp && !activePropFocusEnhIsGlow)) {
+          const screenPt = worldToScreenPoint(pv.x, pv.y, enhCamTransform);
+          const halfExt = solvedEnh ? Math.max(solvedEnh.halfW, solvedEnh.halfH) : 64 * finalPropScale;
+          activePropFocusEnh = { x: screenPt.x, y: screenPt.y, radiusPx: halfExt * camScale };
+          activePropFocusEnhIsGlow = isPriorityProp;
         }
       }
     }
 
     actorsLayer.sortChildren();
 
-    // 5. Tính toán góc máy phối cảnh + cỡ cảnh (shotSize) + chuyển động máy quay (cameraMove)
-    const focusXForCamera = state.characters.length > 0 ? activeSpeakerX : stageW / 2;
-    const allowExplainerInComposer =
-      (activePack?.engine.allowExplainerBoard ?? resolvedShot?.allowExplainerBoard ?? true) && !options.skipExplainer;
-    const perspCam = resolvePerspectiveCamera({
-      cameraAngle,
-      shotSize,
-      cameraHeightM: state.shot.cameraHeightM,
-      sceneHorizonOverride: sceneRef.horizonByAngle,
-      focusX: focusXForCamera,
-      focusEyeY: activeSpeakerHeadY,
-      hasExplainer: canRenderExplainerBoard(state.shot.explainer, allowExplainerInComposer),
-    });
-
-    const moveRes = computeCameraTransform({
-      camera: effectiveCameraMove,
-      cameraPackId: resolvedShot?.cameraPackId,
-      shotProgress: state.shotProgress,
-      shotLocalTimeMs: state.shotLocalTimeMs,
-      seed: options.seed,
-      shotId: state.shot.id,
-      focusX: focusXForCamera,
-    });
-
+    // 5. Áp dụng phép biến đổi máy quay đã tính trước (đồng bộ 100% với layoutSolver & FX anchors)
     if (useThree3D) {
       // Bối cảnh 3D đã tự xử lý PerspectiveCamera thật: kẹp lớp bàn gỗ 3D tiền cảnh giữa nhân vật & đạo cụ trên bàn!
       const actorsStage = new Container();
@@ -1831,28 +2124,6 @@ export function composeSceneOnStage(
 
       const fgPropsStage = new Container();
       fgPropsStage.addChild(fgPropsLayer, overlayPropsLayer);
-
-      // Đồng bộ nhịp chuyển động 2D thật mượt với camera 3D (không làm mờ hay cắt viền nền 3D)
-      const hasFgDesk = Boolean(options.threeForegroundTexture);
-      const sizeScale2D =
-        shotSize === 'establishing'
-          ? 0.92
-          : shotSize === 'medium'
-            ? hasFgDesk
-              ? 1.06
-              : 1.12
-            : shotSize === 'close-up'
-              ? hasFgDesk
-                ? 1.12
-                : 1.24
-              : 1.0;
-      // Đồng bộ nhịp chuyển động 2D thật mượt với camera 3D (tránh rung lắc kép hoặc nhân vật trượt khỏi mặt sàn 3D)
-      const moveScaleDelta = (moveRes.camScale - 1) * 0.35;
-      const motionDamp = effectiveCameraMove === 'shake' ? 0.28 : 0.24;
-      camScale = sizeScale2D * (1 + moveScaleDelta);
-      camX = moveRes.camX * motionDamp + (hasFgDesk ? 0 : perspCam.framingOffsetX * 0.22);
-      camY = moveRes.camY * (motionDamp * 0.8) + (hasFgDesk ? 0 : perspCam.framingOffsetY * 0.2);
-      camRotation = moveRes.camRotation * 0.28;
 
       actorsStage.pivot.set(stageW / 2, stageH * 0.72);
       actorsStage.position.set(stageW / 2 + camX, stageH * 0.72 + camY);
@@ -1882,12 +2153,6 @@ export function composeSceneOnStage(
         fgOverlayHolder,
       );
 
-      // Tổng hợp khung hình 2.5D: cỡ cảnh (perspCam) × chuyển động máy quay (moveRes)
-      camScale = perspCam.framingScale * moveRes.camScale;
-      camX = perspCam.framingOffsetX + moveRes.camX;
-      camY = perspCam.framingOffsetY + moveRes.camY;
-      camRotation = moveRes.camRotation;
-
       // Áp dụng Parallax đa lớp thực tế theo chuyển động ngang/dọc của máy quay
       const pFactor = extBg ? extBg.parallaxStrength : 1;
       const parallaxOffsetX = moveRes.camX + perspCam.framingOffsetX * 0.35;
@@ -1911,6 +2176,22 @@ export function composeSceneOnStage(
         world.rotation = camRotation;
       }
     }
+
+    activeSpeakerAnchor = computeScreenSpaceSpeakerAnchor({
+      projected3D: activeSpeakerProjected3D,
+      world2D: activeSpeakerWorld2D
+        ? {
+            charX: activeSpeakerWorld2D.charX,
+            charYFeet: activeSpeakerWorld2D.charYFeet,
+            heightPx: activeSpeakerWorld2D.heightPx,
+            cameraTransform: enhCamTransform,
+          }
+        : undefined,
+      facing: activeSpeakerFacingEnh,
+      stageWidth: stageW,
+      stageHeight: stageH,
+      propFocus: activePropFocusEnh,
+    });
 
     // 6. Tương thích đầy đủ với tất cả 6 Look Packs (paper-cut, riso, crosshatch, painted-depth, diagram-math, classic)
     const frameIndex = options.frameIndex ?? Math.round((state.timeMs * 30) / 1000);
@@ -2008,16 +2289,21 @@ export function composeSceneOnStage(
 
   // Lớp 4.2: Hiệu ứng 2D beat overlays nhẹ (spark-burst, shock-lines, pulse-rings, wave-line, sweat-drop, exclamation)
   if (state.shot.fx?.beatOverlays && state.shot.fx.beatOverlays.length > 0) {
+    const isLightCanvas =
+      activeLook?.manifest.id === 'riso' || activeLook?.manifest.id === 'paper-cut';
     const beatOverlayNode = buildBeatOverlaysLayer({
       overlays: state.shot.fx.beatOverlays,
       anchorX: activeSpeakerX,
       anchorY: activeSpeakerAnchorY,
+      speakerAnchor: activeSpeakerAnchor,
       stageWidth: stageW,
       stageHeight: stageH,
+      safeTop,
       shotLocalTimeMs: state.shotLocalTimeMs,
       accentColorHex: resolvedShot?.transitionAccentHex
         ? hexToColorNum(resolvedShot.transitionAccentHex, 0xfacc15)
         : 0xfacc15,
+      isLightCanvas,
     });
     if (beatOverlayNode) {
       stage.addChild(beatOverlayNode);

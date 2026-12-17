@@ -16,6 +16,8 @@ export interface PropViewOptions {
   speed?: number;
   glow?: boolean;
   glowColor?: string;
+  /** Semantic prop state (off/idle/closed vs on/active/powered/open/held/etc.) */
+  state?: string;
   stickerOutline?: boolean;
   /** Map texture ảnh tải lên theo đường dẫn imagePath (dùng cho vật thể PNG/WEBP tùy biến) */
   assetTexturesByPath?: ReadonlyMap<string, Texture>;
@@ -550,6 +552,14 @@ export function buildPropView(propId: string, options: PropViewOptions = {}): Co
   const timeSec = options.timeSec ?? 0;
   const speed = options.speed ?? 1;
   const isMovingFast = Boolean(options.isMovingFast);
+  const propState = options.state;
+  const isPropOff = propState === 'off' || propState === 'closed';
+  const isPropActive =
+    !isPropOff &&
+    (propState === 'active' ||
+      propState === 'on' ||
+      propState === 'powered' ||
+      Boolean(options.glow));
   const container = new Container();
 
   if (!PROP_IDS.includes(propId)) {
@@ -931,13 +941,19 @@ export function buildPropView(propId: string, options: PropViewOptions = {}): Co
       g.roundRect(18, 42, 20, 24, 6).fill({ color: 0xfb7185 }).stroke({ width: 4, color: OUTLINE });
       break;
 
-    case 'house-model':
+    case 'house-model': {
+      const winColor = isPropOff ? 0x334155 : isPropActive ? 0xfef08a : 0x38bdf8;
       g.rect(-62, -10, 124, 86).fill({ color: 0xfef3c7 }).stroke({ width: 5, color: OUTLINE });
       g.poly([-80, -8, 0, -76, 80, -8]).fill({ color: 0xef4444 }).stroke({ width: 5, color: OUTLINE });
       g.roundRect(-18, 22, 36, 54, 6).fill({ color: 0x92400e }).stroke({ width: 4, color: OUTLINE });
-      g.rect(-48, 8, 24, 24).fill({ color: 0x38bdf8 }).stroke({ width: 3.5, color: OUTLINE });
-      g.rect(24, 8, 24, 24).fill({ color: 0x38bdf8 }).stroke({ width: 3.5, color: OUTLINE });
+      if (isPropActive) {
+        g.circle(-36, 20, 22).fill({ color: 0xfde047, alpha: 0.25 });
+        g.circle(36, 20, 22).fill({ color: 0xfde047, alpha: 0.25 });
+      }
+      g.rect(-48, 8, 24, 24).fill({ color: winColor }).stroke({ width: 3.5, color: OUTLINE });
+      g.rect(24, 8, 24, 24).fill({ color: winColor }).stroke({ width: 3.5, color: OUTLINE });
       break;
+    }
 
     case 'coffee-cup':
       g.poly([-34, -46, 34, -46, 26, 48, -26, 48]).fill({ color: 0x78350f }).stroke({ width: 5, color: OUTLINE });
@@ -1003,11 +1019,21 @@ export function buildPropView(propId: string, options: PropViewOptions = {}): Co
       g.moveTo(-50, -34).lineTo(0, -10).lineTo(48, 24).stroke({ width: 6, color: 0xdc2626, cap: 'round' });
       break;
 
-    case 'smartphone':
+    case 'smartphone': {
       g.roundRect(-34, -62, 68, 124, 14).fill({ color: 0x0f172a }).stroke({ width: 5, color: OUTLINE });
-      g.roundRect(-26, -48, 52, 92, 6).fill({ color: 0x38bdf8 });
+      if (isPropOff) {
+        // Powered-off dark glass screen with subtle reflection + low-power slash
+        g.roundRect(-26, -48, 52, 92, 6).fill({ color: 0x1e293b });
+        g.moveTo(-18, -32).lineTo(14, -42).stroke({ width: 3, color: 0x475569, alpha: 0.55, cap: 'round' });
+        g.roundRect(-12, -8, 24, 14, 3).stroke({ width: 2.5, color: 0xef4444, alpha: 0.85 });
+        g.rect(12, -4, 3, 6).fill({ color: 0xef4444, alpha: 0.85 });
+      } else {
+        g.roundRect(-26, -48, 52, 92, 6).fill({ color: 0x38bdf8 });
+        g.roundRect(-18, -34, 36, 12, 4).fill({ color: 0xe0f2fe, alpha: 0.72 });
+      }
       g.circle(0, 52, 4).fill({ color: 0x94a3b8 });
       break;
+    }
 
     case 'document':
       g.roundRect(-48, -62, 96, 124, 8).fill({ color: 0xffffff }).stroke({ width: 5, color: OUTLINE });
@@ -1064,30 +1090,41 @@ export function buildPropView(propId: string, options: PropViewOptions = {}): Co
       const teeth = 8;
       const outerR = 62;
       const innerR = 46;
+      const spinAngle = isPropActive || isMovingFast ? timeSec * 2.4 * speed : 0;
       const pts: number[] = [];
       for (let i = 0; i < teeth * 4; i += 1) {
-        const angle = (i / (teeth * 4)) * Math.PI * 2;
+        const angle = spinAngle + (i / (teeth * 4)) * Math.PI * 2;
         const r = i % 4 === 1 || i % 4 === 2 ? outerR : innerR;
         pts.push(Math.cos(angle) * r, Math.sin(angle) * r);
       }
       g.poly(pts).fill({ color: parseHexColor(options.color, 0x64748b) }).stroke({ width: 5, color: OUTLINE });
       g.circle(0, 0, 22).fill({ color: 0x0f172a }).stroke({ width: 5, color: OUTLINE });
-      g.circle(0, 0, 10).fill({ color: 0x38bdf8 });
+      g.circle(0, 0, 10).fill({ color: isPropOff ? 0x475569 : 0x38bdf8 });
       break;
     }
 
     case 'lightbulb': {
-      g.circle(0, -14, 58).fill({ color: 0xfde047, alpha: 0.22 });
-      for (let i = 0; i < 6; i += 1) {
-        const a = -Math.PI + (i / 5) * Math.PI;
-        g.moveTo(Math.cos(a) * 52, -14 + Math.sin(a) * 52)
-          .lineTo(Math.cos(a) * 68, -14 + Math.sin(a) * 68)
-          .stroke({ width: 5, color: 0xfacc15, cap: 'round' });
+      if (isPropOff) {
+        // Unlit glass bulb: cool slate tint, dark tungsten filament, zero rays/halo
+        g.circle(0, -14, 42).fill({ color: 0xcbd5e1, alpha: 0.92 }).stroke({ width: 5, color: OUTLINE });
+        g.ellipse(-14, -26, 9, 15).fill({ color: 0xf8fafc, alpha: 0.45 });
+        g.roundRect(-20, 22, 40, 22, 6).fill({ color: 0x94a3b8 }).stroke({ width: 4.5, color: OUTLINE });
+        g.roundRect(-14, 44, 28, 12, 5).fill({ color: 0x475569 }).stroke({ width: 4, color: OUTLINE });
+        g.moveTo(-10, -4).lineTo(-4, -18).lineTo(4, -6).lineTo(10, -18).stroke({ width: 3.5, color: 0x475569, cap: 'round' });
+      } else {
+        const glowPulse = 0.85 + 0.15 * Math.sin(timeSec * 5 * speed);
+        g.circle(0, -14, 58 * glowPulse).fill({ color: 0xfde047, alpha: 0.24 });
+        for (let i = 0; i < 6; i += 1) {
+          const a = -Math.PI + (i / 5) * Math.PI;
+          g.moveTo(Math.cos(a) * 52, -14 + Math.sin(a) * 52)
+            .lineTo(Math.cos(a) * 68, -14 + Math.sin(a) * 68)
+            .stroke({ width: 5, color: 0xfacc15, cap: 'round' });
+        }
+        g.circle(0, -14, 42).fill({ color: 0xfef08a }).stroke({ width: 5, color: OUTLINE });
+        g.roundRect(-20, 22, 40, 22, 6).fill({ color: 0x94a3b8 }).stroke({ width: 4.5, color: OUTLINE });
+        g.roundRect(-14, 44, 28, 12, 5).fill({ color: 0x475569 }).stroke({ width: 4, color: OUTLINE });
+        g.moveTo(-10, -4).lineTo(-4, -18).lineTo(4, -6).lineTo(10, -18).stroke({ width: 4, color: 0xd97706, cap: 'round' });
       }
-      g.circle(0, -14, 42).fill({ color: 0xfef08a }).stroke({ width: 5, color: OUTLINE });
-      g.roundRect(-20, 22, 40, 22, 6).fill({ color: 0x94a3b8 }).stroke({ width: 4.5, color: OUTLINE });
-      g.roundRect(-14, 44, 28, 12, 5).fill({ color: 0x475569 }).stroke({ width: 4, color: OUTLINE });
-      g.moveTo(-10, -4).lineTo(-4, -18).lineTo(4, -6).lineTo(10, -18).stroke({ width: 4, color: 0xd97706, cap: 'round' });
       break;
     }
 
@@ -1212,7 +1249,7 @@ export function buildPropView(propId: string, options: PropViewOptions = {}): Co
 
     case 'coil-generator': {
       // Cuộn dây đồng Faraday + thanh nam châm chuyển động qua lại tạo dòng điện
-      const slide = Math.sin(timeSec * 4.2 * speed) * 26;
+      const slide = isPropOff ? 0 : Math.sin(timeSec * 4.2 * speed) * 26;
       // Cuộn dây đồng dày bên phải
       g.roundRect(-6, -42, 66, 84, 12).fill({ color: 0x78350f }).stroke({ width: 5, color: OUTLINE });
       for (let cx = 4; cx <= 50; cx += 11) {
@@ -1221,13 +1258,15 @@ export function buildPropView(propId: string, options: PropViewOptions = {}): Co
       // Thanh nam châm đỏ-xanh trượt qua lại bên trái
       g.roundRect(-78 + slide, -16, 38, 32, 6).fill({ color: 0xef4444 }).stroke({ width: 4.5, color: OUTLINE });
       g.roundRect(-40 + slide, -16, 38, 32, 6).fill({ color: 0x2563eb }).stroke({ width: 4.5, color: OUTLINE });
-      // Tia điện cảm ứng bật ra phía trên cuộn dây
-      const sparkAlpha = 0.45 + 0.55 * Math.abs(Math.cos(timeSec * 4.2 * speed));
-      g.moveTo(26, -46)
-        .lineTo(18, -64)
-        .lineTo(32, -68)
-        .lineTo(24, -86)
-        .stroke({ width: 4.5, color: 0xfef08a, alpha: sparkAlpha, cap: 'round', join: 'round' });
+      // Tia điện cảm ứng chỉ bật khi đang hoạt động
+      if (!isPropOff) {
+        const sparkAlpha = 0.45 + 0.55 * Math.abs(Math.cos(timeSec * 4.2 * speed));
+        g.moveTo(26, -46)
+          .lineTo(18, -64)
+          .lineTo(32, -68)
+          .lineTo(24, -86)
+          .stroke({ width: 4.5, color: 0xfef08a, alpha: sparkAlpha, cap: 'round', join: 'round' });
+      }
       break;
     }
 
@@ -1263,6 +1302,15 @@ export function buildPropView(propId: string, options: PropViewOptions = {}): Co
         g.roundRect(ix - 7, -64, 14, 34, 4).fill({ color: 0x92400e }).stroke({ width: 3.5, color: OUTLINE });
         g.roundRect(ix - 11, -56, 22, 6, 3).fill({ color: 0xb45309 });
         g.roundRect(ix - 11, -44, 22, 6, 3).fill({ color: 0xb45309 });
+      }
+      if (isPropActive) {
+        const arcPulse = 0.45 + 0.55 * Math.abs(Math.sin(timeSec * 8 * speed));
+        g.moveTo(-26, -66)
+          .lineTo(-12, -76)
+          .lineTo(0, -66)
+          .lineTo(13, -76)
+          .lineTo(26, -66)
+          .stroke({ width: 3.5, color: 0x38bdf8, alpha: arcPulse, cap: 'round', join: 'round' });
       }
       // Biển cảnh báo tia sét màu vàng
       g.poly([0, -6, 22, 32, -22, 32]).fill({ color: 0xfacc15 }).stroke({ width: 3.5, color: OUTLINE, join: 'round' });
@@ -1357,18 +1405,24 @@ export function buildPropView(propId: string, options: PropViewOptions = {}): Co
     case 'lantern': {
       const bodyCol = parseHexColor(options.color, 0x334155);
       const flicker = 0.78 + 0.22 * Math.sin(timeSec * 11 * speed);
-      // Quầng sáng ấm tỏa quanh đèn
-      g.circle(0, 6, 62 * flicker).fill({ color: 0xfbbf24, alpha: 0.16 });
-      g.circle(0, 6, 38 * flicker).fill({ color: 0xfef08a, alpha: 0.24 });
+      if (!isPropOff) {
+        // Quầng sáng ấm tỏa quanh đèn
+        g.circle(0, 6, 62 * flicker).fill({ color: 0xfbbf24, alpha: 0.16 });
+        g.circle(0, 6, 38 * flicker).fill({ color: 0xfef08a, alpha: 0.24 });
+      }
       // Quai xách trên đỉnh
       g.arc(0, -48, 18, Math.PI, 0).stroke({ width: 4.5, color: OUTLINE });
       // Nắp chóp & đáy đèn
       g.poly([-28, -32, 0, -52, 28, -32]).fill({ color: bodyCol }).stroke({ width: 4, color: OUTLINE, join: 'round' });
       g.roundRect(-26, 36, 52, 16, 6).fill({ color: bodyCol }).stroke({ width: 4, color: OUTLINE });
-      // Lồng kính phát sáng + ngọn lửa nhỏ bên trong
-      g.roundRect(-22, -32, 44, 68, 10).fill({ color: 0xfef3c7, alpha: 0.92 }).stroke({ width: 4, color: OUTLINE });
-      g.poly([0, -14 - flicker * 4, 10, 12, 0, 22, -10, 12]).fill({ color: 0xf97316 });
-      g.poly([0, -6 - flicker * 2, 5, 10, 0, 16, -5, 10]).fill({ color: 0xfef08a });
+      // Lồng kính phát sáng + ngọn lửa nhỏ bên trong (hoặc tắt tối khi state=off)
+      g.roundRect(-22, -32, 44, 68, 10)
+        .fill({ color: isPropOff ? 0x64748b : 0xfef3c7, alpha: isPropOff ? 0.65 : 0.92 })
+        .stroke({ width: 4, color: OUTLINE });
+      if (!isPropOff) {
+        g.poly([0, -14 - flicker * 4, 10, 12, 0, 22, -10, 12]).fill({ color: 0xf97316 });
+        g.poly([0, -6 - flicker * 2, 5, 10, 0, 16, -5, 10]).fill({ color: 0xfef08a });
+      }
       // Thanh khung bảo vệ kính
       g.moveTo(-10, -32).lineTo(-10, 36).stroke({ width: 3, color: OUTLINE });
       g.moveTo(10, -32).lineTo(10, 36).stroke({ width: 3, color: OUTLINE });

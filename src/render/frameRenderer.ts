@@ -606,6 +606,15 @@ export class DeterministicFrameRenderer {
       const dynamicPropLightEnabled = Boolean(activePack?.engine.dynamicPropLight);
       const timeSec = state.timeMs / 1000;
       const glowLights: ThreePropGlowLight[] = [];
+      const WARM_GLOW_PROPS = new Set([
+        'lightbulb',
+        'lantern',
+        'sun',
+        'house-model',
+        'amber-spark',
+        'gold-bar',
+        'coin-stack',
+      ]);
       for (const prop of state.shot.props) {
         const liveState = interactionSnapshot?.props[prop.propId]?.state ?? prop.state;
         const lightInfo = computeDynamicPropLightIntensity({
@@ -615,10 +624,11 @@ export class DeterministicFrameRenderer {
           timeSec,
         });
         if (!lightInfo.emitting) continue;
+        const defaultGlowHex = WARM_GLOW_PROPS.has(prop.propId) ? '#FDE047' : '#38BDF8';
         glowLights.push({
           xNorm: Math.max(0.05, Math.min(0.95, prop.x / stageW)),
           yNorm: Math.max(0.05, Math.min(0.95, prop.y / stageH)),
-          colorHex: prop.glowColor ?? prop.color ?? '#38BDF8',
+          colorHex: prop.glowColor ?? prop.color ?? defaultGlowHex,
           intensity: lightInfo.lightIntensity,
           bloomBoost: lightInfo.bloomBoost,
         });
