@@ -44,11 +44,21 @@ void main() {
   float edgeBlurWeight = smoothstep(0.24, 0.56, length(normPos - vec2(0.5, 0.58))) * 0.42;
   vec3 rgb = mix(baseRgb, softRgb, 0.24 + edgeBlurWeight);
 
-  // Subtle natural tonal depth without staining dark/space/cool scenes amber
+  // Subtle studio 3-point tonal depth (cool shadows + warm key highlights)
   float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
-  vec3 deepShadow = rgb * vec3(0.94, 0.96, 1.02);
-  vec3 softHighlight = rgb * vec3(1.02, 1.00, 0.97);
-  rgb = mix(deepShadow, softHighlight, smoothstep(0.20, 0.85, luma));
+  vec3 deepShadow = rgb * vec3(0.91, 0.94, 1.03);
+  vec3 softHighlight = rgb * vec3(1.04, 1.01, 0.95);
+  rgb = mix(deepShadow, softHighlight, smoothstep(0.18, 0.85, luma));
+
+  // Selective soft highlight bloom (emulates Stage3D UnrealBloomPass on bright accents)
+  vec3 b1 = texture(uTexture, uv + vec2( 2.8,  2.8) * texel).rgb;
+  vec3 b2 = texture(uTexture, uv + vec2(-2.8,  2.8) * texel).rgb;
+  vec3 b3 = texture(uTexture, uv + vec2( 2.8, -2.8) * texel).rgb;
+  vec3 b4 = texture(uTexture, uv + vec2(-2.8, -2.8) * texel).rgb;
+  vec3 bloomAvg = (b1 + b2 + b3 + b4) * 0.25;
+  float bloomLuma = dot(bloomAvg, vec3(0.299, 0.587, 0.114));
+  float bloomMask = smoothstep(0.68, 0.95, bloomLuma);
+  rgb = clamp(rgb + bloomAvg * bloomMask * 0.16, 0.0, 1.0);
 
   // Deterministic subtle canvas grain
   float canvasGrain = (hash21(floor(px * 0.75) + vec2(uSeed * 0.17, 5.2)) - 0.5) * 0.026;

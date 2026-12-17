@@ -504,12 +504,70 @@ export function computeGroundedCameraFraming(
 
 export interface BuiltStickerBillboardMesh {
   group: THREE.Group;
-  planeMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  planeMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   shadowMesh: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
   seatShadowMesh: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
   texture: THREE.CanvasTexture | null;
   dispose: () => void;
 }
+
+const STICKER_BILLBOARD_VERTEX = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const STICKER_BILLBOARD_FRAGMENT = /* glsl */ `
+  uniform sampler2D uMap;
+  uniform vec3 uWarmTint;
+  uniform float uWarmStrength;
+  uniform vec3 uRimColor;
+  uniform float uRimStrength;
+  uniform vec3 uOutlineColor;
+  uniform float uOutlineWidth;
+  uniform float uUseOutline;
+  uniform float uOpacity;
+  varying vec2 vUv;
+
+  void main() {
+    vec4 tex = texture2D(uMap, vUv);
+
+    if (uUseOutline > 0.5) {
+      float maxAlpha = tex.a;
+      vec2 stepUv = vec2(uOutlineWidth, uOutlineWidth * 0.8);
+      maxAlpha = max(maxAlpha, texture2D(uMap, vUv + vec2( stepUv.x,  0.0)).a);
+      maxAlpha = max(maxAlpha, texture2D(uMap, vUv + vec2(-stepUv.x,  0.0)).a);
+      maxAlpha = max(maxAlpha, texture2D(uMap, vUv + vec2( 0.0,  stepUv.y)).a);
+      maxAlpha = max(maxAlpha, texture2D(uMap, vUv + vec2( 0.0, -stepUv.y)).a);
+      maxAlpha = max(maxAlpha, texture2D(uMap, vUv + vec2( stepUv.x,  stepUv.y) * 0.707).a);
+      maxAlpha = max(maxAlpha, texture2D(uMap, vUv + vec2(-stepUv.x,  stepUv.y) * 0.707).a);
+      maxAlpha = max(maxAlpha, texture2D(uMap, vUv + vec2( stepUv.x, -stepUv.y) * 0.707).a);
+      maxAlpha = max(maxAlpha, texture2D(uMap, vUv + vec2(-stepUv.x, -stepUv.y) * 0.707).a);
+
+      float outlineMask = smoothstep(0.12, 0.35, maxAlpha);
+      if (outlineMask < 0.05) discard;
+
+      vec3 shaded = mix(tex.rgb, tex.rgb * uWarmTint, uWarmStrength);
+      vec3 finalRgb = mix(uOutlineColor, shaded, smoothstep(0.32, 0.72, tex.a));
+      gl_FragColor = vec4(finalRgb, outlineMask * uOpacity);
+    } else {
+      if (tex.a < 0.02) discard;
+      vec3 shaded = mix(tex.rgb, tex.rgb * uWarmTint, uWarmStrength);
+
+      if (uRimStrength > 0.005) {
+        float edgeAlpha = texture2D(uMap, vUv + vec2(0.006, -0.004)).a;
+        float rimMask = clamp((tex.a - edgeAlpha) * 1.8, 0.0, 1.0);
+        shaded = mix(shaded, uRimColor, rimMask * uRimStrength);
+      }
+
+      gl_FragColor = vec4(shaded, tex.a * uOpacity);
+    }
+
+    #include <colorspace_fragment>
+  }
+`;
 
 export interface StickerContactShadowPose {
   offsetX: number;
@@ -604,8 +662,20 @@ export function createStickerBillboardMesh(
 
   const planeGeo = new THREE.PlaneGeometry(Math.max(0.3, spec.widthM), Math.max(0.5, spec.heightM));
   const useMsaa = Boolean(options?.useMsaa);
-  const planeMat = new THREE.MeshBasicMaterial({
-    map: texture,
+  const planeMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: texture },
+      uWarmTint: { value: new THREE.Color(0xfff1dc) },
+      uWarmStrength: { value: 0.14 },
+      uRimColor: { value: new THREE.Color(0x56cfe1) },
+      uRimStrength: { value: 0.16 },
+      uOutlineColor: { value: new THREE.Color(0xffffff) },
+      uOutlineWidth: { value: 0.008 },
+      uUseOutline: { value: 0.0 },
+      uOpacity: { value: 1.0 },
+    },
+    vertexShader: STICKER_BILLBOARD_VERTEX,
+    fragmentShader: STICKER_BILLBOARD_FRAGMENT,
     transparent: true,
     alphaTest: 0.02,
     alphaToCoverage: useMsaa,
@@ -990,6 +1060,7 @@ export class ThreeStageRenderer {
   syncStickerBillboards(
     specs: readonly ThreeStickerBillboardSpec[] | undefined,
     keyLightPosition?: readonly [number, number, number],
+    harmony?: { warmTintHex?: number; warmStrength?: number; rimColorHex?: number; rimStrength?: number },
   ): void {
     const hostScene = this.stickerScene ?? this.bgScene;
     if (!hostScene) return;
@@ -1051,7 +1122,7 @@ export class ThreeStageRenderer {
           tex.anisotropy = Math.max(1, Math.min(16, this.maxAnisotropy));
           tex.needsUpdate = true;
           entry.built.texture = tex;
-          entry.built.planeMesh.material.map = tex;
+          entry.built.planeMesh.material.uniforms.uMap!.value = tex;
           entry.built.planeMesh.material.needsUpdate = true;
           this.billboardStats.textureUploads += 1;
         } else if (shouldUpload) {
@@ -1069,6 +1140,21 @@ export class ThreeStageRenderer {
       b.group.visible = true;
       b.group.position.set(spec.worldPosition[0], spec.worldPosition[1], spec.worldPosition[2]);
       b.planeMesh.position.set(0, Math.max(0.5, spec.heightM) * 0.5 + (spec.feetOffsetY ?? 0), 0);
+      if (harmony) {
+        const uniforms = b.planeMesh.material.uniforms;
+        if (harmony.warmTintHex !== undefined) {
+          (uniforms.uWarmTint!.value as THREE.Color).setHex(harmony.warmTintHex);
+        }
+        if (harmony.warmStrength !== undefined) {
+          uniforms.uWarmStrength!.value = harmony.warmStrength;
+        }
+        if (harmony.rimColorHex !== undefined) {
+          (uniforms.uRimColor!.value as THREE.Color).setHex(harmony.rimColorHex);
+        }
+        if (harmony.rimStrength !== undefined) {
+          uniforms.uRimStrength!.value = harmony.rimStrength;
+        }
+      }
       // Cylindrical Y-billboard facing camera so character stays upright on y = 0 floor without pitching backward
       const yawToCam = Math.atan2(camX - spec.worldPosition[0], camZ - spec.worldPosition[2]);
       b.planeMesh.rotation.set(0, yawToCam, 0);
@@ -1264,8 +1350,9 @@ export class ThreeStageRenderer {
       }
       case 'static':
       default:
-        // Hơi thở cực nhẹ của máy quay để không gian 3D có cảm giác sống động nhưng vẫn giữ ổn định khung
+        // Hơi thở nhẹ của máy quay (giống Studio2D CameraRig) để không gian 2.5D có chiều sâu sống động
         panX += Math.sin(tSec * 0.42) * 0.022;
+        panY += Math.sin(tSec * 1.6) * 0.016;
         break;
     }
 
@@ -1278,7 +1365,8 @@ export class ThreeStageRenderer {
       const baseDist = Math.max(1.8, Math.hypot(dx, dz));
       const newDist = Math.max(1.8, baseDist + dollyDelta * 0.65);
       const scaleD = newDist / baseDist;
-      _camPos.set(tx + dx * scaleD + panX * 0.45, gy + panY * 0.5, tz + dz * scaleD);
+      const breatheY = params.cameraMove === 'shake' ? 0 : Math.sin(tSec * 1.6) * 0.014;
+      _camPos.set(tx + dx * scaleD + panX * 0.45, gy + panY * 0.5 + breatheY, tz + dz * scaleD);
       _camTarget.set(tx + panX * 0.25, ty, tz);
       camera.fov = gf.fov;
       camera.aspect = this.width / this.height;
@@ -1429,7 +1517,14 @@ export class ThreeStageRenderer {
       // Cập nhật camera 3D, nhân vật 3D / sticker billboards trong thế giới và ánh sáng phát quang từ đạo cụ
       this.syncInWorldActors(params.inWorldActors, timeSec);
       this.updateCamera(params, built);
-      this.syncStickerBillboards(params.stickerBillboards, packLightCfg?.keyPosition);
+      const stickerWarmHex = packLightCfg?.keyColorHex ?? lookProfile.characterTintHex;
+      const stickerWarmStrength = isSpaceBg ? 0.05 : Math.min(0.26, Math.max(0.10, lookProfile.characterTintAlpha));
+      this.syncStickerBillboards(params.stickerBillboards, packLightCfg?.keyPosition, {
+        warmTintHex: stickerWarmHex,
+        warmStrength: stickerWarmStrength,
+        rimColorHex: lookProfile.characterRimHex,
+        rimStrength: isSpaceBg ? 0.08 : 0.16,
+      });
       this.updateGlowLights(params.glowLights, timeSec);
 
       // Lượt 1: Dựng lớp bối cảnh 3D chính qua LookPostPipeline (GPU) hoặc direct + software look grade (SwiftShader)

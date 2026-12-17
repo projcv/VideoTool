@@ -139,7 +139,7 @@ describe('2.5D Sticker Diorama Visual Quality & Performance Upgrade (Phases 1–
       },
       { maxAnisotropy: 8, useMsaa: true },
     );
-    const mat = built.planeMesh.material as THREE.MeshBasicMaterial;
+    const mat = built.planeMesh.material as THREE.ShaderMaterial;
     expect(mat.transparent).toBe(true);
     expect(mat.alphaTest).toBeLessThanOrEqual(0.05);
     expect(mat.alphaToCoverage).toBe(true);

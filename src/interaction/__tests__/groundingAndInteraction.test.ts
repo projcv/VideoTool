@@ -105,7 +105,7 @@ describe('Character–Scene Grounding, 3D Depth Occlusion & Logical Environment 
       heightM: 1.7,
       feetOffsetY: 0,
     });
-    const mat = built.planeMesh.material as THREE.MeshBasicMaterial;
+    const mat = built.planeMesh.material as THREE.ShaderMaterial;
     expect(mat.depthTest).toBe(true);
     expect(mat.depthWrite).toBe(false);
     expect(mat.transparent).toBe(true);
